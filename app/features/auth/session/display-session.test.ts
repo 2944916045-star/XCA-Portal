@@ -4,7 +4,7 @@ import type { AuthSnapshot } from "./types";
 
 const snapshot: AuthSnapshot = {
   status: "authenticated",
-  identity: { user: "member", label: "Member" },
+  identity: { user_id: "4ebd5cc3-83e4-437f-92ab-505adaee1148", user: "member", label: "Member" },
   needsReconciliation: false,
 };
 

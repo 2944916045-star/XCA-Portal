@@ -65,6 +65,7 @@ async function mockAuthentication(context: BrowserContext, fixture: FixtureState
       json: {
         identity: current
           ? {
+              user_id: current.account.id,
               user: current.account.login_name,
               label: current.profile.display_name,
             }
@@ -105,6 +106,11 @@ async function mockAuthentication(context: BrowserContext, fixture: FixtureState
 }
 
 async function mockAccount(context: BrowserContext, fixture: FixtureState) {
+  await context.route("**/api/v1/account/permissions", (route) =>
+    fixture.account
+      ? route.fulfill({ json: { user_id: fixture.account.account.id, roles: [], permissions: [] } })
+      : route.fulfill({ status: 401, json: { error: { code: "authentication_required" } } }),
+  );
   await context.route("**/api/v1/account/me", async (route) => {
     const current = fixture.account;
     fixture.reads += 1;

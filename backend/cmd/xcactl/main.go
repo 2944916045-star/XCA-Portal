@@ -27,7 +27,7 @@ type options struct {
 func parseArgs(args []string) (options, error) {
 	var opts options
 	if len(args) == 0 || (args[0] != "create" && args[0] != "show" && args[0] != "revoke") {
-		return opts, errors.New("usage: xcactl create|show|revoke [options]")
+		return opts, errors.New("usage: xcactl create|show|revoke|rbac [options]")
 	}
 	opts.action = args[0]
 	flags := flag.NewFlagSet(opts.action, flag.ContinueOnError)
@@ -62,6 +62,9 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, lookup func(string) (string, bool), out, diagnostics io.Writer) error {
+	if len(args) > 0 && args[0] == "rbac" {
+		return runRBAC(ctx, args[1:], lookup, out, diagnostics)
+	}
 	opts, err := parseArgs(args)
 	if err != nil {
 		return err

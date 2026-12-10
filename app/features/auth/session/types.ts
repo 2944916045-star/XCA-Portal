@@ -17,6 +17,7 @@ export interface AuthClient {
   subscribe(listener: (snapshot: AuthSnapshot) => void): () => void;
   start(): () => void;
   getSession(signal?: AbortSignal): Promise<AuthResult<AuthIdentity | null>>;
+  revalidateSession(): Promise<AuthResult<AuthIdentity | null>>;
   getSessionForDisplay?(signal?: AbortSignal): Promise<AuthResult<AuthIdentity | null>>;
   requestCode(
     input: components["schemas"]["EmailCodeRequest"],

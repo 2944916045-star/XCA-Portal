@@ -20,6 +20,8 @@ import { WriteCoordinator } from "./write-coordination";
 export type { AuthIdentity, AuthResult, PasskeyAuthResult } from "./http";
 export type { AuthClient, AuthClientOptions, AuthSnapshot } from "./types";
 
+type SessionRead = Promise<AuthResult<AuthIdentity | null>>;
+
 class BrowserAuthClient implements AuthClient {
   private snapshot: AuthSnapshot = {
     status: "unknown",
@@ -42,7 +44,7 @@ class BrowserAuthClient implements AuthClient {
   private users = 0;
   private lifecycle: AbortController | undefined;
   private suspended = false;
-  private foreground: AbortController | undefined;
+  private sharedRead: { version: number; task: SessionRead } | undefined;
   private tabSync: TabSync | undefined;
   private readonly fetcher: Fetcher;
   private readonly timeoutMs: number;
@@ -82,7 +84,11 @@ class BrowserAuthClient implements AuthClient {
   }
 
   getSnapshot(): AuthSnapshot {
-    return { ...this.snapshot, identity: this.snapshot.identity && { ...this.snapshot.identity } };
+    return {
+      ...this.snapshot,
+      needsReconciliation: this.pendingWrite || this.snapshot.needsReconciliation,
+      identity: this.snapshot.identity && { ...this.snapshot.identity },
+    };
   }
 
   subscribe(listener: (snapshot: AuthSnapshot) => void): () => void {
@@ -92,41 +98,37 @@ class BrowserAuthClient implements AuthClient {
     };
   }
 
-  private update(patch: Partial<AuthSnapshot>): void {
-    this.snapshot = { ...this.snapshot, ...patch };
+  private update(patch?: Partial<AuthSnapshot>): void {
+    if (patch) this.snapshot = { ...this.snapshot, ...patch };
     for (const listener of this.listeners) listener(this.getSnapshot());
   }
 
-  private refresh = (): void => {
+  private refresh = (shared = false): void => {
     if (this.suspended) return;
-    void this.getSession(this.lifecycle?.signal).catch((error: unknown) => {
+    const task = shared ? this.revalidateSession() : this.getSession(this.lifecycle?.signal);
+    void task.catch((error: unknown) => {
       if (!(error instanceof DOMException && error.name === "AbortError")) throw error;
     });
   };
-  private checkForeground = (): void => {
-    const lifecycle = this.lifecycle;
-    if (!lifecycle || this.foreground === lifecycle) return;
-    this.foreground = lifecycle;
-    void this.getSession(lifecycle.signal)
-      .catch((error: unknown) => {
-        if (!(error instanceof DOMException && error.name === "AbortError")) throw error;
-      })
-      .finally(() => {
-        if (this.foreground === lifecycle) this.foreground = undefined;
-      });
-  };
+  revalidateSession(): SessionRead {
+    if (this.sharedRead?.version === this.version) return this.sharedRead.task;
+    const task = this.getSession(this.lifecycle?.signal).finally(() => {
+      if (this.sharedRead?.task === task) this.sharedRead = undefined;
+    });
+    this.sharedRead = { version: this.version, task };
+    return task;
+  }
+  private checkForeground = (): void => this.refresh(true);
 
   private visible = (): void => {
     if (this.browserDocument?.visibilityState === "visible") this.checkForeground();
   };
   private reconcileTab = (uncertain: boolean, profileChanged?: boolean): void => {
-    if (profileChanged) {
-      this.profileRevision += 1;
-      this.refresh();
-      return;
+    if (profileChanged) this.profileRevision += 1;
+    else {
+      this.uncertainWrite ||= uncertain;
+      this.update({ needsReconciliation: true });
     }
-    if (uncertain) this.uncertainWrite = true;
-    this.update({ needsReconciliation: true });
     this.refresh();
   };
 
@@ -195,7 +197,7 @@ class BrowserAuthClient implements AuthClient {
     }
     if (version !== this.version || this.pendingWrite)
       return { ok: false, code: "service_unavailable" };
-    const identity = response?.response.status === 200 ? sessionFrom(response.body) : undefined;
+    const identity = sessionFrom(response);
     if (identity !== undefined) {
       this.displaySession.confirmed(version);
       this.update({
@@ -315,13 +317,11 @@ class BrowserAuthClient implements AuthClient {
   private beginWrite(signal?: AbortSignal): string | undefined {
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     if (this.pendingWrite) return undefined;
+    const operation = crypto.randomUUID();
+    if (!this.persistOperation(operation)) return undefined;
     this.pendingWrite = true;
     this.version += 1;
-    const operation = crypto.randomUUID();
-    if (!this.persistOperation(operation)) {
-      this.pendingWrite = false;
-      return undefined;
-    }
+    this.update();
     return operation;
   }
 
@@ -342,7 +342,7 @@ class BrowserAuthClient implements AuthClient {
       this.tabSync?.notify(this.uncertainWrite);
     } else if (this.snapshot.status === "checking") {
       this.update({ status: this.snapshot.identity ? "authenticated" : "unknown" });
-    }
+    } else if (!uncertain) this.update();
     if (this.snapshot.needsReconciliation) this.refresh();
   }
 
@@ -388,7 +388,7 @@ class BrowserAuthClient implements AuthClient {
           this.timeoutMs,
           { "X-XCA-Auth-Operation": operation },
         );
-        const identity = response?.response.status === 200 ? sessionFrom(response.body) : undefined;
+        const identity = sessionFrom(response);
         if (identity) {
           this.finishWrite(false, operation, identity);
           return { ok: true, value: identity };
@@ -423,8 +423,7 @@ class BrowserAuthClient implements AuthClient {
             this.timeoutMs,
             { "X-XCA-Auth-Operation": operation },
           );
-          const identity =
-            response?.response.status === 200 ? sessionFrom(response.body) : undefined;
+          const identity = sessionFrom(response);
           if (identity) {
             this.finishWrite(false, operation, identity);
             return { ok: true, value: identity };
@@ -454,6 +453,7 @@ class BrowserAuthClient implements AuthClient {
         return { ok: true, value: await task() };
       },
       { ok: false, code: "service_unavailable" },
+      signal,
     );
   }
 

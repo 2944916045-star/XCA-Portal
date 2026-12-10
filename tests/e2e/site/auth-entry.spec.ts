@@ -98,7 +98,9 @@ test("without Web Locks a signed-in user keeps read-only access in account secur
       return route.abort();
     }
     if (path === `${auth}/session`) {
-      return route.fulfill({ json: { identity: { user: "member", label: "Member" } } });
+      return route.fulfill({
+        json: { identity: { user_id: account.account.id, user: "member", label: "Member" } },
+      });
     }
     if (path === `${auth}/passkeys/capabilities`) {
       return route.fulfill({ json: { authentication: true, management: true } });

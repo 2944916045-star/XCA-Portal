@@ -14,7 +14,7 @@ func TestAccountMigrationRoundTripRestoresProfileVersionConstraint(t *testing.T)
 	conn := connect(t, dsn)
 	ctx := t.Context()
 	for range 2 {
-		if err := migrations.Up(dsn); err != nil {
+		if err := migrateToD2(dsn); err != nil {
 			t.Fatal(err)
 		}
 		assertMigrationVersion(t, conn, 4)

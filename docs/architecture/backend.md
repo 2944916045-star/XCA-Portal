@@ -14,6 +14,7 @@ backend/
   cmd/xcactl/          受控邀请管理命令
   internal/config/     环境变量解析和启动校验
   internal/account/    账号自查、个人资料、成员生命周期与部门
+  internal/authorization/  全局角色、角色分配与授权决策
   internal/auth/       认证用例共享的身份类型与错误
     emailcode/         邮件验证码、邀请激活与投递
     passkey/           Passkey 注册、登录与凭据管理
@@ -24,6 +25,7 @@ backend/
   internal/pgtls/      生产数据库连接强制 TLS 1.3、X25519MLKEM768 与证书链校验策略
   internal/httpapi/    按完整路径分发 HTTP 请求、健康检查及 OpenAPI 接口测试
     accounthttp/       私有个人中心资料和公开部门的 HTTP 处理
+    rbachttp/          角色目录、授权状态和操作意图绑定
     authhttp/          邮件 OTP、会话与操作取消的 HTTP 处理
     passkeyhttp/       Passkey 管理与登录的 HTTP 处理
     internal/transport/  共用响应、会话 Cookie 与可信代理来源地址解析
@@ -124,6 +126,8 @@ go run ./cmd/xcactl revoke --id INVITATION_ID
 账户的邮箱与登录名分别唯一，有效邀请的邮箱与登录名分别由部分唯一索引保护。过期邀请的占位在新邀请创建时释放；撤销不改变已激活账户。验证码验证锁定流程，在同一事务中消费邀请、创建账户并写入会话摘要。任一步失败均回滚，事务提交后才设置 Cookie。
 
 同一账户允许在不同设备建立独立会话。OTP 和 Passkey 登录入口收到有效会话时返回 `409 already_authenticated`，不生成登录流程或替换会话。切换账户须明确注销，浏览器在会话未确认时不发起登录。每次登录生成独立随机凭证。数据库保存会话凭证的 SHA-256 摘要，不保存原文。邮件 OTP 登录与邀请激活签发会话时，在同一事务写入 `otp_verified_at`；迁移前的会话保留空值，不补写认证时间。浏览器查询每次验证会话是否有效，最近使用时间最多每分钟更新一次，不延长会话或 OTP 认证时间。停用账户使全部会话不能通过校验。门户注销只撤销当前会话，不影响其他设备的会话或其他应用的本地会话。
+
+会话读取、OTP 验证及 Passkey 登录成功均返回同一身份结构。`identity.user_id` 是该账户的 UUID，`user` 与 `label` 用于展示，不用作资源归属依据。游客的 `identity` 为 `null`。前端与 Go 应配套升级；缺少 UUID 的旧响应不能作为已验证身份。
 
 `GET /api/v1/auth/session` 在访问 PostgreSQL 前独立限流，不占用邮件 OTP 或 Passkey 的额度。每来源每秒 6 次，允许短时 24 次；每进程每秒 150 次，允许短时 300 次。IPv4 按地址、IPv6 按 `/64` 计；仅使用可信代理传递的来源，不能确认时回退至连接地址。计数留在进程内且来源表有上限，不对数据库写入限流记录。超限返回 `429 rate_limited`、`Retry-After` 与 `Cache-Control: no-store`。多实例不共享此额度，部署时仍需在入口配置整体防护并核对真实客户端地址传递。
 

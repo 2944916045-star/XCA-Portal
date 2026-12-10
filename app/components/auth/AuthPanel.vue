@@ -37,7 +37,7 @@ const snapshot = ref<AuthSnapshot>({
   needsReconciliation: false,
 });
 const inventory = usePasskeyInventory(
-  () => (snapshot.value.status === "authenticated" ? snapshot.value.identity?.user : undefined),
+  () => (snapshot.value.status === "authenticated" ? snapshot.value.identity?.user_id : undefined),
   () => capabilities?.management === true,
 );
 const { credentials, state: credentialState } = inventory;
@@ -276,10 +276,10 @@ onMounted(async () => {
     conditionalAvailable.value = available;
   });
   unsubscribe = auth.subscribe((next) => {
-    const prior = snapshot.value.identity?.user;
+    const prior = snapshot.value.identity?.user_id;
     snapshot.value = next;
-    if (next.status === "guest" || prior !== next.identity?.user) inventory.reset();
-    if (next.status === "authenticated" && next.identity?.user !== prior) {
+    if (next.status === "guest" || prior !== next.identity?.user_id) inventory.reset();
+    if (next.status === "authenticated" && next.identity?.user_id !== prior) {
       // A sibling tab may have completed authentication while this ceremony was idle.
       // 另一标签页可能在本标签页等待期间完成认证。
       if (running.value === "login" && cancelable.value) cancel();

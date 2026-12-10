@@ -15,6 +15,7 @@ docs/
     backend.md                  Go 后端配置、健康检查、接口定义与本地依赖
     backend-deployment.md       生产部署步骤、环境注入、发布与回滚
     accounts.md                 用户资料、成员关系、部门与个人中心
+    authorization.md            全局角色、作用域、授权事务与运维
     engineering-quality.md      环境与依赖维护、门禁分级、代码与文档规模阈值、CI 决策
     fonts.md                    字体角色、资源许可、加载与子集生成
     terminal-extending.md       终端命令、会话、外观与交互扩展接口

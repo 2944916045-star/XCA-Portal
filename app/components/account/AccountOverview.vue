@@ -2,6 +2,7 @@
 import { UiBadge, UiButton, UiCard } from "@neoverse-ui/vue";
 import { onMounted, watch } from "vue";
 import AccountAvatar from "~/components/account/AccountAvatar.vue";
+import AccountPermissions from "~/components/account/AccountPermissions.vue";
 import { usePasskeyInventory } from "~/composables/usePasskeyInventory";
 import type { AccountOverview } from "~/features/account/client";
 
@@ -77,6 +78,7 @@ function format(value: string) {
         </dd>
         <dd v-else>{{ t("accountCenter.departmentsNone") }}</dd>
       </div>
+      <AccountPermissions :account-id="info.account.id" />
       <div>
         <dt>{{ t("accountCenter.passkeyInventory") }}</dt>
         <dd role="status" data-testid="account-passkey-status" :data-state="state">

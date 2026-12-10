@@ -19,7 +19,11 @@ function sessionWith(auth: AuthGateway): TerminalSession {
   return session;
 }
 
-const identity = { user: "member", label: "Member" };
+const identity = {
+  user_id: "4ebd5cc3-83e4-437f-92ab-505adaee1148",
+  user: "member",
+  label: "Member",
+};
 const failure = { ok: false, code: "service_unavailable" } as const;
 
 function client(): AuthClient {
@@ -31,6 +35,7 @@ function client(): AuthClient {
     subscribe: () => () => undefined,
     start: () => () => undefined,
     getSession: async () => ({ ok: true, value: null }),
+    revalidateSession: async () => ({ ok: true, value: null }),
     requestCode: async () => ({
       ok: true,
       value: { flow_id: "flow", expires_at: "2030-01-01T00:00:00Z" },

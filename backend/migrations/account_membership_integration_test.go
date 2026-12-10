@@ -13,7 +13,7 @@ import (
 
 func TestAccountMigrationUpgradesVersionThreeWithoutInventingIdentity(t *testing.T) {
 	dsn := testdb.New(t)
-	if err := migrations.Up(dsn); err != nil {
+	if err := migrateToD2(dsn); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrations.Down(dsn); err != nil {
@@ -33,7 +33,7 @@ func TestAccountMigrationUpgradesVersionThreeWithoutInventingIdentity(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := migrations.Up(dsn); err != nil {
+	if err := migrateToD2(dsn); err != nil {
 		t.Fatal(err)
 	}
 	assertMigrationVersion(t, conn, 4)

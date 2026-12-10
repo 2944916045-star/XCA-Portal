@@ -24,6 +24,7 @@ app/                    门户应用（Nuxt 4 srcDir）
   data/                 结构化数据与终端虚拟文件
   features/             自包含交互特性，一个特性一个目录
     auth/               应用级会话与 Passkey 流程
+    authorization/      当前账号权限读取、状态与展示控制
     context-menu/       上下文菜单
     intro/              首页入场
     tagline-flame/      页脚标语火焰
@@ -79,7 +80,7 @@ public/                 静态资产
 
   贡献指南、行为准则、安全说明直接引用 [组织默认社区健康文件](https://github.com/XAUFE-CA/.github)，不在本仓库重复维护或改写。提交信息遵循 Conventional Commits，格式与类型以组织规范第 4 点为准，实质性 AI 参与按第 2 点在 PR 披露。本文件只维护门户项目级补充约束，与组织规范冲突时以其强制性要求为准。
 
-- **标识与范围**：官方门户使用既有 XCA 标识，不发明学社全称，不引入学校官方 Logo 或未经授权资产。维护 D1 邮件 OTP、Passkey、会话与二次认证，以及 D2 账号资料、成员关系、部门与个人中心。认证或邀请激活不授予成员资格；成员身份与部门归属不等于管理权限。角色权限、管理后台及社区业务按独立阶段实施。文案不伪造已开放能力。
+- **标识与范围**：官方门户使用既有 XCA 标识，不发明学社全称，不引入学校官方 Logo 或未经授权资产。维护 D1 邮件 OTP、Passkey、会话与二次认证，以及 D2 账号资料、成员关系、部门与个人中心。认证或邀请激活不授予成员资格；成员身份与部门归属不等于管理权限。全局角色权限见 [授权体系](docs/architecture/authorization.md)；部门归属不授予系统权限。管理后台及社区业务按独立阶段实施。文案不伪造已开放能力。
 - **工具链**：前端使用 Nuxt 4、Vue 3、严格 TypeScript 和 Nuxt Content 3。后端使用独立 Go 模块，版本与检查入口见 [Go 后端](docs/architecture/backend.md)。使用 Bun 和现有锁文件，不混入其他包管理器。Neoverse-UI 使用 npm 精确版本，不检出或同步共享库工作区，不直接修补 node_modules、dist 或锁文件复制产物，共享 UI 升级策略见工程质量规则。不擅改 Nuxt 别名、SSR、PostCSS、端口和共享依赖版本。
 - **分层职责**：页面负责组合，站点组件负责展示，composables/config 负责公共能力，首页轮播语句由独立数据文件维护。终端 Core 保持纯逻辑，不依赖 Vue、DOM、展示层或命令集合。
 

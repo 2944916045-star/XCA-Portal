@@ -13,6 +13,301 @@ info:
 servers:
   - url: /
 paths:
+  /api/v1/account/permissions:
+    get:
+      operationId: getMyPermissions
+      summary: Read effective roles and permissions for the current account
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current representation.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectivePermissions"
+        "401":
+          $ref: "#/components/responses/AccountAuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/RBACForbidden"
+        "405":
+          $ref: "#/components/responses/PasskeyMethodNotAllowed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/rbac/roles:
+    get:
+      operationId: listRBACRoles
+      summary: Read the static global authorization catalog
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current representation.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RBACCatalog"
+              examples:
+                global:
+                  value:
+                    roles:
+                      - role: access_admin
+                        scope: { type: global }
+                        web_delegable: false
+                        requires_active_member: false
+                        permissions:
+                          - rbac.assignment.grant
+                          - rbac.assignment.read
+                          - rbac.assignment.revoke
+                          - rbac.catalog.read
+                      - role: membership_admin
+                        scope: { type: global }
+                        web_delegable: true
+                        requires_active_member: true
+                        permissions:
+                          - department.assignment.manage
+                          - membership.read
+                          - membership.status.manage
+        "401":
+          $ref: "#/components/responses/AccountAuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/RBACForbidden"
+        "405":
+          $ref: "#/components/responses/PasskeyMethodNotAllowed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/rbac/assignments:
+    get:
+      operationId: listRBACAssignments
+      summary: List role assignment records, newest first
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: user_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: role
+          in: query
+          schema: { $ref: "#/components/schemas/RBACRole" }
+        - name: active_only
+          in: query
+          schema: { type: boolean, default: false }
+        - name: cursor
+          in: query
+          schema: { type: string, format: uuid }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+      responses:
+        "200":
+          description: Current representation.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RBACAssignmentPage"
+        "400":
+          $ref: "#/components/responses/RBACInvalid"
+        "401":
+          $ref: "#/components/responses/AccountAuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/RBACForbidden"
+        "405":
+          $ref: "#/components/responses/PasskeyMethodNotAllowed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    post:
+      operationId: grantRBACAssignment
+      summary: Grant the globally delegable membership administrator role
+      description: Requires a single-use Step-up proof for the exact target. Duplicate active assignments return 409. Reconcile from the list before retrying after a lost response.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RBACGrant"
+      responses:
+        "201":
+          description: Current representation.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RBACAssignment"
+        "400":
+          $ref: "#/components/responses/RBACInvalid"
+        "401":
+          $ref: "#/components/responses/AccountAuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/RBACForbidden"
+        "404":
+          $ref: "#/components/responses/RBACNotFound"
+        "405":
+          $ref: "#/components/responses/PasskeyMethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/RBACConflict"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/PasskeyUnsupportedMedia"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/rbac/assignments/{id}:
+    delete:
+      operationId: revokeRBACAssignment
+      summary: Revoke a delegable role assignment without deleting its history
+      description: Requires a single-use Step-up proof for this assignment. An already ended assignment returns 409. Reconcile from the list before retrying.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RBACRevoke"
+      responses:
+        "200":
+          description: Current representation.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RBACAssignment"
+        "400":
+          $ref: "#/components/responses/RBACInvalid"
+        "401":
+          $ref: "#/components/responses/AccountAuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/RBACForbidden"
+        "404":
+          $ref: "#/components/responses/RBACNotFound"
+        "405":
+          $ref: "#/components/responses/PasskeyMethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/RBACConflict"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/PasskeyUnsupportedMedia"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/rbac/step-up/options:
+    post:
+      operationId: getRBACStepUpOptions
+      summary: Begin a Passkey proof or explicitly request a recent OTP proof
+      description: Prefer Passkey. The explicit email OTP path uses an already recently verified session and does not send mail.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RBACStepUpRequest"
+      responses:
+        "200":
+          description: Current representation.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RBACStepUpOptions"
+        "400":
+          $ref: "#/components/responses/RBACInvalid"
+        "401":
+          $ref: "#/components/responses/AccountAuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/RBACForbidden"
+        "404":
+          $ref: "#/components/responses/RBACNotFound"
+        "405":
+          $ref: "#/components/responses/PasskeyMethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/RBACConflict"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/PasskeyUnsupportedMedia"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/rbac/step-up/verify:
+    post:
+      operationId: verifyRBACStepUp
+      summary: Verify a Passkey assertion for a specified role operation
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RBACStepUpVerification"
+      responses:
+        "204":
+          description: The verified flow ID can be consumed for this intent only.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+        "400":
+          $ref: "#/components/responses/RBACInvalid"
+        "401":
+          $ref: "#/components/responses/AccountAuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/RBACForbidden"
+        "404":
+          $ref: "#/components/responses/RBACNotFound"
+        "405":
+          $ref: "#/components/responses/PasskeyMethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/RBACConflict"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/PasskeyUnsupportedMedia"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /api/v1/account/me:
     get:
       operationId: getCurrentAccount
@@ -761,6 +1056,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Session"
+              examples:
+                guest:
+                  value: { identity: null }
         "413":
           $ref: "#/components/responses/TooLarge"
         "429":
@@ -905,6 +1203,180 @@ components:
         type: integer
         minimum: 1
   schemas:
+    RBACRole:
+      type: string
+      enum: [access_admin, membership_admin]
+    RBACPermission:
+      type: string
+      enum:
+        [
+          membership.read,
+          membership.status.manage,
+          department.assignment.manage,
+          rbac.catalog.read,
+          rbac.assignment.read,
+          rbac.assignment.grant,
+          rbac.assignment.revoke,
+        ]
+    RBACScope:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { type: string, const: global }
+    EffectiveRole:
+      type: object
+      additionalProperties: false
+      required: [role, scope]
+      properties:
+        role: { $ref: "#/components/schemas/RBACRole" }
+        scope: { $ref: "#/components/schemas/RBACScope" }
+    EffectivePermissions:
+      type: object
+      additionalProperties: false
+      required: [user_id, roles, permissions]
+      properties:
+        user_id: { type: string, format: uuid }
+        roles:
+          { type: array, uniqueItems: true, items: { $ref: "#/components/schemas/EffectiveRole" } }
+        permissions:
+          { type: array, uniqueItems: true, items: { $ref: "#/components/schemas/RBACPermission" } }
+    RBACCatalogRole:
+      type: object
+      additionalProperties: false
+      required: [role, scope, web_delegable, requires_active_member, permissions]
+      properties:
+        role: { $ref: "#/components/schemas/RBACRole" }
+        scope: { $ref: "#/components/schemas/RBACScope" }
+        web_delegable: { type: boolean }
+        requires_active_member: { type: boolean }
+        permissions: { type: array, items: { $ref: "#/components/schemas/RBACPermission" } }
+    RBACCatalog:
+      type: object
+      additionalProperties: false
+      required: [roles]
+      properties:
+        roles: { type: array, items: { $ref: "#/components/schemas/RBACCatalogRole" } }
+    RBACAssignment:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          user_id,
+          role,
+          scope,
+          granted_by,
+          grant_operator,
+          grant_source,
+          grant_reason,
+          granted_at,
+          revoked_by,
+          revoke_operator,
+          revoke_source,
+          revoke_reason,
+          revoked_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        role: { $ref: "#/components/schemas/RBACRole" }
+        scope: { $ref: "#/components/schemas/RBACScope" }
+        granted_by: { type: [string, "null"], format: uuid }
+        grant_operator: { type: [string, "null"], maxLength: 120 }
+        grant_source: { type: string, enum: [web, cli_bootstrap, cli_recover, cli] }
+        grant_reason: { type: string, minLength: 1, maxLength: 240 }
+        granted_at: { type: string, format: date-time }
+        revoked_by: { type: [string, "null"], format: uuid }
+        revoke_operator: { type: [string, "null"], maxLength: 120 }
+        revoke_source:
+          {
+            type: [string, "null"],
+            enum: [web, cli, membership_lifecycle, account_lifecycle, null],
+          }
+        revoke_reason: { type: [string, "null"], maxLength: 240 }
+        revoked_at: { type: [string, "null"], format: date-time }
+    RBACAssignmentPage:
+      type: object
+      additionalProperties: false
+      required: [assignments, next_cursor]
+      properties:
+        assignments:
+          { type: array, maxItems: 100, items: { $ref: "#/components/schemas/RBACAssignment" } }
+        next_cursor: { type: [string, "null"], format: uuid }
+    RBACGrantTarget:
+      type: object
+      additionalProperties: false
+      required: [user_id, role, scope]
+      properties:
+        user_id: { type: string, format: uuid }
+        role: { type: string, const: membership_admin }
+        scope: { type: string, const: global }
+    RBACRevokeTarget:
+      type: object
+      additionalProperties: false
+      required: [assignment_id]
+      properties:
+        assignment_id: { type: string, format: uuid }
+    RBACGrant:
+      type: object
+      additionalProperties: false
+      required: [user_id, role, scope, reason, step_up_id]
+      properties:
+        user_id: { type: string, format: uuid }
+        role: { type: string, const: membership_admin }
+        scope: { type: string, const: global }
+        reason: { type: string, minLength: 1, maxLength: 240 }
+        step_up_id: { $ref: "#/components/schemas/PasskeyBase64url" }
+    RBACRevoke:
+      type: object
+      additionalProperties: false
+      required: [reason, step_up_id]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 240 }
+        step_up_id: { $ref: "#/components/schemas/PasskeyBase64url" }
+    RBACStepUpRequest:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [purpose, method, target]
+          properties:
+            purpose: { type: string, const: rbac_grant }
+            method: { type: string, enum: [passkey, email_otp] }
+            target: { $ref: "#/components/schemas/RBACGrantTarget" }
+        - type: object
+          additionalProperties: false
+          required: [purpose, method, target]
+          properties:
+            purpose: { type: string, const: rbac_revoke }
+            method: { type: string, enum: [passkey, email_otp] }
+            target: { $ref: "#/components/schemas/RBACRevokeTarget" }
+    RBACStepUpVerification:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [purpose, target, flow_id, credential]
+          properties:
+            purpose: { type: string, const: rbac_grant }
+            target: { $ref: "#/components/schemas/RBACGrantTarget" }
+            flow_id: { $ref: "#/components/schemas/PasskeyBase64url" }
+            credential: { $ref: "#/components/schemas/PasskeyAssertionCredential" }
+        - type: object
+          additionalProperties: false
+          required: [purpose, target, flow_id, credential]
+          properties:
+            purpose: { type: string, const: rbac_revoke }
+            target: { $ref: "#/components/schemas/RBACRevokeTarget" }
+            flow_id: { $ref: "#/components/schemas/PasskeyBase64url" }
+            credential: { $ref: "#/components/schemas/PasskeyAssertionCredential" }
+    RBACStepUpOptions:
+      oneOf:
+        - $ref: "#/components/schemas/PasskeyAuthenticationOptions"
+        - type: object
+          additionalProperties: false
+          required: [step_up_id]
+          properties:
+            step_up_id: { $ref: "#/components/schemas/PasskeyBase64url" }
     AccountCenter:
       type: object
       additionalProperties: false
@@ -1357,8 +1829,9 @@ components:
     Identity:
       type: object
       additionalProperties: false
-      required: [user, label]
+      required: [user_id, user, label]
       properties:
+        user_id: { type: string, format: uuid }
         user:
           type: string
           minLength: 1
@@ -1373,8 +1846,6 @@ components:
       type: object
       additionalProperties: false
       required: [identity]
-      example:
-        identity: null
       properties:
         identity:
           anyOf:
@@ -1386,6 +1857,7 @@ components:
       required: [identity]
       example:
         identity:
+          user_id: c5088910-0151-40a1-870f-afb1ed526299
           user: member
           label: Member
       properties:
@@ -1485,6 +1957,82 @@ components:
               type: string
               enum: [service_unavailable]
   responses:
+    RBACInvalid:
+      description: Invalid request or Step-up proof.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: object
+                additionalProperties: false
+                required: [code]
+                properties:
+                  code: { type: string, enum: [invalid_request, invalid_or_expired_step_up] }
+    RBACForbidden:
+      description: Permission denied, origin rejected or recent OTP required.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: object
+                additionalProperties: false
+                required: [code]
+                properties:
+                  code:
+                    {
+                      type: string,
+                      enum: [permission_denied, invalid_request, recent_otp_required],
+                    }
+    RBACNotFound:
+      description: The requested assignment does not exist or cannot be managed here.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: object
+                additionalProperties: false
+                required: [code]
+                properties:
+                  code: { type: string, enum: [assignment_not_found] }
+    RBACConflict:
+      description: The operation conflicts with the current assignment or member state.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: object
+                additionalProperties: false
+                required: [code]
+                properties:
+                  code: { type: string, enum: [assignment_conflict] }
     AccountProfileVersionConflict:
       description: The submitted version is stale; retrieve the current profile before deciding whether to try again.
       headers:

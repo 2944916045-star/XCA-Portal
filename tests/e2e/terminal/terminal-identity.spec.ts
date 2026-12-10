@@ -7,7 +7,15 @@ test("whoami reuses a fresh identity but respects sign-out from another tab", as
   await page.route("**/api/v1/auth/session", (route) => {
     checks += 1;
     return route.fulfill({
-      json: { identity: signedIn ? { user: "member", label: "Portal Member" } : null },
+      json: {
+        identity: signedIn
+          ? {
+              user_id: "4ebd5cc3-83e4-437f-92ab-505adaee1148",
+              user: "member",
+              label: "Portal Member",
+            }
+          : null,
+      },
     });
   });
   await page.goto("/");

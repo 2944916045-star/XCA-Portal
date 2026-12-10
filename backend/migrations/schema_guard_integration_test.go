@@ -17,12 +17,14 @@ func TestSquashedAccountMigrationRejectsIncompatibleRecordedSchemas(t *testing.T
 		hasVersionColumn  bool
 	}{
 		{"old 000004", "ALTER TABLE account_profiles DROP COLUMN version", "lacks the expected account_profiles.version column", 4, false},
-		{"orphaned 000005", "UPDATE schema_migrations SET version = 5", "schema records legacy migration 000005", 5, true},
+		{"profile-only 000005", "UPDATE schema_migrations SET version = 5", "without the expected D3 RBAC schema", 5, true},
+		{"incomplete 000005", "CREATE TABLE roles(id text); UPDATE schema_migrations SET version = 5", "without the expected D3 RBAC schema", 5, true},
+		{"unpublished 000006", "UPDATE schema_migrations SET version = 6", "no migration found for version 6", 6, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			dsn := testdb.New(t)
-			if err := migrations.Up(dsn); err != nil {
+			if err := migrateToD2(dsn); err != nil {
 				t.Fatal(err)
 			}
 			conn := connect(t, dsn)

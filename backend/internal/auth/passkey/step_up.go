@@ -44,6 +44,10 @@ func (p *Passkeys) StepUpOptions(ctx context.Context, token, purpose string) (*P
 	if !validStepUpPurpose(purpose) {
 		return nil, auth.ErrInvalidRequest
 	}
+	return p.stepUpOptions(ctx, token, purpose, nil)
+}
+
+func (p *Passkeys) stepUpOptions(ctx context.Context, token, purpose string, target *string) (*PasskeyAuthenticationOptions, error) {
 	if err := p.reserveStepUp(ctx, token, purpose, "", nil); err != nil {
 		return nil, err
 	}
@@ -80,12 +84,13 @@ func (p *Passkeys) StepUpOptions(ctx context.Context, token, purpose string) (*P
 	// Replace the previous proof of the same purpose to bound storage per session.
 	// 替换同一用途的旧流程，限制单个会话占用的存储。
 	if _, err := tx.Exec(ctx, `INSERT INTO passkey_step_up
-		(flow_id, user_id, session_id, purpose, rp_id, origin, session_data, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, clock_timestamp() + make_interval(secs => $8))
+		(flow_id, user_id, session_id, purpose, rp_id, origin, session_data, expires_at, operation_target)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, clock_timestamp() + make_interval(secs => $8), $9)
 		ON CONFLICT (session_id, purpose) DO UPDATE SET flow_id = excluded.flow_id,
 		rp_id = excluded.rp_id, origin = excluded.origin, session_data = excluded.session_data,
-		expires_at = excluded.expires_at, credential_id = NULL`,
-		flow[:], actor.userID, actor.sessionID, purpose, p.rpID, p.origin, data, passkeyChallengeTTL.Seconds()); err != nil {
+		expires_at = excluded.expires_at, credential_id = NULL, operation_target = excluded.operation_target,
+		verified_by_otp = false`,
+		flow[:], actor.userID, actor.sessionID, purpose, p.rpID, p.origin, data, passkeyChallengeTTL.Seconds(), target); err != nil {
 		return nil, auth.ErrUnavailable
 	}
 	if err := p.commitAuthorized(ctx, tx, actor, nil); err != nil {
@@ -95,8 +100,15 @@ func (p *Passkeys) StepUpOptions(ctx context.Context, token, purpose string) (*P
 }
 
 func (p *Passkeys) VerifyStepUp(ctx context.Context, token, purpose, flowID string, response *protocol.CredentialAssertionResponse) error {
+	if !validStepUpPurpose(purpose) {
+		return auth.ErrInvalidRequest
+	}
+	return p.verifyStepUp(ctx, token, purpose, flowID, response, nil)
+}
+
+func (p *Passkeys) verifyStepUp(ctx context.Context, token, purpose, flowID string, response *protocol.CredentialAssertionResponse, target *string) error {
 	flow, err := decodeStepUpID(flowID)
-	if err != nil || !validStepUpPurpose(purpose) {
+	if err != nil {
 		return auth.ErrInvalidRequest
 	}
 	if err := p.reserveStepUp(ctx, token, purpose, flowID, flow); err != nil {
@@ -114,8 +126,9 @@ func (p *Passkeys) VerifyStepUp(ctx context.Context, token, purpose, flowID stri
 	var data []byte
 	err = tx.QueryRow(ctx, `SELECT session_data FROM passkey_step_up
 		WHERE flow_id = $1 AND session_id = $2 AND user_id = $3 AND purpose = $4 AND rp_id = $5 AND origin = $6
+		AND operation_target IS NOT DISTINCT FROM $7 AND NOT verified_by_otp
 		AND credential_id IS NULL AND expires_at > clock_timestamp() FOR UPDATE`,
-		flow, actor.sessionID, actor.userID, purpose, p.rpID, p.origin).Scan(&data)
+		flow, actor.sessionID, actor.userID, purpose, p.rpID, p.origin, target).Scan(&data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrPasskeyInvalidStepUp
 	}

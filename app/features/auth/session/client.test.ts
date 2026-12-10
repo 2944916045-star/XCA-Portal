@@ -1,7 +1,11 @@
 import { expect, it } from "bun:test";
 import { type AuthClient, type AuthSnapshot, createAuthClient, getAuthClient } from "./client";
 
-const identity = { user: "member", label: "Member" };
+const identity = {
+  user_id: "4ebd5cc3-83e4-437f-92ab-505adaee1148",
+  user: "member",
+  label: "Member",
+};
 const accepted = {
   flow_id: "abcdefghijklmnopqrstuvwxyz012345",
   expires_at: "2030-01-01T00:10:00Z",
@@ -130,11 +134,11 @@ it("maps documented errors and retains identity on service failure", async () =>
 it("accepts display names up to 128 Unicode code points", async () => {
   const label = String.fromCodePoint(0x20bb7).repeat(128);
   const responses = [
-    json({ identity: { user: "member", label } }),
-    json({ identity: { user: "member", label: `${label}x` } }),
+    json({ identity: { ...identity, label } }),
+    json({ identity: { ...identity, label: `${label}x` } }),
   ];
   const client = createAuthClient({ fetch: async () => nextResponse(responses) });
-  expect(await client.getSession()).toEqual({ ok: true, value: { user: "member", label } });
+  expect(await client.getSession()).toEqual({ ok: true, value: { ...identity, label } });
   expect(await client.getSession()).toEqual({ ok: false, code: "service_unavailable" });
 });
 
@@ -142,7 +146,7 @@ it("rejects mismatched statuses and malformed successful bodies", async () => {
   const responses = [
     json(accepted, 200),
     json({ error: { code: "invalid_or_expired_code" } }, 429),
-    json({ identity: { user: "member" } }),
+    json({ identity: { user: "member", label: "Member" } }),
     json({ identity: null }),
   ];
   const client = createAuthClient({ fetch: async () => nextResponse(responses) });

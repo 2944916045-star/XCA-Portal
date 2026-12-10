@@ -4,6 +4,118 @@
  */
 
 export interface paths {
+  "/api/v1/account/permissions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read effective roles and permissions for the current account */
+    get: operations["getMyPermissions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/rbac/roles": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the static global authorization catalog */
+    get: operations["listRBACRoles"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/rbac/assignments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List role assignment records, newest first */
+    get: operations["listRBACAssignments"];
+    put?: never;
+    /**
+     * Grant the globally delegable membership administrator role
+     * @description Requires a single-use Step-up proof for the exact target. Duplicate active assignments return 409. Reconcile from the list before retrying after a lost response.
+     */
+    post: operations["grantRBACAssignment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/rbac/assignments/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Revoke a delegable role assignment without deleting its history
+     * @description Requires a single-use Step-up proof for this assignment. An already ended assignment returns 409. Reconcile from the list before retrying.
+     */
+    delete: operations["revokeRBACAssignment"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/rbac/step-up/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Begin a Passkey proof or explicitly request a recent OTP proof
+     * @description Prefer Passkey. The explicit email OTP path uses an already recently verified session and does not send mail.
+     */
+    post: operations["getRBACStepUpOptions"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/rbac/step-up/verify": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Verify a Passkey assertion for a specified role operation */
+    post: operations["verifyRBACStepUp"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/account/me": {
     parameters: {
       query?: never;
@@ -397,6 +509,131 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** @enum {string} */
+    RBACRole: "access_admin" | "membership_admin";
+    /** @enum {string} */
+    RBACPermission:
+      | "membership.read"
+      | "membership.status.manage"
+      | "department.assignment.manage"
+      | "rbac.catalog.read"
+      | "rbac.assignment.read"
+      | "rbac.assignment.grant"
+      | "rbac.assignment.revoke";
+    RBACScope: {
+      /** @constant */
+      type: "global";
+    };
+    EffectiveRole: {
+      role: components["schemas"]["RBACRole"];
+      scope: components["schemas"]["RBACScope"];
+    };
+    EffectivePermissions: {
+      /** Format: uuid */
+      user_id: string;
+      roles: components["schemas"]["EffectiveRole"][];
+      permissions: components["schemas"]["RBACPermission"][];
+    };
+    RBACCatalogRole: {
+      role: components["schemas"]["RBACRole"];
+      scope: components["schemas"]["RBACScope"];
+      web_delegable: boolean;
+      requires_active_member: boolean;
+      permissions: components["schemas"]["RBACPermission"][];
+    };
+    RBACCatalog: {
+      roles: components["schemas"]["RBACCatalogRole"][];
+    };
+    RBACAssignment: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      user_id: string;
+      role: components["schemas"]["RBACRole"];
+      scope: components["schemas"]["RBACScope"];
+      /** Format: uuid */
+      granted_by: string | null;
+      grant_operator: string | null;
+      /** @enum {string} */
+      grant_source: "web" | "cli_bootstrap" | "cli_recover" | "cli";
+      grant_reason: string;
+      /** Format: date-time */
+      granted_at: string;
+      /** Format: uuid */
+      revoked_by: string | null;
+      revoke_operator: string | null;
+      /** @enum {string|null} */
+      revoke_source: "web" | "cli" | "membership_lifecycle" | "account_lifecycle" | null;
+      revoke_reason: string | null;
+      /** Format: date-time */
+      revoked_at: string | null;
+    };
+    RBACAssignmentPage: {
+      assignments: components["schemas"]["RBACAssignment"][];
+      /** Format: uuid */
+      next_cursor: string | null;
+    };
+    RBACGrantTarget: {
+      /** Format: uuid */
+      user_id: string;
+      /** @constant */
+      role: "membership_admin";
+      /** @constant */
+      scope: "global";
+    };
+    RBACRevokeTarget: {
+      /** Format: uuid */
+      assignment_id: string;
+    };
+    RBACGrant: {
+      /** Format: uuid */
+      user_id: string;
+      /** @constant */
+      role: "membership_admin";
+      /** @constant */
+      scope: "global";
+      reason: string;
+      step_up_id: components["schemas"]["PasskeyBase64url"];
+    };
+    RBACRevoke: {
+      reason: string;
+      step_up_id: components["schemas"]["PasskeyBase64url"];
+    };
+    RBACStepUpRequest:
+      | {
+          /** @constant */
+          purpose: "rbac_grant";
+          /** @enum {string} */
+          method: "passkey" | "email_otp";
+          target: components["schemas"]["RBACGrantTarget"];
+        }
+      | {
+          /** @constant */
+          purpose: "rbac_revoke";
+          /** @enum {string} */
+          method: "passkey" | "email_otp";
+          target: components["schemas"]["RBACRevokeTarget"];
+        };
+    RBACStepUpVerification:
+      | {
+          /** @constant */
+          purpose: "rbac_grant";
+          target: components["schemas"]["RBACGrantTarget"];
+          flow_id: components["schemas"]["PasskeyBase64url"];
+          credential: components["schemas"]["PasskeyAssertionCredential"];
+        }
+      | {
+          /** @constant */
+          purpose: "rbac_revoke";
+          target: components["schemas"]["RBACRevokeTarget"];
+          flow_id: components["schemas"]["PasskeyBase64url"];
+          credential: components["schemas"]["PasskeyAssertionCredential"];
+        };
+    RBACStepUpOptions:
+      | components["schemas"]["PasskeyAuthenticationOptions"]
+      | {
+          step_up_id: components["schemas"]["PasskeyBase64url"];
+        };
     AccountCenter: {
       account: components["schemas"]["CurrentAccount"];
       profile: components["schemas"]["AccountProfile"];
@@ -662,22 +899,20 @@ export interface components {
       code: string;
     };
     Identity: {
+      /** Format: uuid */
+      user_id: string;
       /** @description Unique login name for display; not an immutable subject identifier. */
       user: string;
       /** @description Display name. */
       label: string;
     };
-    /**
-     * @example {
-     *       "identity": null
-     *     }
-     */
     Session: {
       identity: components["schemas"]["Identity"] | null;
     };
     /**
      * @example {
      *       "identity": {
+     *         "user_id": "c5088910-0151-40a1-870f-afb1ed526299",
      *         "user": "member",
      *         "label": "Member"
      *       }
@@ -754,6 +989,66 @@ export interface components {
     };
   };
   responses: {
+    /** @description Invalid request or Step-up proof. */
+    RBACInvalid: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": {
+          error: {
+            /** @enum {string} */
+            code: "invalid_request" | "invalid_or_expired_step_up";
+          };
+        };
+      };
+    };
+    /** @description Permission denied, origin rejected or recent OTP required. */
+    RBACForbidden: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": {
+          error: {
+            /** @enum {string} */
+            code: "permission_denied" | "invalid_request" | "recent_otp_required";
+          };
+        };
+      };
+    };
+    /** @description The requested assignment does not exist or cannot be managed here. */
+    RBACNotFound: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": {
+          error: {
+            /** @enum {string} */
+            code: "assignment_not_found";
+          };
+        };
+      };
+    };
+    /** @description The operation conflicts with the current assignment or member state. */
+    RBACConflict: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": {
+          error: {
+            /** @enum {string} */
+            code: "assignment_conflict";
+          };
+        };
+      };
+    };
     /** @description The submitted version is stale; retrieve the current profile before deciding whether to try again. */
     AccountProfileVersionConflict: {
       headers: {
@@ -925,6 +1220,243 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  getMyPermissions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EffectivePermissions"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["RBACForbidden"];
+      405: components["responses"]["PasskeyMethodNotAllowed"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  listRBACRoles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RBACCatalog"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["RBACForbidden"];
+      405: components["responses"]["PasskeyMethodNotAllowed"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  listRBACAssignments: {
+    parameters: {
+      query?: {
+        user_id?: string;
+        role?: components["schemas"]["RBACRole"];
+        active_only?: boolean;
+        cursor?: string;
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RBACAssignmentPage"];
+        };
+      };
+      400: components["responses"]["RBACInvalid"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["RBACForbidden"];
+      405: components["responses"]["PasskeyMethodNotAllowed"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  grantRBACAssignment: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RBACGrant"];
+      };
+    };
+    responses: {
+      /** @description Current representation. */
+      201: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RBACAssignment"];
+        };
+      };
+      400: components["responses"]["RBACInvalid"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["RBACForbidden"];
+      404: components["responses"]["RBACNotFound"];
+      405: components["responses"]["PasskeyMethodNotAllowed"];
+      409: components["responses"]["RBACConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  revokeRBACAssignment: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RBACRevoke"];
+      };
+    };
+    responses: {
+      /** @description Current representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RBACAssignment"];
+        };
+      };
+      400: components["responses"]["RBACInvalid"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["RBACForbidden"];
+      404: components["responses"]["RBACNotFound"];
+      405: components["responses"]["PasskeyMethodNotAllowed"];
+      409: components["responses"]["RBACConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getRBACStepUpOptions: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RBACStepUpRequest"];
+      };
+    };
+    responses: {
+      /** @description Current representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RBACStepUpOptions"];
+        };
+      };
+      400: components["responses"]["RBACInvalid"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["RBACForbidden"];
+      404: components["responses"]["RBACNotFound"];
+      405: components["responses"]["PasskeyMethodNotAllowed"];
+      409: components["responses"]["RBACConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  verifyRBACStepUp: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RBACStepUpVerification"];
+      };
+    };
+    responses: {
+      /** @description The verified flow ID can be consumed for this intent only. */
+      204: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["RBACInvalid"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["RBACForbidden"];
+      404: components["responses"]["RBACNotFound"];
+      405: components["responses"]["PasskeyMethodNotAllowed"];
+      409: components["responses"]["RBACConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
   getCurrentAccount: {
     parameters: {
       query?: never;

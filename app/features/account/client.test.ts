@@ -12,7 +12,7 @@ const profile: AccountProfile = {
 test("account decoding rejects versions outside the positive safe integer contract", async () => {
   const endpoint: AccountOverview = {
     account: {
-      id: "stable-member",
+      id: "4ebd5cc3-83e4-437f-92ab-505adaee1148",
       login_name: "member",
       authentication_method: "passkey",
       status: "active",
