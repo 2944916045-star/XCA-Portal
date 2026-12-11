@@ -63,6 +63,7 @@ Scope 为仓库相对路径，可含 `*` 通配符。Args 记录该范围固定�
 | scripts/deploy/deploy-security.test.ts | module | bun-test | — | isolated |
 | scripts/deploy/nitro-proxy.test.ts | unit | bun-test | — | — |
 | scripts/deploy/oci-layout.test.ts | module | bun-test | — | isolated |
+| scripts/deploy/package-retention.test.ts | module | bun-test | — | — |
 | scripts/gates/quality-cli.test.ts | module | bun-test | — | isolated |
 | scripts/gates/quality.test.ts | module | bun-test | — | isolated |
 | scripts/gates/run-gates.test.ts | module | bun-test | — | isolated |

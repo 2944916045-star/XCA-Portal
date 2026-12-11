@@ -1,0 +1,74 @@
+name: GHCR backend retention
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Delete only the explicitly reviewed versions (default is audit)
+        type: boolean
+        default: false
+      reviewed_versions:
+        description: Space-separated VERSION_ID@sha256:DIGEST pairs from the audit
+        type: string
+        default: ""
+      confirmation:
+        description: Type "delete reviewed backend versions" to authorize apply
+        type: string
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: xca-backend-package-retention
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: github.repository == 'XAUFE-CA/XCA-Portal' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || !inputs.apply)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - name: Audit old backend releases without deletion
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_PROTECTED_DIGESTS: ${{ vars.GHCR_PROTECTED_DIGESTS }}
+        run: node scripts/ci/package-retention.mjs audit
+
+  apply:
+    if: github.repository == 'XAUFE-CA/XCA-Portal' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.apply && vars.GHCR_RETENTION_APPLY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ghcr-retention
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Revalidate and delete the reviewed backend releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_PROTECTED_DIGESTS: ${{ vars.GHCR_PROTECTED_DIGESTS }}
+          GHCR_REVIEWED_VERSIONS: ${{ inputs.reviewed_versions }}
+          GHCR_RETENTION_CONFIRMATION: ${{ inputs.confirmation }}
+        run: node scripts/ci/package-retention.mjs apply

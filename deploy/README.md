@@ -124,3 +124,13 @@ node deploy/scripts/deploy.mjs rollback --config-file /etc/xca/api-staging.env -
 - 构建时只需 Node、Bun、锁文件与源码；有 Git 提交信息时可输出公开页脚版本，无 Git 时可选 `GITHUB_SHA`。浏览器认证无需 `NUXT_PUBLIC_*`，浏览器只访问当前门户的 `/api/v1/`。
 - 服务端运行时配置见 [门户环境变量示例](../.env.example)。在 Makers 正式环境私有配置中设置 `NUXT_BACKEND_API=https://api.xcac.net`、`NUXT_BACKEND_PROXY_SECRET`（与正式 Nginx 一致）、`NUXT_SITE_NOINDEX=false`。只有确认平台覆盖访客提供的 `eo-connecting-ip` 后才设置 `NUXT_TRUST_EDGEONE_IP=true`；上线前验证真实来源与限流分桶。运行时变量不写入构建命令、客户端或构建产物。
 - Passkey 验证：Go 保持 `APP_ENV=production` 与原有 HTTPS、SMTP、数据库 TLS 及代理限制。使用 [正式 Go 模板](.env.production.example)，设置 `PUBLIC_ORIGIN=https://portal.xcac.net`、`WEBAUTHN_RP_ID=portal.xcac.net`、`WEBAUTHN_RP_NAME=XCA`；管理与登录按验收范围各自设为 `true`，并在 Nitro 私有运行时设置 `NUXT_PASSKEY_QA=true`。结束后可关闭验证入口；如需停止 Passkey 认证或管理，同时关闭对应 Go 开关。两边未显式启用时默认关闭；旧域名、预览和 localhost 的凭据不会迁移至正式 RP。
+
+## GHCR 后端镜像保留
+
+[GHCR backend retention](../.github/workflows/package-retention.yml) 每周一 03:17 UTC 在 `main` 生成只读报告，只检查 `ghcr.io/xaufe-ca/xca-portal-backend`。保留最近 10 个发布版本及最近 30 天有变动的版本；只考虑带 `sha-<12 位提交哈希>` 标签的发布，不清理无标签子清单、签名、证明和其他标签版本。
+
+人工清理前，在仓库变量 `GHCR_PROTECTED_DIGESTS` 写入所有环境实际部署和需要回滚的完整 `sha256:…` 摘要（空格、换行或逗号分隔），逐条核对最新报告。部署按摘要固定，仅从 GHCR 版本列表无法判断实例使用了哪个摘要；无法核对所有部署及回滚摘要时，保持只读。
+
+先在仓库 Settings → Environments 中创建 `ghcr-retention`，限制为 `main`，添加 Required reviewers 并禁止管理员绕过审批。有两位或更多维护者时，启用 Prevent self-review。确认审批规则已保存、仓库对该 GHCR 包有 Admin 访问后，再设置仓库变量 `GHCR_RETENTION_APPLY_ENABLED=true`。没有 Required reviewers 时不要启用删除。
+
+在 Actions 中手动运行工作流，勾选 `apply`，填入报告中已复核的 `VERSION_ID@sha256:DIGEST`（每次最多 10 个），并输入 `delete reviewed backend versions`。审查者在运行详情页点击 **Review deployments**，选中 `ghcr-retention` 后点击 **Approve and deploy** 或 **Reject**。这是 GitHub 的环境审批按钮，不会部署应用。批准后，任务重新读取元数据并校验 OCI 清单及平台和证明；任何不匹配都会停止，已成功删除的版本会逐项记录。定时任务从不删除。
