@@ -171,6 +171,9 @@ export function profileTab(page: Page) {
 export function organizationTab(page: Page) {
   return page.getByRole("tab", { name: /学社归属|Organization/ });
 }
+export function securityTab(page: Page) {
+  return page.getByRole("tab", { name: /账号安全|Security/ });
+}
 export function bio(page: Page) {
   return page.getByTestId("profile-bio");
 }

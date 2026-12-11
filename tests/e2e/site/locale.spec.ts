@@ -54,7 +54,7 @@ test("language switching preserves the terminal and persists through SSR and rel
     .getByRole("radio", { name: "中文" })
     .click();
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
-  await expect(page.getByRole("tab", { name: "首页", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "门户首页", exact: true })).toBeVisible();
 });
 
 test("an unsupported cookie falls back to Chinese", async ({ page, context, baseURL }) => {
@@ -92,7 +92,17 @@ function measureHeaderIssues() {
     const rect = control.getBoundingClientRect();
     if (rect.left < 0 || rect.right > window.innerWidth) issues.push("offscreen control");
   }
-  const groups = [".site-header__brand", ".site-navigation", ".site-controls"].map((selector) => {
+  const selectors = [".site-header__brand", ".site-controls"];
+  const docked = window.matchMedia("(max-width: 38rem)").matches;
+  if (!docked) selectors.push(".site-navigation");
+  else {
+    const list = document.querySelector(".site-navigation--dock .ui-tabs__list");
+    if (!list) throw new Error("The mobile navigation dock is missing");
+    const box = list.getBoundingClientRect();
+    if (Math.abs(box.left + box.width / 2 - window.innerWidth / 2) > 1)
+      issues.push("off-centre dock");
+  }
+  const groups = selectors.map((selector) => {
     const group = header.querySelector(selector);
     if (!group) throw new Error(`Header group is missing: ${selector}`);
     return group.getBoundingClientRect();

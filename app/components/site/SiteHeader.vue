@@ -2,7 +2,9 @@
 import { attachLayoutSizeMotion } from "@neoverse-ui/motion";
 import { UiBadge, UiPopover, UiSurface } from "@neoverse-ui/vue";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useAuthStatus } from "~/composables/useAuthStatus";
 import { tokenLength } from "~/utils/cssTokens";
+import { useMobileDock } from "./mobile-dock";
 import SiteHeaderNavigation from "./SiteHeaderNavigation.vue";
 import SiteHeaderPreferences from "./SiteHeaderPreferences.vue";
 import SiteIcon from "./SiteIcon.vue";
@@ -12,7 +14,9 @@ const route = useRoute();
 const router = useRouter();
 const nuxtApp = useNuxtApp();
 const { locale, t } = useSiteLocale();
+const { authenticated } = useAuthStatus();
 const compactHeader = ref(false);
+const { docked, keyboardOpen } = useMobileDock();
 let headerQuery: MediaQueryList | undefined;
 function updateResponsiveLayout() {
   compactHeader.value = headerQuery?.matches ?? false;
@@ -31,7 +35,10 @@ watch(
       ? attachLayoutSizeMotion(root, {
           targets:
             ".site-header__brand, .site-navigation [data-neoverse-size-motion], .site-preference-group:first-child [data-neoverse-size-motion]",
-          attributes: ["data-xca-locale"],
+          // The account attribute lets the navigation tabs resize when the account tab joins
+          // or leaves the list, so the surviving tabs slide instead of jumping.
+          // 账号属性让导航标签在个人中心标签加入或离开时改变尺寸，使既有标签滑动而不是跳变。
+          attributes: ["data-xca-locale", "data-xca-account"],
           rootAttributesOnly: true,
         })
       : undefined;
@@ -163,6 +170,7 @@ onBeforeUnmount(() => {
       'site-header-wrap--animated': headerAnimated,
     }"
     :data-xca-locale="locale"
+    :data-xca-account="authenticated ? 'member' : 'guest'"
   >
     <a class="skip-link" href="#main-content">{{ t("nav.skip") }}</a>
     <!-- Fallback popovers stay inside this layout surface instead of the native top layer.
@@ -184,7 +192,14 @@ onBeforeUnmount(() => {
         </UiBadge>
       </div>
 
-      <SiteHeaderNavigation @navigate="mobileMenuOpen = false" />
+      <Teleport to="body" :disabled="!docked">
+        <SiteHeaderNavigation
+          :account="authenticated"
+          :docked="docked"
+          :keyboard-open="keyboardOpen"
+          @navigate="mobileMenuOpen = false"
+        />
+      </Teleport>
       <UiPopover
         v-if="compactHeader"
         v-model:open="mobileMenuOpen"

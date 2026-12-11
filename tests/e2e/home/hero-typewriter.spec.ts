@@ -137,7 +137,7 @@ test("refresh and client navigation show the finished wordmark without the welco
       window.xcaTitleLabels.length = 0;
     }
   });
-  await page.getByRole("tab", { name: "首页", exact: true }).click();
+  await page.getByRole("tab", { name: "门户首页", exact: true }).click();
   await page.waitForURL(/\/$/);
   await expectOnlyWordmark();
 });

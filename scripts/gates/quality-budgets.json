@@ -6,10 +6,6 @@
     "function": [60, 100]
   },
   "exceptions": {
-    "app/assets/css/main.css": {
-      "ceiling": 639,
-      "reason": "2026-12-08: The header brand gains a shared tilted Beta badge and its trimmed locale label needs vertical clip room during width motion; below 24rem the compact menu drops its visible label so the right column stays inside the viewport. The file remains the single site-header stylesheet rather than splitting a small header addition into a second file."
-    },
     "backend/api/openapi.generated.ts": {
       "ceiling": 2207,
       "reason": "2026-12-10: The generated portal contract includes the account, profile, membership and department resources, including the profile version and conflict response, as well as authentication, Passkey and global RBAC operations. Keep a single generated contract at its exact line count; remove the exception if generation returns under the hard limit."

@@ -84,7 +84,7 @@ test("entrance can be skipped, home navigation preserves history, and refresh us
   await page.locator("#xca-command-input").fill("whoami");
   await page.locator("#xca-command-input").press("Enter");
   await expect(page.getByText("guest  /  访客模式")).toBeVisible();
-  await page.getByRole("tab", { name: "首页", exact: true }).click();
+  await page.getByRole("tab", { name: "门户首页", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByText("guest  /  访客模式")).toBeVisible();
   await page.reload({ waitUntil: "domcontentloaded" });

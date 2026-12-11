@@ -19,7 +19,7 @@ test("catalogs contain identical keys and interpolation parameters", () => {
 test("translation follows a changing locale and does not interpret interpolation values", () => {
   let locale: SiteLocale = "zh-CN";
   const t = createTranslator(() => locale);
-  expect(t("nav.home")).toBe("首页");
+  expect(t("nav.home")).toBe("门户首页");
   locale = "en";
   expect(t("nav.home")).toBe("Home");
   expect(t("error.notFound", { name: "<script>{unknown}</script>" })).toContain(
@@ -30,7 +30,7 @@ test("translation follows a changing locale and does not interpret interpolation
   // A fixed-locale read ignores the visitor's changing choice, which the footer quote relies on.
   // 固定语言的读取不受访客变化中的选择影响，页脚引语依赖这一点。
   expect(translate("en", "nav.home")).toBe("Home");
-  expect(translate("zh-CN", "nav.home")).toBe("首页");
+  expect(translate("zh-CN", "nav.home")).toBe("门户首页");
 });
 
 test("terminal localizes help, errors and virtual content without resetting the session", async () => {

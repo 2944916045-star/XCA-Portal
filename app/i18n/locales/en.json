@@ -172,6 +172,7 @@
   "accountCenter.unavailable": "Your account could not be loaded. Try again without signing out.",
   "accountCenter.retry": "Try again",
   "accountCenter.accountName": "Account name",
+  "accountCenter.accountSection": "Account details",
   "accountCenter.accountStatus": "Account status",
   "accountCenter.authenticationMethod": "Signed in with",
   "accountCenter.created": "Created",

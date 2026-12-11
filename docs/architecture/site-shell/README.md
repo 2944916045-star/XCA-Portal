@@ -11,7 +11,7 @@ Status: adopted
 | `/` | 首页组合；副标题轮播语句来自 `app/data/hero-subtitles.json` |
 | `/about` | [中文 Markdown](../../../content/pages/about/zh-CN.md) 与 [英文 Markdown](../../../content/pages/about/en.md)，含正文、SEO 与横幅元信息 |
 
-个人中心使用 [账号、成员与个人中心](../accounts.md) 中的私有接口。已登录后可从顶栏或终端进入 `/account`。
+个人中心使用 [账号、成员与个人中心](../accounts.md) 中的私有接口。已登录后主导航在末尾追加「个人中心」标签，未登录时只能从首页终端进入 `/account`。
 
 导航和终端跳转使用同一份路由配置。路由和数据调整时同步更新此表。
 
@@ -22,8 +22,9 @@ Status: adopted
 | [default.vue](../../../app/layouts/default.vue) | 页顶、页面容器与页脚组合 |
 | [about.vue](../../../app/pages/about.vue)、[AboutSection.vue](../../../app/components/about/AboutSection.vue) | 按语言查询 Markdown、设置 SEO，组合玻璃卡片与主题横幅；查询失败时在站点外壳内呈现降级状态，保留导航 |
 | [SiteHeader.vue](../../../app/components/site/SiteHeader.vue) | 响应式导航、菜单与滚动定位 |
-| [SiteHeaderNavigation.vue](../../../app/components/site/SiteHeaderNavigation.vue) | 导航项展示与跳转事件 |
+| [SiteHeaderNavigation.vue](../../../app/components/site/SiteHeaderNavigation.vue) | 导航项展示与跳转事件；已登录时追加个人中心标签并交给共享出现动效入场 |
 | [SiteHeaderPreferences.vue](../../../app/components/site/SiteHeaderPreferences.vue) | 语言、主题分段控件 |
+| [useAuthStatus.ts](../../../app/composables/useAuthStatus.ts) | 顶栏订阅共享会话快照，得出是否显示个人中心标签 |
 | [SiteIcon.vue](../../../app/components/site/SiteIcon.vue) | 门户图标数据与 morphicons Vue 适配，统一线宽、连续变形和减少动态效果偏好 |
 | [site.ts](../../../app/config/site.ts) | 标识、路由、导航与主题选项 |
 | [useSiteTheme.ts](../../../app/composables/useSiteTheme.ts)、[useSiteLocale.ts](../../../app/composables/useSiteLocale.ts) | 主题与语言的公共状态 |
@@ -37,7 +38,7 @@ Status: adopted
 
 ## 验证
 
-浏览器回归入口为 `tests/e2e/site/` 下的 `site-footer.spec.ts`、`site-footer-links.spec.ts`、`mobile-header.spec.ts`、`locale.spec.ts`、`scrollbar.spec.ts`、`neoverse-integration.spec.ts`、`preferences-refresh.spec.ts`、`header-edge-rim.spec.ts`、`header-layout-motion.spec.ts`、`about-skeleton.spec.ts`、`about-layout-reveal.spec.ts`、`site-transitions.spec.ts` 与 `route-interruptions.spec.ts`。覆盖导航及设置可达性、宽度变化、语言刷新、焦点恢复、主题与玻璃降级，以及顶栏底部圆角与描边归属、关于页分层破框与滚动渐出、内容加载骨架的状态与几何。
+浏览器回归入口为 `tests/e2e/site/` 下的 `site-footer.spec.ts`、`site-footer-links.spec.ts`、`mobile-header.spec.ts`、`locale.spec.ts`、`scrollbar.spec.ts`、`neoverse-integration.spec.ts`、`preferences-refresh.spec.ts`、`header-edge-rim.spec.ts`、`header-layout-motion.spec.ts`、`about-skeleton.spec.ts`、`about-layout-reveal.spec.ts`、`site-transitions.spec.ts` 与 `route-interruptions.spec.ts`。覆盖导航及设置可达性、宽度变化、语言刷新、焦点恢复、主题与玻璃降级，以及顶栏底部圆角与描边归属、关于页分层破框与滚动渐出、内容加载骨架的状态与几何。个人中心标签的出现与消失由 `account-navigation.spec.ts` 覆盖。
 
 偏好刷新回归逐帧检查服务端首屏与水合期间的选择与几何。过渡回归检查路由只截取正文、主题快照的反向接续、语言的共享淡化，以及控件伸缩期间的中间几何。
 

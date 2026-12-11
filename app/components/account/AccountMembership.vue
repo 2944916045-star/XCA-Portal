@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { UiBadge, UiCard } from "@neoverse-ui/vue";
+import { UiBadge, UiCard, UiTag } from "@neoverse-ui/vue";
 import type { AccountOverview } from "~/features/account/client";
 
 defineProps<{ membership: AccountOverview["membership"] }>();
@@ -10,11 +10,11 @@ function format(value: string) {
 </script>
 
 <template>
-  <UiCard as="section" surface="auto" class="account-content" data-testid="account-membership">
-    <h2>{{ t("accountCenter.organization") }}</h2>
-    <p class="account-content__hint">{{ t("accountCenter.organizationHint") }}</p>
+  <UiCard as="section" surface="auto" class="account-panel" data-testid="account-membership">
+    <h2 class="account-panel__title">{{ t("accountCenter.organization") }}</h2>
+    <p class="account-panel__hint">{{ t("accountCenter.organizationHint") }}</p>
     <template v-if="membership">
-      <dl class="account-content__facts">
+      <dl class="account-facts">
         <div>
           <dt>{{ t("accountCenter.membershipStatus") }}</dt>
           <dd>
@@ -28,16 +28,16 @@ function format(value: string) {
           <dd><time :datetime="membership.joined_at">{{ format(membership.joined_at) }}</time></dd>
         </div>
       </dl>
-      <h3>{{ t("accountCenter.departments") }}</h3>
-      <ul v-if="membership.departments.length" class="account-content__departments">
+      <h3 class="account-panel__subtitle">{{ t("accountCenter.departments") }}</h3>
+      <ul v-if="membership.departments.length" class="account-tags">
         <li v-for="department in membership.departments" :key="department.slug">
-          <UiBadge variant="info">{{
-            locale === "zh-CN" ? department.name_zh : department.name_en
-          }}</UiBadge>
+          <UiTag variant="info" size="sm">
+            {{ locale === "zh-CN" ? department.name_zh : department.name_en }}
+          </UiTag>
         </li>
       </ul>
-      <p v-else class="account-content__hint">{{ t("accountCenter.departmentsNone") }}</p>
+      <p v-else class="account-panel__hint">{{ t("accountCenter.departmentsNone") }}</p>
     </template>
-    <p v-else>{{ t("accountCenter.organizationNone") }}</p>
+    <p v-else class="account-panel__hint">{{ t("accountCenter.organizationNone") }}</p>
   </UiCard>
 </template>

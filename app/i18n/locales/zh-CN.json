@@ -1,6 +1,6 @@
 {
   "brand.name": "计算机学社",
-  "nav.home": "首页",
+  "nav.home": "门户首页",
   "nav.about": "关于学社",
   "nav.label": "主导航",
   "nav.skip": "跳转至主要内容",
@@ -172,6 +172,7 @@
   "accountCenter.unavailable": "暂时无法加载账号。无需退出登录，可以重试。",
   "accountCenter.retry": "重试",
   "accountCenter.accountName": "账号名",
+  "accountCenter.accountSection": "账号信息",
   "accountCenter.accountStatus": "账号状态",
   "accountCenter.authenticationMethod": "登录方式",
   "accountCenter.created": "创建时间",

@@ -1,0 +1,146 @@
+.site-navigation {
+  /* The routed page is the tabpanel, so the shared tabs shell keeps its tablist but collapses
+     the empty in-header panel instead of reserving row padding for content rendered elsewhere.
+     路由页面本身即面板，因此共享 tabs 保留标签列表，并收起标题栏内的空面板而不预留行内边距。 */
+  --neoverse-tabs-panel-padding-block: var(--neoverse-space-0);
+  display: flex;
+  grid-column: 2;
+  grid-row: 1;
+  justify-content: center;
+  align-items: center;
+  gap: var(--neoverse-space-2);
+}
+/* Keep the header tabs content-sized.
+   顶栏标签保持内容宽度。 */
+.site-navigation .ui-tabs__list {
+  max-width: none;
+  overflow: visible;
+}
+/* Keep the shared hit-area overhang within the list inset.
+   将共享点按区外沿限制在列表内边距内。 */
+@media (pointer: coarse) {
+  .site-navigation .ui-tabs__tab::before {
+    inset-inline: calc(-1 * var(--neoverse-tabs-list-padding));
+  }
+}
+
+/* A dock uses the same tab list and optical surface as the header.
+   Dock 与顶栏使用同一组标签及光学表面。 */
+@media (max-width: 38rem) {
+  :root {
+    --xca-dock-inset: calc(var(--neoverse-space-5) + env(safe-area-inset-bottom, 0px));
+    --xca-dock-tab-height: var(--neoverse-space-12);
+    --xca-dock-clearance: calc(
+      var(--xca-dock-inset) +
+      var(--xca-dock-tab-height) +
+      2 *
+      var(--neoverse-space-2) +
+      var(--neoverse-space-3)
+    );
+    scroll-padding-block-end: var(--xca-dock-clearance);
+  }
+
+  .site-shell {
+    padding-block-end: var(--xca-dock-clearance);
+  }
+
+  .site-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .site-header .site-menu {
+    grid-column: 2;
+  }
+
+  .site-header > .site-navigation {
+    display: none;
+  }
+
+  .site-navigation.site-navigation--dock {
+    position: fixed;
+    z-index: var(--neoverse-layout-layer-sticky);
+    inset-inline: 0;
+    inset-block-end: var(--xca-dock-inset);
+    inline-size: max-content;
+    margin-inline: auto;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* Leave the live Dock below the route snapshot, just as the header stays above it.
+     路由快照只覆盖正文，给上下两侧的实时导航让出空间。 */
+  :root[data-neoverse-view-transitioning]:not([data-neoverse-appearance-motion])::view-transition {
+    clip-path: inset(
+      var(--xca-site-header-height, var(--neoverse-space-22)) 0 var(--xca-dock-clearance)
+    );
+  }
+
+  /* The context-menu top layer must not cover the live Dock during its glass transition.
+     上下文菜单的顶层玻璃动效不覆盖实时 Dock。 */
+  @supports selector(:popover-open) {
+    :root:has(.site-navigation--dock) :is(.xca-context-menu, .ui-context-menu__submenu)[popover] {
+      max-block-size: min(
+        var(--neoverse-overlay-max-block-size),
+        calc(100dvh - var(--xca-dock-clearance) - var(--neoverse-space-2))
+      );
+      transform: translateY(
+        min(0px, calc(100dvh - var(--xca-dock-clearance) - var(--neoverse-overlay-top, 0px) - 100%))
+      );
+    }
+  }
+
+  .site-navigation--dock .ui-tabs__list {
+    display: flex;
+    overflow: clip;
+    /* Let the shared horizontal drag own touch input without blocking scroll or zoom.
+       横向触摸交给共享滑块，保留纵向滚动与双指缩放。 */
+    touch-action: pan-y pinch-zoom;
+    --neoverse-tabs-list-padding: var(--neoverse-space-1);
+    --neoverse-material-glass-subtle-transparency: 55%;
+  }
+
+  .site-navigation--dock .ui-tabs__tab {
+    flex: none;
+    flex-direction: column-reverse;
+    gap: var(--neoverse-space-1);
+    inline-size: clamp(44px, 23vw, var(--neoverse-space-19));
+    min-block-size: var(--xca-dock-tab-height);
+    padding-inline: var(--neoverse-space-1);
+    font-size: var(--neoverse-font-size-xs);
+    line-height: 1.2;
+    user-select: none;
+  }
+
+  .site-navigation--dock .ui-tabs__tab::after {
+    content: "";
+    inline-size: var(--neoverse-space-5);
+    block-size: var(--neoverse-space-5);
+    background-color: currentColor;
+    mask: var(--xca-dock-icon) center / contain no-repeat;
+    forced-color-adjust: none;
+  }
+
+  /* UiTabs has no icon slot; the ordered routes provide three decorative glyphs.
+     UiTabs 暂无图标插槽；三枚装饰图标与路由顺序对应。 */
+  .site-navigation--dock .ui-tabs__tab:nth-of-type(1) {
+    --xca-dock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 10.5 12 3l9 7.5M5.5 9v11h4v-6h5v6h4V9'/%3E%3C/svg%3E");
+  }
+
+  .site-navigation--dock .ui-tabs__tab:nth-of-type(2) {
+    --xca-dock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 11.5v4m0-7h.01'/%3E%3C/svg%3E");
+  }
+
+  .site-navigation--dock .ui-tabs__tab:nth-of-type(3) {
+    --xca-dock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='3.25'/%3E%3Cpath d='M5 20v-1a7 6 0 0 1 14 0v1Z'/%3E%3C/svg%3E");
+  }
+
+  :root:is(
+      [data-xca-intro="pending"],
+      [data-xca-intro="running"],
+      :has(.xca-terminal-hero--intro, .xca-terminal-hero--focused)
+    )
+    .site-navigation--dock {
+    display: none;
+  }
+}

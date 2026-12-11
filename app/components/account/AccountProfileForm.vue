@@ -62,8 +62,8 @@ function editStyle(value: unknown) {
 </script>
 
 <template>
-  <UiCard as="section" surface="auto" class="account-content" data-testid="account-profile">
-    <h2>{{ t("accountCenter.profile") }}</h2>
+  <UiCard as="section" surface="auto" class="account-panel" data-testid="account-profile">
+    <h2 class="account-panel__title">{{ t("accountCenter.profile") }}</h2>
     <UiNotice v-if="writesReady === false" variant="warning" role="status">
       {{ t("account.writeCoordinationUnavailable") }}
     </UiNotice>
@@ -72,8 +72,8 @@ function editStyle(value: unknown) {
     </UiNotice>
     <template v-if="conflict">
       <template v-if="conflictReady">
-        <h3>{{ t("accountCenter.latestProfile") }}</h3>
-        <dl class="account-content__facts">
+        <h3 class="account-panel__subtitle">{{ t("accountCenter.latestProfile") }}</h3>
+        <dl class="account-facts">
           <div>
             <dt>{{ t("accountCenter.displayName") }}</dt>
             <dd>{{ latest.display_name }}</dd>
@@ -88,7 +88,7 @@ function editStyle(value: unknown) {
           </div>
         </dl>
       </template>
-      <div class="account-content__actions">
+      <div class="account-actions">
         <UiButton
           variant="secondary"
           :disabled="!conflictReady"
@@ -115,79 +115,81 @@ function editStyle(value: unknown) {
         </UiButton>
       </div>
     </template>
-    <form class="account-content__form" novalidate @submit.prevent="!conflict && emit('save')">
-      <UiField
-        control-id="profile-display-name"
-        :label="t('accountCenter.displayName')"
-        :description="t('accountCenter.nameLength', { max: profileLimits.name })"
-        :message="
-          validationShown && issues.name
-            ? t('accountCenter.invalidName', { max: profileLimits.name })
-            : undefined
-        "
-        :validation="validationShown && issues.name ? 'error' : 'none'"
-        required
-      >
-        <template #default="{ controlAttrs }">
-          <UiInput
-            v-bind="controlAttrs"
-            id="profile-display-name"
-            data-testid="profile-display-name"
-            autocomplete="nickname"
-            :disabled="blocked"
-            :validation="validationShown && issues.name ? 'error' : 'none'"
-            :aria-invalid="validationShown && issues.name ? true : undefined"
-            :model-value="profile.display_name"
-            @update:model-value="editName"
-          />
-        </template>
-      </UiField>
-      <UiField
-        control-id="profile-bio"
-        :label="t('accountCenter.bio')"
-        :description="
-          t('accountCenter.bioLength', {
-            count: unicodeLength(profile.bio),
-            max: profileLimits.bio,
-          })
-        "
-        :message="
-          validationShown && issues.bio
-            ? t('accountCenter.invalidBio', { max: profileLimits.bio })
-            : undefined
-        "
-        :validation="validationShown && issues.bio ? 'error' : 'none'"
-      >
-        <template #default="{ controlAttrs }">
-          <UiTextarea
-            v-bind="controlAttrs"
-            id="profile-bio"
-            data-testid="profile-bio"
-            rows="4"
-            :model-value="profile.bio"
-            :disabled="blocked"
-            :validation="validationShown && issues.bio ? 'error' : 'none'"
-            :aria-invalid="validationShown && issues.bio ? true : undefined"
-            @update:model-value="editBio"
-          />
-        </template>
-      </UiField>
-      <fieldset class="account-content__avatar-set">
-        <legend>{{ t("accountCenter.avatar") }}</legend>
-        <div class="account-content__lead">
-          <AccountAvatar :name="profile.display_name.trim()" :style-key="profile.avatar_style" />
-          <UiRadioGroup
-            name="profile-avatar-style"
-            data-testid="profile-avatar-style"
-            :options="options"
-            :aria-label="t('accountCenter.avatar')"
-            :model-value="profile.avatar_style"
-            :disabled="blocked"
-            @update:model-value="editStyle"
-          />
-        </div>
+    <!-- The avatar picker sits beside the fields so the preview stays in view while editing.
+         头像选择器与字段并排，编辑时预览始终在视野内。 -->
+    <form class="account-profile__form" novalidate @submit.prevent="!conflict && emit('save')">
+      <fieldset class="account-profile__avatar">
+        <legend class="account-panel__subtitle">{{ t("accountCenter.avatar") }}</legend>
+        <AccountAvatar :name="profile.display_name.trim()" :style-key="profile.avatar_style" />
+        <UiRadioGroup
+          name="profile-avatar-style"
+          data-testid="profile-avatar-style"
+          :options="options"
+          :aria-label="t('accountCenter.avatar')"
+          :model-value="profile.avatar_style"
+          :disabled="blocked"
+          @update:model-value="editStyle"
+        />
       </fieldset>
-      <div class="account-content__actions">
+      <div class="account-profile__fields">
+        <UiField
+          control-id="profile-display-name"
+          :label="t('accountCenter.displayName')"
+          :description="t('accountCenter.nameLength', { max: profileLimits.name })"
+          :message="
+            validationShown && issues.name
+              ? t('accountCenter.invalidName', { max: profileLimits.name })
+              : undefined
+          "
+          :validation="validationShown && issues.name ? 'error' : 'none'"
+          required
+        >
+          <template #default="{ controlAttrs }">
+            <UiInput
+              v-bind="controlAttrs"
+              id="profile-display-name"
+              data-testid="profile-display-name"
+              autocomplete="nickname"
+              :disabled="blocked"
+              :validation="validationShown && issues.name ? 'error' : 'none'"
+              :aria-invalid="validationShown && issues.name ? true : undefined"
+              :model-value="profile.display_name"
+              @update:model-value="editName"
+            />
+          </template>
+        </UiField>
+        <UiField
+          control-id="profile-bio"
+          :label="t('accountCenter.bio')"
+          :description="
+            t('accountCenter.bioLength', {
+              count: unicodeLength(profile.bio),
+              max: profileLimits.bio,
+            })
+          "
+          :message="
+            validationShown && issues.bio
+              ? t('accountCenter.invalidBio', { max: profileLimits.bio })
+              : undefined
+          "
+          :validation="validationShown && issues.bio ? 'error' : 'none'"
+        >
+          <template #default="{ controlAttrs }">
+            <UiTextarea
+              v-bind="controlAttrs"
+              id="profile-bio"
+              data-testid="profile-bio"
+              rows="4"
+              :model-value="profile.bio"
+              :disabled="blocked"
+              :validation="validationShown && issues.bio ? 'error' : 'none'"
+              :aria-invalid="validationShown && issues.bio ? true : undefined"
+              @update:model-value="editBio"
+            />
+          </template>
+        </UiField>
+      </div>
+      <div class="account-actions account-profile__actions">
         <UiButton
           type="submit"
           :disabled="!dirty || blocked || conflict"

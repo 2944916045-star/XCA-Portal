@@ -12,6 +12,7 @@ import {
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import { NuxtLink } from "#components";
+import AccountIdentity from "~/components/account/AccountIdentity.vue";
 import AccountMembership from "~/components/account/AccountMembership.vue";
 import AccountOverview from "~/components/account/AccountOverview.vue";
 import AccountProfileForm from "~/components/account/AccountProfileForm.vue";
@@ -110,9 +111,10 @@ onBeforeUnmount(() => {
   <section class="account-center page-container" data-testid="account-center" :data-status="status">
     <header class="account-center__header">
       <h1>{{ t("accountCenter.heading") }}</h1>
-      <p class="account-content__hint">{{ t("accountCenter.description") }}</p>
+      <p class="account-center__hint">{{ t("accountCenter.description") }}</p>
     </header>
     <template v-if="status === 'ready' && info && draft">
+      <AccountIdentity :info="info" />
       <UiNotice v-if="securityBusy" variant="info" role="status">
         {{ t("accountCenter.securityBusy") }}
       </UiNotice>
@@ -129,7 +131,6 @@ onBeforeUnmount(() => {
             v-if="value === 'overview'"
             :info="info"
             :management="capabilities?.management"
-            @open="changeSection"
           />
           <AccountProfileForm
             v-else-if="value === 'profile'"
@@ -162,7 +163,7 @@ onBeforeUnmount(() => {
         </template>
       </UiTabs>
     </template>
-    <UiCard v-else class="account-content" surface="auto">
+    <UiCard v-else class="account-state" surface="auto">
       <template v-if="status === 'guest'">
         <UiNotice variant="info" role="status">
           {{ t(recovery ? "accountCenter.terminalRecovery" : "accountCenter.terminalSignin") }}

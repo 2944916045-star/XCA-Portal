@@ -171,7 +171,7 @@ test("navigating between the pages crossfades instead of swapping the content", 
   await page.goto("/about");
   await page.waitForTimeout(500);
 
-  await page.getByRole("tab", { name: "首页", exact: true }).click();
+  await page.getByRole("tab", { name: "门户首页", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
 
   const transition = await latestTransition(page);
@@ -396,7 +396,7 @@ test("a floating header uses the opaque route capture fallback even without a re
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
   await expect(page.locator(".site-header-wrap")).toHaveClass(/floating/);
 
-  await page.getByRole("tab", { name: "首页", exact: true }).click();
+  await page.getByRole("tab", { name: "门户首页", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   // A floating header returns to the top immediately in parallel with the route transition
   // while keeping an opaque fallback plane so its background never flashes transparent.
@@ -430,7 +430,7 @@ test("a scrolled source page keeps both route snapshots at their own viewport to
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
 
   await pauseRouteCapture(page);
-  await page.getByRole("tab", { name: "首页", exact: true }).click();
+  await page.getByRole("tab", { name: "门户首页", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect
     .poll(() =>
@@ -549,7 +549,7 @@ for (const choice of [
     name: "navigation",
     mode: "slide",
     selector: ".site-navigation .ui-tabs__indicator",
-    label: "首页",
+    label: "门户首页",
   },
 ] as const) {
   test(`${choice.name} selection follows the page update without exposing the previous position`, async ({
@@ -560,7 +560,7 @@ for (const choice of [
     await page.evaluate(() => document.fonts.ready);
     await expect(page.locator(choice.selector)).toHaveAttribute("data-ready", "true");
     let previousLabel: string | undefined;
-    for (const label of choice.name === "navigation" ? ["首页", "关于学社"] : [choice.label]) {
+    for (const label of choice.name === "navigation" ? ["门户首页", "关于学社"] : [choice.label]) {
       if (previousLabel !== undefined && choice.name === "navigation") {
         // Rapid reversals commit without a snapshot; let the reversal window expire first.
         // 快速反向导航直接提交、不截取快照；先让反向窗口过期。

@@ -41,7 +41,7 @@ async function holdBriefEntry(page: Page) {
     };
   });
   await page.goto("/about", { waitUntil: "domcontentloaded" });
-  await page.getByRole("tab", { name: "首页", exact: true }).click();
+  await page.getByRole("tab", { name: "门户首页", exact: true }).click();
   await expect
     .poll(() =>
       page
@@ -70,7 +70,7 @@ test("brief entry allows repeated navigation before its animations finish", asyn
     await expect(page).toHaveURL(/\/about$/);
     await expect(page.locator("html")).not.toHaveAttribute("data-xca-intro");
     await expect(page.locator(".xca-terminal-hero__intro-backdrop")).toHaveCount(0);
-    await page.getByRole("tab", { name: "首页", exact: true }).click();
+    await page.getByRole("tab", { name: "门户首页", exact: true }).click();
     await expect(page.locator("#xca-command-input")).toBeEnabled();
   }
 });
@@ -291,14 +291,14 @@ test("entering on another route consumes the session entry and returning keeps s
   await expect
     .poll(() => page.evaluate(() => sessionStorage.getItem("xca-intro-session")))
     .toBe("1");
-  await page.getByRole("tab", { name: "首页", exact: true }).click();
+  await page.getByRole("tab", { name: "门户首页", exact: true }).click();
   await ready(page);
   const input = page.locator("#xca-command-input");
   await input.fill("echo retained");
   await input.press("Enter");
   await input.fill("draft text");
   await page.getByRole("tab", { name: "关于学社", exact: true }).click();
-  await page.getByRole("tab", { name: "首页", exact: true }).click();
+  await page.getByRole("tab", { name: "门户首页", exact: true }).click();
   await ready(page);
   await expect(input).toHaveValue("draft text");
   await expect(page.locator(".xca-terminal-line").last()).toHaveText("retained");
@@ -340,7 +340,7 @@ for (const interruption of ["resize", "motion", "navigation"] as const) {
     else if (interruption === "motion") await page.emulateMedia({ reducedMotion: "reduce" });
     else {
       await page.getByRole("tab", { name: "关于学社", exact: true }).click();
-      await page.getByRole("tab", { name: "首页", exact: true }).click();
+      await page.getByRole("tab", { name: "门户首页", exact: true }).click();
     }
     await ready(page);
     await expect(page.locator(".xca-ca-intro, .xca-terminal-hero__intro-backdrop")).toHaveCount(0);
@@ -364,7 +364,7 @@ test("blocked browser storage still allows skipping and client navigation", asyn
   // Wait for the route to commit so the second click proves client navigation actually happened.
   // 等路由提交后再点第二次，才能证明确实发生了客户端导航。
   await expect(page).toHaveURL(/\/about/, { timeout: SETTLE_TIMEOUT });
-  await page.getByRole("tab", { name: "首页", exact: true }).click({ timeout: SETTLE_TIMEOUT });
+  await page.getByRole("tab", { name: "门户首页", exact: true }).click({ timeout: SETTLE_TIMEOUT });
   await ready(page);
   await expect(page.locator(".xca-ca-intro")).toHaveCount(0);
 });

@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { alternate, installAccountFixture, member, openAccount } from "../support/account-center";
+import {
+  alternate,
+  installAccountFixture,
+  member,
+  openAccount,
+  securityTab,
+} from "../support/account-center";
 
 test("account center reloads effective roles after an invalidation event without showing private data in HTML", async ({
   page,
@@ -61,7 +67,7 @@ test("account center reloads effective roles after an invalidation event without
   role = true;
   await signal();
   await expect(panel).toContainText(/成员管理员|Membership administrator/);
-  await another.getByTestId("account-open-security").click();
+  await securityTab(another).click();
   await another.getByTestId("qa-logout").click();
   await expect(page.getByTestId("account-center")).toHaveAttribute("data-status", "guest");
   await expect(panel).toHaveCount(0);

@@ -328,37 +328,6 @@ body {
   font-weight: var(--neoverse-font-weight-semibold);
   letter-spacing: var(--neoverse-letter-spacing-wide);
 }
-.site-navigation {
-  /* The routed page is the tabpanel, so the shared tabs shell keeps its tablist but collapses
-     the empty in-header panel instead of reserving row padding for content rendered elsewhere.
-     路由页面本身即面板，因此共享 tabs 保留标签列表，并收起标题栏内的空面板而不预留行内边距。 */
-  --neoverse-tabs-panel-padding-block: var(--neoverse-space-0);
-  display: flex;
-  grid-column: 2;
-  grid-row: 1;
-  justify-content: center;
-  align-items: center;
-  gap: var(--neoverse-space-2);
-}
-/* Header tabs stay content-sized above the phone breakpoint. Below it, the shared group may
-   scroll inside its column so the title bar never pushes page content sideways.
-   页头标签在手机断点以上保持内容宽度；手机断点以下允许共享分组在列内滚动，顶栏不会把页面撑宽。 */
-.site-navigation .ui-tabs__list {
-  max-width: none;
-  overflow: visible;
-}
-/* The shared coarse-pointer hit area reaches past the tab by a full list inset. Inside the
-   phone scroll strip that overhang counts as scrollable content and paints a scrollbar even
-   when the labels fit. Keep the expansion within the strip's own inset and hide the bar when
-   the labels genuinely overflow, while the strip stays swipeable.
-   共享粗指针点按区会越过标签一个列表内边距；在手机滚动条内会被算作可滚动内容，
-   即使文案放得下也画出滚动条。把扩展限制在列表内边距内，并在文案确实超出时隐藏滚动条，
-   同时保留横向滑动。 */
-@media (pointer: coarse) {
-  .site-navigation .ui-tabs__tab::before {
-    inset-inline: calc(-1 * var(--neoverse-tabs-list-padding));
-  }
-}
 .site-menu {
   display: flex;
   align-items: center;
@@ -609,26 +578,6 @@ body {
   }
 }
 @media (max-width: 38rem) {
-  /* Title tabs stay in the bar on phones instead of moving into the preferences menu. They keep
-     the shared track and scroll inside the middle grid column only if their content needs it.
-     手机宽度下标题标签留在顶栏，不再移入偏好菜单；内容超出时只在中间网格列内滚动。 */
-  .site-navigation {
-    min-inline-size: 0;
-  }
-  .site-navigation .ui-tabs {
-    min-inline-size: 0;
-    max-inline-size: 100%;
-  }
-  .site-navigation .ui-tabs__list {
-    max-inline-size: 100%;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-  }
-  .site-navigation .ui-tabs__list::-webkit-scrollbar {
-    display: none;
-  }
-
   /* A phone is too narrow for the authored lines, so the quotation flows as one paragraph;
      only the closing lines are rebalanced, which keeps the copy at the footer's full width.
      手机宽度容不下自带断行，引语改为整段自然排列；仅对末行做平衡，使文案保持页脚整宽。 */

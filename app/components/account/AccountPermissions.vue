@@ -14,7 +14,7 @@ const { state } = controller;
     <dd>
       <div role="status" :aria-busy="state.status === 'loading'" :data-state="state.status">
         <template v-if="state.status === 'ready'">
-          <ul v-if="state.value.roles.length" class="account-content__permissions">
+          <ul v-if="state.value.roles.length" class="account-role-list">
             <li v-for="entry in state.value.roles" :key="entry.role">
               <UiBadge>
                 {{ t(`accountPermissions.${entry.role}`) }} · {{ t("accountPermissions.global") }}

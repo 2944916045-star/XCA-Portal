@@ -1,15 +1,32 @@
+/* XCA account center layout; Neoverse-UI owns colors, materials, geometry and motion.
+   个人中心布局；颜色、材质、几何与动效归 Neoverse-UI 所有。 */
+
 .account-center {
   display: grid;
   gap: var(--neoverse-layout-gutter-inline);
   align-content: start;
-  padding-block: clamp(var(--neoverse-space-20), 12vh, var(--neoverse-space-32));
+  max-inline-size: 64rem;
+  padding-block: clamp(var(--neoverse-space-12), 8vh, var(--neoverse-space-20));
 }
 
-.account-center__header,
-.account-content,
-.account-content__form {
+.account-center__header {
   display: grid;
-  gap: var(--neoverse-space-4);
+  gap: var(--neoverse-space-2);
+}
+
+.account-center__header h1 {
+  margin: 0;
+  font-size: var(--neoverse-font-size-2xl);
+  font-weight: var(--neoverse-font-weight-semibold);
+  line-height: var(--neoverse-line-height-snug);
+}
+
+.account-center__hint,
+.account-panel__hint {
+  margin: 0;
+  color: var(--neoverse-color-text-muted);
+  font-size: var(--neoverse-font-size-sm);
+  line-height: var(--neoverse-line-height-relaxed);
 }
 
 .account-center__tabs {
@@ -21,51 +38,117 @@
   overflow-x: auto;
 }
 
-.account-content {
-  max-inline-size: 52rem;
+/* The identity card leads every section, so the account stays readable while the tabs move.
+   身份卡片领起每个栏目，标签切换时账号信息始终可读。 */
+.account-identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--neoverse-space-5);
+  padding: clamp(var(--neoverse-space-5), 3vw, var(--neoverse-space-8));
+}
+
+.account-identity__body {
+  display: grid;
+  gap: var(--neoverse-space-2);
   min-inline-size: 0;
-  padding: clamp(var(--neoverse-space-4), 3vw, var(--neoverse-space-8));
 }
 
-.account-content__hint,
-.account-content__facts dt {
-  color: var(--neoverse-color-text-muted);
-  font-size: var(--neoverse-font-size-sm);
-}
-
-.account-content__facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
-  gap: var(--neoverse-space-4);
+.account-identity__name {
   margin: 0;
-}
-
-.account-content__facts div {
-  display: grid;
-  gap: var(--neoverse-space-1);
-  align-content: start;
-}
-
-.account-content__facts dd {
-  margin: 0;
+  font-size: var(--neoverse-font-size-xl);
+  font-weight: var(--neoverse-font-weight-semibold);
+  line-height: var(--neoverse-line-height-snug);
   overflow-wrap: anywhere;
 }
 
-.account-content__actions,
-.account-content__departments,
-.account-content__lead {
+.account-identity__handle {
+  margin: 0;
+  color: var(--neoverse-color-text-muted);
+  font-size: var(--neoverse-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.account-identity__bio {
+  margin: 0;
+  color: var(--neoverse-color-text-secondary);
+  line-height: var(--neoverse-line-height-relaxed);
+  overflow-wrap: anywhere;
+}
+
+.account-identity__badges,
+.account-tags {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--neoverse-space-3);
-}
-
-.account-content__departments {
+  gap: var(--neoverse-space-2);
   margin: 0;
-  padding-inline-start: var(--neoverse-space-4);
+  padding: 0;
+  list-style: none;
 }
 
-.account-content__permissions {
+/* One subject per panel keeps the overview a board instead of one long list.
+   每块面板只讲一件事，概览因此读作看板而不是一长串条目。 */
+.account-overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--neoverse-layout-gutter-inline);
+  align-items: start;
+}
+
+.account-panel {
+  display: grid;
+  gap: var(--neoverse-space-4);
+  align-content: start;
+  min-inline-size: 0;
+  padding: clamp(var(--neoverse-space-5), 3vw, var(--neoverse-space-6));
+}
+
+.account-panel__title {
+  margin: 0;
+  font-size: var(--neoverse-font-size-md);
+  font-weight: var(--neoverse-font-weight-semibold);
+  line-height: var(--neoverse-line-height-snug);
+}
+
+.account-panel__subtitle {
+  margin: 0;
+  color: var(--neoverse-color-text-secondary);
+  font-size: var(--neoverse-font-size-sm);
+  font-weight: var(--neoverse-font-weight-semibold);
+}
+
+/* Facts read as tiles so a label never floats above an unrelated value.
+   事实以小卡片呈现，标签不会悬在无关的值上方。 */
+.account-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+  gap: var(--neoverse-space-3);
+  margin: 0;
+}
+
+.account-facts > div {
+  display: grid;
+  gap: var(--neoverse-space-1);
+  align-content: start;
+  min-inline-size: 0;
+  padding: var(--neoverse-space-3);
+  border: var(--neoverse-border-width-thin) solid var(--neoverse-color-border-subtle);
+  border-radius: var(--neoverse-radius-md);
+}
+
+.account-facts dt {
+  color: var(--neoverse-color-text-muted);
+  font-size: var(--neoverse-font-size-xs);
+}
+
+.account-facts dd {
+  margin: 0;
+  font-size: var(--neoverse-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.account-role-list {
   display: grid;
   gap: var(--neoverse-space-3);
   margin: 0;
@@ -73,24 +156,62 @@
   list-style: none;
 }
 
-.account-content__permissions li {
+.account-role-list li {
   display: grid;
   justify-items: start;
   gap: var(--neoverse-space-1);
 }
 
-.account-content__break {
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--neoverse-space-3);
 }
 
-.account-content__avatar-set {
+/* The security panel takes the full row; a permission list reads better wide.
+   安全面板占满整行；权限列表更宽更好读。 */
+.account-overview > .account-panel--wide {
+  grid-column: 1 / -1;
+}
+
+/* The avatar picker stays beside the fields, so the preview never leaves the viewport
+   while a name or biography is edited.
+   头像选择器与字段并排，编辑名称或简介时预览不会离开视口。 */
+.account-profile__form {
   display: grid;
-  gap: var(--neoverse-space-2);
+  grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--neoverse-space-5);
+}
+
+.account-profile__avatar {
+  display: grid;
+  justify-items: start;
+  gap: var(--neoverse-space-3);
   min-inline-size: 0;
   margin: 0;
-  padding: 0;
-  border: 0;
+  padding: var(--neoverse-space-4);
+  border: var(--neoverse-border-width-thin) solid var(--neoverse-color-border-subtle);
+  border-radius: var(--neoverse-radius-md);
+}
+
+.account-profile__fields {
+  display: grid;
+  gap: var(--neoverse-space-4);
+  min-inline-size: 0;
+}
+
+.account-profile__actions {
+  grid-column: 1 / -1;
+}
+
+.account-state {
+  display: grid;
+  justify-items: start;
+  gap: var(--neoverse-space-4);
+  max-inline-size: 40rem;
+  padding: clamp(var(--neoverse-space-5), 3vw, var(--neoverse-space-8));
 }
 
 .account-avatar {
@@ -130,4 +251,20 @@
     var(--neoverse-color-text-muted) 26%,
     var(--neoverse-color-surface-raised)
   );
+}
+
+/* A narrow viewport stacks the identity, the overview and the profile form into one column.
+   窄视口把身份、概览与资料表单收成单列。 */
+@media (max-width: 52rem) {
+  .account-overview,
+  .account-profile__form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 38rem) {
+  .account-identity {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
 }

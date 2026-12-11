@@ -13,6 +13,7 @@ import {
   profileTab,
   returnFocus,
   save,
+  securityTab,
 } from "../support/account-center";
 
 test("account center renders member departments in a narrow dark viewport and protects the draft", async ({
@@ -23,9 +24,9 @@ test("account center renders member departments in a narrow dark viewport and pr
   await page.setViewportSize({ width: 375, height: 812 });
   await page.emulateMedia({ colorScheme: "dark" });
   await openAccount(page);
-  await expect(page.getByTestId("account-overview")).toContainText("Portal Member");
-  const shortcut = page.getByTestId("account-open-organization");
-  await shortcut.focus();
+  await expect(page.getByTestId("account-identity")).toContainText("Portal Member");
+  const tab = organizationTab(page);
+  await tab.focus();
   await page.keyboard.press("Enter");
   const panel = page.getByTestId("account-membership");
   await expect(panel).toContainText(/硬件组|Hardware/);
@@ -43,7 +44,7 @@ test("account center renders member departments in a narrow dark viewport and pr
   await expect(bio(page)).toHaveValue("Unsaved draft");
 });
 
-test("account center shows safety summary and provides shortcuts in the light theme", async ({
+test("account center shows safety summary and switches sections from its tabs in the light theme", async ({
   page,
   context,
 }) => {
@@ -54,10 +55,10 @@ test("account center shows safety summary and provides shortcuts in the light th
   await expect(overview).toContainText(/硬件组|Hardware/);
   await expect(page.getByTestId("account-passkey-status")).toContainText("1");
   await expect(overview).not.toContainText("Private credential label");
-  await page.getByTestId("account-open-security").click();
+  await securityTab(page).click();
   await expect(page.getByTestId("account-security")).toBeVisible();
   await page.getByRole("tab", { name: /概览|Overview/ }).click();
-  await page.getByTestId("account-open-profile").click();
+  await profileTab(page).click();
   await expect(bio(page)).toBeVisible();
 });
 
@@ -68,7 +69,7 @@ test("overview updates when a Passkey is revoked in another tab", async ({ page,
   await expect(status).toContainText("1");
   const peer = await context.newPage();
   await openAccount(peer);
-  await peer.getByTestId("account-open-security").click();
+  await securityTab(peer).click();
   const revoke = peer.getByTestId("qa-revoke");
   await expect(revoke).toBeEnabled();
   await revoke.click();
@@ -123,7 +124,7 @@ test("leaving a section cancels its pending Passkey inventory safely", async ({
   try {
     await openAccount(page);
     await started.promise;
-    await page.getByTestId("account-open-profile").click();
+    await profileTab(page).click();
     await expect(bio(page)).toBeVisible();
     await expect.poll(() => cancelled).toBe(true);
     expect(errors).toEqual([]);
@@ -296,12 +297,12 @@ test("late profile data for a prior account cannot replace the new account", asy
   fixture.account = structuredClone(alternate);
   try {
     await returnFocus(page);
-    await expect(page.getByTestId("account-overview")).toContainText("Alternate Member");
+    await expect(page.getByTestId("account-identity")).toContainText("Alternate Member");
   } finally {
     release.resolve();
   }
   await sent.promise;
-  await expect(page.getByTestId("account-overview")).not.toContainText("Portal Member");
+  await expect(page.getByTestId("account-identity")).not.toContainText("Portal Member");
 });
 
 test("server-rendered account HTML never includes client profile data and is private", async ({
