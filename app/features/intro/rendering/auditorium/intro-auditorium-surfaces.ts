@@ -1,6 +1,31 @@
 import { type Color, MeshPhysicalMaterial, MeshStandardMaterial } from "three";
-import { AUDITORIUM_MATERIAL as SURFACE } from "../../core/intro-auditorium";
+import {
+  AUDITORIUM,
+  AUDITORIUM_MATERIAL as SURFACE,
+} from "../../core/intro-auditorium-architecture";
+import { ARRIVAL_ENTRY, JOURNEY } from "../../core/intro-geometry";
 import type { AuditoriumPalette } from "../environment/intro-scene-palette";
+
+// Measure the viewing ray on the door plane in scene units, including while the opening grows.
+// 视线与门洞平面的交点按场景单位计算，圆角半径随开口同步增长。
+export const AUDITORIUM_CLIPPING = `
+vec3 center = vec3(${JOURNEY.roadX.toFixed(1)}, ${(JOURNEY.floorY - ARRIVAL_ENTRY.height / 2).toFixed(1)}, ${ARRIVAL_ENTRY.front.toFixed(1)} + uIntroTravel);
+vec3 eye = uIntroEye - center;
+vec3 point = vIntroWorld - center;
+if (eye.z > 0.0) {
+  if (uIntroEntry <= 0.0 || point.z > 0.0) discard;
+  vec2 hit = mix(eye.xy, point.xy, eye.z / (eye.z - point.z));
+  vec2 extent = vec2(${(ARRIVAL_ENTRY.width / 2).toFixed(1)}, ${(ARRIVAL_ENTRY.height / 2).toFixed(1)}) * uIntroEntry;
+  float radius = ${ARRIVAL_ENTRY.radius.toFixed(1)} * uIntroEntry;
+  vec2 d = abs(hit) - extent + radius;
+  float inset = radius - length(max(d, 0.0)) - min(max(d.x, d.y), 0.0);
+  float width = max(fwidth(inset), 1.0);
+  if (inset < 0.0) discard;
+  float edge = 1.0 - smoothstep(4.0, 4.0 + width, inset);
+  doorLight = (edge * 1.8 + 0.42 * exp(-inset / 26.0)) * smoothstep(0.0, 0.35, uIntroEntry);
+}
+if (introSelector == ${SURFACE.connection.toFixed(1)} && introRoadDepth > uIntroGrowth) discard;
+`;
 
 export const AUDITORIUM_SURFACE = `
 vec3 roomAnchor = vec3(vIntroWorld.xy, vIntroAlong);
@@ -47,9 +72,62 @@ export const AUDITORIUM_ROUGHNESS = `
 if (introSelector > 8.5) roughnessFactor = clamp(roughnessFactor + roomFinish, 0.07, 1.0);
 `;
 
+// Indirect cove lighting stays in room coordinates while the entire stage moves.
+// 间接槽光固定在报告厅坐标中，随整个舞台平移。
 export const AUDITORIUM_EMISSION = `
-if (introSelector == 20.0) {
-  totalEmissiveRadiance *= smoothstep(0.7, 0.95, -normalize(vIntroNormal).y);
+if (introSelector > 8.5) {
+  float x = vIntroWorld.x - ${JOURNEY.roadX.toFixed(1)};
+  float y = vIntroWorld.y;
+  float z = vIntroAlong;
+  float above = y - (${AUDITORIUM.ceiling.toFixed(1)});
+  float span = abs(x);
+  float bay = (${(AUDITORIUM.entrance - 460).toFixed(1)} - z) / 1060.0;
+  float seam = abs(fract(bay + 0.38) - 0.5);
+  float spill = exp(-seam * 9.0) * (1.0 - smoothstep(4.0, 5.0, bay));
+  vec3 tint = mix(uRoomLight, vec3(1.0), 0.88);
+  vec3 bounce = vec3(0.0);
+  if (introSelector == 20.0) {
+    totalEmissiveRadiance *= smoothstep(0.7, 0.95, -normalize(vIntroNormal).y);
+  } else if (introSelector == ${SURFACE.cove.toFixed(1)}) {
+    totalEmissiveRadiance = mix(vec3(1.0), uRoomLight, 0.94) * mix(1.48, 1.23, uIntroNight);
+  } else if (introSelector == ${SURFACE.vault.toFixed(1)}) {
+    float face = abs(normalize(vIntroNormal).z);
+    bounce = tint * (0.08 + 0.24 * face + spill * 0.32);
+  } else if (introSelector == ${SURFACE.structure.toFixed(1)} && above < 1.0 && vIntroNormal.y < -0.99) {
+    vec2 cells = vec2(x, z) / 161.0;
+    vec2 cell = floor(cells);
+    float seed = introGrain(cell);
+    vec2 offset = vec2(introGrain(cell + 0.72), introGrain(cell + 0.21));
+    vec2 p = fract(cells) - 0.12 - 0.76 * offset;
+    float radius = 0.036 + 0.35 * length(fwidth(cells));
+    float star = (1.0 - smoothstep(0.0, radius, length(p))) * seed * step(0.48, seed);
+    totalEmissiveRadiance += vec3(star * 1.45);
+    float wash = length(vec2(x / 1560.0, (z - (${(AUDITORIUM.screen.z + 1380).toFixed(1)})) / 1060.0));
+    bounce = vec3(0.18 * exp(-abs(wash - 1.0) * 6.0));
+  } else if (introSelector == 12.0 || introSelector == 16.0) {
+    float graze = 1.0 - smoothstep(0.0, 2200.0, above - 650.0);
+    float bevel = abs(vIntroNormal.z);
+    bounce = tint * (0.1 + 0.9 * bevel * graze + 0.23 * spill);
+  } else if (introSelector == 13.0 || introSelector == 10.0) {
+    float rim = pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 2.0);
+    bounce = tint * (0.036 + 0.17 * rim + 0.12 * max(vIntroNormal.y, 0.0));
+  } else if (introSelector == 15.0 || introSelector == 21.0) {
+    float along = (${ARRIVAL_ENTRY.front.toFixed(1)} - z) / ${(ARRIVAL_ENTRY.front - ARRIVAL_ENTRY.back).toFixed(1)};
+    float reveal = exp(-along * 10.0) + 0.65 * exp(-abs(along - 1.0) * 9.0);
+    vec3 trim = mix(tint, vec3(1.0), 0.62);
+    bounce = trim * (0.18 + 0.94 * reveal);
+    vec3 sky = mix(trim, vec3(1.0), 0.48);
+    reflectedLight.indirectDiffuse += trim * (0.024 + 0.24 * reveal) + sky * 0.29 * (1.0 - uIntroNight);
+  } else if (introSelector == 22.0) {
+    float edge = smoothstep(1000.0, 2400.0, span);
+    float pool = exp(-abs(y - ${AUDITORIUM.stageY.toFixed(1)}) / 480.0);
+    bounce = tint * (0.92 * edge + 0.34 * pool) * (0.45 + uIntroNight);
+  } else if (introSelector == 14.0 || introSelector == 17.0) {
+    float side = exp(-abs(span - 2250.0) / 400.0);
+    bounce = tint * (0.08 + 0.84 * side);
+  }
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * bounce;
+  totalEmissiveRadiance += vec3(doorLight);
 }
 `;
 
@@ -75,11 +153,13 @@ export function createAuditoriumMaterial(selector: number) {
     });
   if (selector === SURFACE.alloy)
     return new MeshPhysicalMaterial({
-      roughness: 0.36,
-      metalness: 0.78,
+      roughness: 0.44,
+      metalness: 0.54,
       anisotropy: 0.42,
       anisotropyRotation: Math.PI / 2,
     });
+  if (selector === SURFACE.vault)
+    return new MeshStandardMaterial({ roughness: 0.38, metalness: 0.5 });
   if (selector === SURFACE.wallBand)
     return new MeshStandardMaterial({ roughness: 0.84, metalness: 0 });
   const roughness =
@@ -101,8 +181,10 @@ export function updateAuditoriumMaterial(
 ) {
   const finishes: Partial<Record<number, Color>> = {
     [SURFACE.structure]: room.structure,
+    [SURFACE.vault]: room.wallBand,
+    [SURFACE.cove]: room.accentLight,
     [SURFACE.backdrop]: room.backdrop,
-    [SURFACE.gateway]: room.graphite,
+    [SURFACE.gateway]: room.floor,
     [SURFACE.seat]: room.fabric,
     [SURFACE.acoustic]: room.panel,
     [SURFACE.alloy]: room.alloy,
@@ -117,14 +199,12 @@ export function updateAuditoriumMaterial(
   material.envMapIntensity = 0;
   if (material instanceof MeshPhysicalMaterial && selector === SURFACE.seat)
     material.sheenColor.copy(room.fabric).lerp(room.fillLight, 0.18);
-  if (
-    selector === SURFACE.light ||
-    selector === SURFACE.entryLight ||
-    selector === SURFACE.ceilingLight
-  ) {
+  if (selector === SURFACE.light || selector === SURFACE.ceilingLight) {
     material.color.copy(selector === SURFACE.ceilingLight ? room.keyLight : room.accentLight);
     material.emissive.copy(material.color);
     material.emissiveIntensity =
-      room.lightIntensity * (selector === SURFACE.ceilingLight ? 0.85 : 0.65);
+      selector === SURFACE.ceilingLight
+        ? 0.9 + room.lightIntensity
+        : 0.52 + room.lightIntensity * 0.38;
   }
 }

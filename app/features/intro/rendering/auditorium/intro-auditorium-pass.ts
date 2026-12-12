@@ -1,20 +1,27 @@
-import {
-  Matrix4,
-  type PerspectiveCamera,
-  type Scene,
-  Vector3,
-  Vector4,
-  type WebGLRenderer,
-} from "three";
+import { Matrix4, type PerspectiveCamera, Vector3, Vector4, type WebGLRenderer } from "three";
 import { AUDITORIUM } from "../../core/intro-auditorium";
 import { ARRIVAL_ENTRY, JOURNEY } from "../../core/intro-geometry";
+import type { IntroScene } from "../scene/intro-scene";
 
 export interface AuditoriumPass {
   coversViewport(travel: number, roadGrowth: number): boolean;
-  draw(scene: Scene, open: number, planeZ: number, warm: boolean): void;
+  draw(scene: IntroScene, open: number, planeZ: number, warm: boolean): void;
 }
 
-/** Keep the shader's exact portal mask, but render only its conservative screen rectangle. */
+// Shadow updates need the complete set of seat casters, including those behind the viewer.
+// 更新阴影时包含全部座席，保留视点后方椅子的投影。
+function renderRoom(
+  renderer: WebGLRenderer,
+  scene: IntroScene,
+  view: PerspectiveCamera,
+  full = false,
+) {
+  scene.selectSeats(full ? null : view);
+  renderer.render(scene.scene, view);
+}
+
+// Keep the shader's exact portal mask but render only its conservative screen rectangle.
+// 保留着色器的精确门洞裁切，仅绘制包围门洞的屏幕矩形。
 export function createAuditoriumPass(
   renderer: WebGLRenderer,
   camera: PerspectiveCamera,
@@ -51,9 +58,9 @@ export function createAuditoriumPass(
     return inTunnel || inRoom;
   }
 
-  function draw(scene: Scene, open: number, planeZ: number, warm: boolean) {
+  function draw(scene: IntroScene, open: number, planeZ: number, warm: boolean) {
     if (warm || (camera.matrixWorld.elements[14] ?? 0) <= planeZ) {
-      renderer.render(scene, camera);
+      renderRoom(renderer, scene, camera, warm);
       return;
     }
     if (open <= 0) return;
@@ -72,7 +79,7 @@ export function createAuditoriumPass(
       // Near-plane crossings can project beyond the corner bounds. Keep the full view there.
       // 门洞横跨近裁面时，角点不能包住投影，沿用完整视口。
       if (corner.z >= -camera.near) {
-        renderer.render(scene, camera);
+        renderRoom(renderer, scene, camera);
         return;
       }
       corner.applyMatrix4(camera.projectionMatrix);
@@ -93,7 +100,7 @@ export function createAuditoriumPass(
     const top = Math.min(height, Math.ceil(((maxY + 1) * height) / 2) + 1);
     if (right <= left || top <= bottom) return;
     if (left === 0 && bottom === 0 && right === width && top === height) {
-      renderer.render(scene, camera);
+      renderRoom(renderer, scene, camera);
       return;
     }
 
@@ -114,7 +121,7 @@ export function createAuditoriumPass(
       h / ratio,
     );
     try {
-      renderer.render(scene, apertureCamera);
+      renderRoom(renderer, scene, apertureCamera);
     } finally {
       renderer.setViewport(viewport);
     }

@@ -9,13 +9,9 @@ import {
   type WebGLProgramParametersWithUniforms,
   type WebGLRenderer,
 } from "three";
+import { JOURNEY, ROAD_MATERIALIZATION, SCENERY_REVEAL } from "../../core/intro-geometry";
 import {
-  ARRIVAL_ENTRY,
-  JOURNEY,
-  ROAD_MATERIALIZATION,
-  SCENERY_REVEAL,
-} from "../../core/intro-geometry";
-import {
+  AUDITORIUM_CLIPPING,
   AUDITORIUM_EMISSION,
   AUDITORIUM_NORMAL,
   AUDITORIUM_ROUGHNESS,
@@ -39,6 +35,7 @@ import {
   updateLedUniforms,
 } from "../city/intro-city-led-surface";
 import { CITY_LIFE_EMISSION, CITY_LIFE_SURFACE, CITY_LIFE_VERTEX } from "../city/intro-city-life";
+import { ROOF_EMISSION, ROOF_GLASS, ROOF_SURFACE } from "../city/intro-city-roofs";
 import type { IntroPalette } from "../environment/intro-scene-palette";
 
 export interface IntroFrame {
@@ -87,12 +84,20 @@ attribute float introAlong;
 `;
 
 const WORLD_COORDINATES = `
-vec3 introWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+vec3 introPosition = transformed;
+#ifdef USE_INSTANCING
+  introPosition += instanceMatrix[3].xyz;
+#endif
+vec3 introWorld = (modelMatrix * vec4(introPosition, 1.0)).xyz;
 vIntroWorld = vec3(introWorld.x, -introWorld.y, introWorld.z);
 vIntroNormal = mat3(modelMatrix) * normal;
 vIntroUv = uv;
 vIntroAcross = roadAcross;
 vIntroAlong = introAlong;
+#ifdef USE_INSTANCING
+  vIntroAlong += instanceMatrix[3].z;
+  vIntroUv += vec2((instanceMatrix[3].x + instanceMatrix[3].z * 0.43) / 500.0, -instanceMatrix[3].y / 320.0);
+#endif
 `;
 
 // The aperture clips visibility without altering the room's physical shadow casters.
@@ -100,19 +105,10 @@ vIntroAlong = introAlong;
 const CLIPPING = `
 float introSelector = float(INTRO_MATERIAL);
 float introVisibility = 1.0;
+float doorLight = 0.0;
 float introRoadDepth = (${JOURNEY.roadStart.toFixed(1)} - vIntroAlong) / ${(JOURNEY.depth + JOURNEY.roadStart).toFixed(1)};
 if (introSelector > 8.5) {
-  vec3 introCenter = vec3(${JOURNEY.roadX.toFixed(1)}, ${(JOURNEY.floorY - ARRIVAL_ENTRY.height / 2).toFixed(1)}, ${ARRIVAL_ENTRY.front.toFixed(1)} + uIntroTravel);
-  vec3 introEye = (uIntroEye - introCenter) / ${ARRIVAL_ENTRY.width.toFixed(1)};
-  vec3 introPoint = (vIntroWorld - introCenter) / ${ARRIVAL_ENTRY.width.toFixed(1)};
-  if (introEye.z > 0.0) {
-    if (uIntroEntry <= 0.0 || introPoint.z > 0.0) discard;
-    float introDistance = introEye.z - introPoint.z;
-    vec2 introRay = introPoint.xy * introEye.z - introEye.xy * introPoint.z;
-    vec2 introBounds = vec2(0.5, ${(ARRIVAL_ENTRY.height / ARRIVAL_ENTRY.width / 2).toFixed(9)}) * uIntroEntry;
-    if (min(introBounds.x * introDistance - abs(introRay.x), introBounds.y * introDistance - abs(introRay.y)) < 0.0) discard;
-  }
-  if (introSelector == 21.0 && introRoadDepth > uIntroGrowth) discard;
+  ${AUDITORIUM_CLIPPING}
 } else if (introSelector < 0.5) {
   introVisibility = uIntroFill;
 } else if (introSelector < 1.5) {
@@ -134,6 +130,7 @@ uniform vec3 uIntroOffice;
 uniform vec3 uIntroSignal;
 uniform vec3 uIntroSecondary;
 uniform float uIntroNight;
+uniform vec3 uRoomLight;
 float introGrain(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 19.19);
@@ -163,13 +160,16 @@ float introGuide = 0.0;
 float introStructure = 0.0;
 float introRoadFinish = 0.0;
 float introWindowRelief = 0.0;
+float introRoofLight = 0.0;
 float roomFinish = 0.0;
 float roomRelief = 0.0;
 vec3 introLedRadiance = vec3(0.0);
 if (introSelector == ${CITY_LED_MATERIAL.toFixed(1)}) {
   ${LED_SURFACE}
 } else if (introSelector == 5.0 || introSelector == 5.4 || introSelector == 5.8 || introSelector == 8.0) {
-  ${FACADE_SURFACE}
+  if (vIntroNormal.y < 0.99) {
+    ${FACADE_SURFACE}
+  }
 } else if (introSelector > 5.55 && introSelector < 5.75) {
   vec2 introStreet = vec2(vIntroWorld.x - ${JOURNEY.roadX.toFixed(1)}, vIntroAlong);
   float introGx = abs(mod(abs(introStreet.x) - 2000.0, 3000.0) - 1500.0);
@@ -217,6 +217,7 @@ if (introSelector == ${CITY_LED_MATERIAL.toFixed(1)}) {
   ${AUDITORIUM_SURFACE}
 }
 ${CITY_LIFE_SURFACE}
+${ROOF_SURFACE}
 diffuseColor.a *= introVisibility;
 `;
 
@@ -250,6 +251,7 @@ if (introGuide > 0.0) {
 ${AUDITORIUM_EMISSION}
 ${LED_EMISSION}
 ${CITY_LIFE_EMISSION}
+${ROOF_EMISSION}
 `;
 
 // Screen-space surface gradients perturb the real PBR normal, not the final color.
@@ -332,10 +334,11 @@ function buildMaterial(selector: number): IntroMaterial {
     let roughness = 0.55;
     if (selector === 5.6 || selector === 5.9) roughness = 0.94;
     if (selector === 5.7) roughness = 0.86;
-    if (selector === 8.1 || selector === 8.4) roughness = selector === 8.1 ? 0.72 : 0.28;
+    if (selector === 8.1) roughness = 0.72;
+    if (selector === 8.4 || selector === ROOF_GLASS) roughness = 0.28;
     material = new MeshStandardMaterial({
       roughness,
-      metalness: selector === 8.4 ? 0.24 : 0,
+      metalness: selector === 8.4 || selector === ROOF_GLASS ? 0.24 : 0,
     });
   }
   material.name = `intro-pbr-${selector}`;
@@ -422,6 +425,7 @@ export function createIntroMaterials(renderer: WebGLRenderer, frame: IntroFrame)
     uIntroSignal: { value: new Color() },
     uIntroSecondary: { value: new Color() },
     uIntroNight: { value: 1 },
+    uRoomLight: { value: new Color() },
   };
   let palette: IntroPalette | undefined;
   let environment: Texture | null = null;
@@ -435,7 +439,6 @@ export function createIntroMaterials(renderer: WebGLRenderer, frame: IntroFrame)
         material.envMap = environment;
       material.onBeforeCompile = (shader) => {
         installCoordinates(shader, uniforms);
-        Object.assign(shader.uniforms, uniforms);
         shader.fragmentShader = shader.fragmentShader
           .replace("#include <common>", `#include <common>\n${SURFACE_DECLARATIONS}`)
           .replace("#include <map_fragment>", `#include <map_fragment>\n${SURFACE}`)
@@ -468,6 +471,7 @@ export function createIntroMaterials(renderer: WebGLRenderer, frame: IntroFrame)
     update(next: IntroPalette) {
       palette = next;
       uniforms.uIntroNight.value = 1 - next.daylight;
+      uniforms.uRoomLight.value.copy(next.auditorium.accentLight);
       uniforms.uIntroSignal.value.copy(next.accentLight);
       uniforms.uIntroSecondary.value.copy(next.accentSecondary);
       updateLedUniforms(uniforms, next);

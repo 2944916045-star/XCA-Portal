@@ -18,6 +18,7 @@ const TOKENS: Record<string, string> = {
   "blue-800": "#075985",
   "blue-900": "#0c4a6e",
   "blue-950": "#082f49",
+  "cyan-50": "#ecfeff",
   "cyan-100": "#cffafe",
   "cyan-200": "#a5f3fc",
   "cyan-300": "#67e8f9",
@@ -39,6 +40,7 @@ const TOKENS: Record<string, string> = {
   "neutral-300": "#bfd4df",
   "neutral-400": "#9aaebb",
   "neutral-500": "#6c7f90",
+  "neutral-700": "#405467",
   "neutral-800": "#263b50",
   "neutral-900": "#0f172a",
   white: "#ffffff",
@@ -51,10 +53,6 @@ const read = (name: string) => {
   return new Color(value);
 };
 const luminance = (color: Color) => color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722;
-// Stand-ins for the homepage clear colour the renderer reads from the page shell.
-// 渲染器从站点外壳读取的首页清屏色的替身。
-const NIGHT_CANVAS = new Color("#0b1220");
-const DAY_CANVAS = new Color("#f2f7fb");
 
 test("night and day are separate skies, with stars exclusive to night", () => {
   const night = selectIntroSky(read, 0);
@@ -82,39 +80,50 @@ test("night and day are separate skies, with stars exclusive to night", () => {
   expect(selectIntroSky(read, 0.5).starIntensity).toBe(0);
 });
 
-test("auditorium separates blue upholstery from silver finishes and dims lighting at night", () => {
-  const night = createAuditoriumPalette(read, 0, read("accent-primary"), NIGHT_CANVAS);
-  const day = createAuditoriumPalette(read, 1, read("accent-primary"), DAY_CANVAS);
-  for (const room of [night, day]) {
+test("glacier cyan lights frame silver seat shells and muted panels in both themes", () => {
+  for (const daylight of [0, 1]) {
+    const room = createAuditoriumPalette(read, daylight);
+    expect(room.accentLight.getHexString()).toBe("67edf9");
+    expect(room.alloy.getHexString()).toBe("d2d6d7");
     expect(luminance(room.alloy)).toBeGreaterThan(luminance(room.fabric) * 5);
-    expect(luminance(room.panel)).toBeGreaterThan(luminance(room.carpet) * 4);
-    expect(room.fabric.b).toBeGreaterThan(room.fabric.r * 3);
-    expect(room.keyLight.b / room.keyLight.r).toBeLessThan(1.1);
+    expect(luminance(room.fabric)).toBeGreaterThan(luminance(room.graphite));
+    expect(luminance(room.wallBand)).toBeGreaterThan(luminance(room.fabric));
+    expect(luminance(room.panel)).toBeGreaterThan(luminance(room.wallBand));
+    expect(luminance(room.panel)).toBeLessThan(luminance(room.alloy));
+    for (const color of [
+      room.fabric,
+      room.panel,
+      room.wallBand,
+      room.graphite,
+      room.carpet,
+      room.floor,
+      room.keyLight,
+      room.fillLight,
+    ]) {
+      expect(color.b).toBeGreaterThan(color.g);
+      expect(color.g).toBeGreaterThan(color.r);
+      expect(color.b - color.r).toBeLessThan(room.accentLight.b - room.accentLight.r);
+    }
   }
-  expect(night.lightIntensity).toBeLessThan(day.lightIntensity / 3);
-  expect(luminance(night.alloy)).toBeGreaterThan(luminance(day.alloy) * 0.75);
 });
 
-test("auditorium walls borrow the page canvas instead of turning pure white", () => {
-  const night = createAuditoriumPalette(read, 0, read("accent-primary"), NIGHT_CANVAS);
-  const day = createAuditoriumPalette(read, 1, read("accent-primary"), DAY_CANVAS);
-  // Night keeps one finish for structure and backdrop, now tinted by the dark canvas.
-  // 夜间后墙与结构共用同一饰面，现在带有深色画布色调。
-  expect(night.backdrop.equals(night.structure)).toBe(true);
+test("daylight brightens the stage and ceiling without recoloring the seats or aisle", () => {
+  const night = createAuditoriumPalette(read, 0);
+  const day = createAuditoriumPalette(read, 1);
+  expect(night.backdrop.getHexString()).toBe("51676c");
+  expect(day.backdrop.getHexString()).toBe("d3ebee");
+  expect(luminance(night.backdrop)).toBeGreaterThan(luminance(night.structure));
   expect(luminance(night.structure)).toBeLessThan(luminance(day.structure));
-  // Daylight stays bright enough to read as a projection wall, never as pure white.
-  // 日间仍足够明亮以读作投影墙，但不再是纯白。
-  expect(luminance(day.backdrop)).toBeGreaterThan(0.6);
-  expect(luminance(day.backdrop)).toBeLessThan(0.85);
-  expect(luminance(day.backdrop)).toBeGreaterThan(luminance(day.structure) * 1.15);
-  expect(
-    Math.max(day.backdrop.r, day.backdrop.g, day.backdrop.b) -
-      Math.min(day.backdrop.r, day.backdrop.g, day.backdrop.b),
-  ).toBeLessThan(0.12);
+  expect(luminance(day.backdrop)).toBeGreaterThan(luminance(day.structure) * 3);
+  expect(luminance(day.backdrop)).toBeGreaterThan(luminance(day.panel) * 2.5);
+  expect(night.lightIntensity).toBeCloseTo(day.lightIntensity * 0.34);
+  for (const finish of ["alloy", "fabric", "carpet", "graphite", "panel", "wallBand"] as const) {
+    expect(day[finish].equals(night[finish])).toBe(true);
+  }
 });
 
 test("auditorium architecture stays matte and opaque without environment reflections", () => {
-  const room = createAuditoriumPalette(read, 0, read("accent-primary"), NIGHT_CANVAS);
+  const room = createAuditoriumPalette(read, 0);
   for (const selector of [
     AUDITORIUM_MATERIAL.structure,
     AUDITORIUM_MATERIAL.ground,

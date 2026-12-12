@@ -22,6 +22,8 @@ import {
 import { CITY_TRAFFIC_MATERIAL } from "../city/intro-city-life";
 import type { IntroMaterials } from "./intro-scene-materials";
 
+import { createSeats, roadVisibility, type Seating } from "./intro-visibility";
+
 export const INTRO_LAYERS = { exterior: 0, city: 1, auditorium: 2 } as const;
 const LED_PARCEL_ORIGIN = cityParcel(1, 0, 0);
 
@@ -29,6 +31,8 @@ export interface IntroScene {
   scene: Scene;
   world: Group;
   mark: Group;
+  selectRoad(camera: PerspectiveCamera, growth: number, full: boolean): void;
+  selectSeats(camera: PerspectiveCamera | null): void;
   dispose(): void;
 }
 
@@ -69,12 +73,9 @@ function orientFaces(geometry: BufferGeometry) {
   }
 }
 
-/** Index exact duplicates without welding positions across hard normals or changing triangles. */
-function indexAuditoriumGeometry(
-  geometry: BufferGeometry,
-  positions: Float32Array,
-  normals: Float32Array,
-) {
+// Index exact duplicates without welding positions across hard normals or changing triangles.
+// 只合并位置与法线完全相同的顶点，保留硬边和原有三角形。
+function indexGeometry(geometry: BufferGeometry, positions: Float32Array, normals: Float32Array) {
   const count = positions.length / 3;
   const positionBits = new Uint32Array(positions.buffer);
   const normalBits = new Uint32Array(normals.buffer);
@@ -97,8 +98,8 @@ function indexAuditoriumGeometry(
       if (indexed < 0) {
         indices[vertex] = unique;
         slots[slot] = unique + 1;
-        // Room surface UVs and road attributes are derived from position alone.
-        // 室内表面的 UV 和道路属性均由顶点位置推导。
+        // The indexed surfaces derive UVs and road attributes from position and normal.
+        // 采用索引的表面根据位置和法线推导纹理与道路坐标。
         if (unique !== vertex) {
           for (const [, attribute] of attributes) {
             const size = attribute.itemSize;
@@ -203,9 +204,27 @@ function geometryFor(source: Float32Array, material: number, triangles: number[]
   // Reflection reverses winding; authored normals also correct the old mesh's mixed caps.
   // 坐标反射会反转绕序，原有法线同时修正旧网格中绕序不一致的端面。
   orientFaces(geometry);
-  if (material >= 9) indexAuditoriumGeometry(geometry, positions, normals);
+  if (material >= 9 || (count > 1000 && material !== CITY_LED_MATERIAL))
+    indexGeometry(geometry, positions, normals);
   geometry.computeBoundingSphere();
   return geometry;
+}
+
+function surfaceTile(material: number, x: number, z: number) {
+  if (material >= 1 && material <= 4) {
+    const along = (JOURNEY.roadStart - z) / (JOURNEY.roadStart - JOURNEY.roadEnd);
+    return Math.min(7, Math.floor(along * 8));
+  }
+  // Shared arms and brackets still need independent culling after the seats leave view.
+  // 座椅移出视野后，共用扶手与连接梁仍需分区剔除。
+  if (
+    z < AUDITORIUM.entrance &&
+    (material === AUDITORIUM_MATERIAL.alloy || material === AUDITORIUM_MATERIAL.graphite)
+  ) {
+    const pair = Math.floor((z - AUDITORIUM.entrance) / 880);
+    return pair * 2 + (x < JOURNEY.roadX ? 0 : 1);
+  }
+  return 0;
 }
 
 function surfaceBatches(source: Float32Array) {
@@ -217,22 +236,7 @@ function surfaceBatches(source: Float32Array) {
       batches = new Map();
       materials.set(material, batches);
     }
-    let tile = 0;
-    if (
-      material === AUDITORIUM_MATERIAL.seat ||
-      material === AUDITORIUM_MATERIAL.alloy ||
-      material === AUDITORIUM_MATERIAL.graphite
-    ) {
-      // Two seating rows per tile, without merging the banks across the aisle.
-      // 每个分块覆盖两排座位，通道两侧可分别剔除。
-      const x =
-        ((source[offset] ?? 0) + (source[offset + 7] ?? 0) + (source[offset + 14] ?? 0)) / 3;
-      const z =
-        ((source[offset + 2] ?? 0) + (source[offset + 9] ?? 0) + (source[offset + 16] ?? 0)) / 3;
-      const col = x < JOURNEY.roadX ? 0 : 1;
-      const row = Math.floor((z - AUDITORIUM.entrance) / 880);
-      tile = row * 2 + col;
-    }
+    const tile = surfaceTile(material, source[offset] ?? 0, source[offset + 2] ?? 0);
     let triangles = batches.get(tile);
     if (!triangles) {
       triangles = [];
@@ -243,48 +247,60 @@ function surfaceBatches(source: Float32Array) {
   return materials;
 }
 
-/**
- * Batch by surface, splitting dense seating surfaces into spatial tiles for frustum culling.
- * 按表面合批；高密度座席按空间分块，供视锥剔除。
- */
+function surfaceMesh(geometry: BufferGeometry, id: number, materials: Pick<IntroMaterials, "get">) {
+  const mesh = new Mesh(geometry, materials.get(id));
+  mesh.name = `intro.surface.${id}`;
+  mesh.renderOrder = id === 1 ? 1 : id === 4 ? 2 : 0;
+  const city = id > 4.5 && id < 8.5 && id !== 7;
+  mesh.layers.set(
+    city ? INTRO_LAYERS.city : id >= 9 ? INTRO_LAYERS.auditorium : INTRO_LAYERS.exterior,
+  );
+  mesh.castShadow =
+    (city && id !== 6 && id !== CITY_TRAFFIC_MATERIAL) ||
+    id === 1 ||
+    id === 2 ||
+    (id >= 9 && id < 14 && id !== 11) ||
+    id === 19 ||
+    id === 22;
+  mesh.receiveShadow = city || id === 1 || id === 2 || id >= 9;
+  return mesh;
+}
+
 export function createIntroScene(
   source: Float32Array,
   materials: Pick<IntroMaterials, "get">,
+  seating?: Seating,
 ): IntroScene {
   const scene = new Scene();
   const world = new Group();
   const mark = new Group();
   scene.add(world, mark);
   const geometries: BufferGeometry[] = [];
-  for (const [id, batches] of surfaceBatches(source)) {
-    for (const triangles of batches.values()) {
-      const geometry = geometryFor(source, id, triangles);
-      geometries.push(geometry);
-      const mesh = new Mesh(geometry, materials.get(id));
-      mesh.name = `intro.surface.${id}`;
-      // Whole-bridge batch centers cannot determine the overlap order of transparent glass.
-      // 整座桥的合批中心不能决定透明玻璃的叠放顺序。
-      mesh.renderOrder = id === 1 ? 1 : id === 4 ? 2 : 0;
-      const city = id > 4.5 && id < 8.5 && id !== 7;
-      mesh.layers.set(
-        city ? INTRO_LAYERS.city : id >= 9 ? INTRO_LAYERS.auditorium : INTRO_LAYERS.exterior,
-      );
-      mesh.castShadow =
-        (city && id !== 6 && id !== CITY_TRAFFIC_MATERIAL) ||
-        id === 1 ||
-        id === 2 ||
-        (id >= 9 && id < 14 && id !== 11) ||
-        id === 19 ||
-        id === 22;
-      mesh.receiveShadow = city || id === 1 || id === 2 || id >= 9;
-      (id === 0 ? mark : world).add(mesh);
+  const road: Mesh[] = [];
+  function build(data: Float32Array, place: (mesh: Mesh, id: number) => void) {
+    for (const [id, batches] of surfaceBatches(data)) {
+      for (const triangles of batches.values()) {
+        const geometry = geometryFor(data, id, triangles);
+        geometries.push(geometry);
+        place(surfaceMesh(geometry, id, materials), id);
+      }
     }
   }
+  build(source, (mesh, id) => {
+    (id === 0 ? mark : world).add(mesh);
+    if (id >= 1 && id <= 4) road.push(mesh);
+  });
+  const surfaces: Mesh[] = [];
+  if (seating) build(seating.chair, (mesh) => surfaces.push(mesh));
+  const seats = createSeats(world, surfaces, seating?.origins ?? []);
   return {
     scene,
+    selectRoad: roadVisibility(world, road),
+    selectSeats: seats.select,
     world,
     mark,
     dispose() {
+      seats.dispose();
       for (const geometry of geometries) geometry.dispose();
       scene.clear();
     },

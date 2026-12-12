@@ -1,5 +1,5 @@
 import { bendRoadMesh, JOURNEY, JOURNEY_STATIONS } from "../../core/intro-geometry";
-import { createAuditoriumMesh } from "../auditorium/intro-auditorium-mesh";
+import { AUDITORIUM_MESH } from "../auditorium/intro-auditorium-mesh";
 import { createCityMesh } from "../city/intro-city-mesh";
 
 type Point = readonly [number, number];
@@ -366,7 +366,7 @@ export function createMarkMesh(paths: SVGPathElement[], panelRadius: number): Fl
     ...paths.map((path) => extrudeContour(sampleContour(path), JOURNEY.bodyDepth)),
     roadVertices(),
     sceneryVertices(panelRadius),
-    createAuditoriumMesh(),
+    AUDITORIUM_MESH.room,
     viaductVertices(),
   ];
   const mesh = new Float32Array(parts.reduce((sum, part) => sum + part.length, 0));

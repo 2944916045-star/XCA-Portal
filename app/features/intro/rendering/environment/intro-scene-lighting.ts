@@ -116,21 +116,19 @@ function colorLights(lights: SceneLights, palette: IntroPalette) {
   lights.cityKey.shadow.intensity = 0.2 + daylight * 0.8;
   const room = palette.auditorium;
   lights.roomFill.color.copy(room.fillLight);
-  lights.roomFill.groundColor.copy(room.floor);
-  lights.roomFill.intensity = 0.34 * room.lightIntensity;
+  lights.roomFill.groundColor.copy(room.fillLight).lerp(room.accentLight, 0.36);
+  lights.roomFill.intensity = 0.44 + daylight * 0.34;
   lights.roomKey.color.copy(room.keyLight);
   lights.roomKey.intensity = 18_000_000 * room.lightIntensity;
   lights.roomStage.forEach((light) => {
-    light.color.copy(room.keyLight).lerp(room.accentLight, 0.04);
-    light.angle = 0.52 + daylight * 0.42;
-    light.penumbra = 0.7 + daylight * 0.15;
-    // Daylight no longer floods the backdrop: the walls carry the page canvas instead of clipping white.
-    // 日间不再把后墙洗到过曝：墙面采用页面画布色调，而不是削顶成纯白。
-    light.intensity = 6_500_000 * room.lightIntensity * (1 + daylight * 2.2);
+    light.color.copy(room.keyLight).lerp(room.accentLight, 0.25 - daylight * 0.2);
+    light.angle = 0.68 + daylight * 0.26;
+    light.penumbra = 0.92;
+    light.intensity = (8_000_000 + daylight * 8_000_000) * room.lightIntensity;
   });
   lights.roomCeiling.forEach((light) => {
-    light.color.copy(room.keyLight);
-    light.intensity = 3_000_000 * room.lightIntensity;
+    light.color.copy(room.keyLight).lerp(room.accentLight, 0.28 - daylight * 0.16);
+    light.intensity = 5_000_000 * room.lightIntensity;
   });
 }
 

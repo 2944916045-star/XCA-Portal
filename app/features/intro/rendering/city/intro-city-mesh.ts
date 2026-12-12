@@ -5,6 +5,7 @@ import { CITY_GRID, cityParcel, CITY_GROUND as GROUND, isCityPark } from "./intr
 import { appendCityLed } from "./intro-city-led";
 import { appendCityTerrace, CITY_LIFE_MATERIAL } from "./intro-city-life";
 import { prism, type Volume } from "./intro-city-primitives";
+import { appendRoofLights, appendTowerCrown } from "./intro-city-roofs";
 
 /**
  * Street-edge pairs give the viaduct visible low roofs and narrow ground-level passages.
@@ -28,7 +29,7 @@ function streetBlock(vertices: number[], x: number, z: number, seed: number, ter
     };
     prism(vertices, shell);
     if ((seed + wing) % 3 === 0 && !cafe) {
-      prism(vertices, {
+      const penthouse = {
         ...shell,
         x: shell.x + wing * 90,
         width: 780,
@@ -37,8 +38,10 @@ function streetBlock(vertices: number[], x: number, z: number, seed: number, ter
         bottom: shell.top + 4,
         material: 5.4,
         bevel: 18,
-      });
-    }
+      };
+      prism(vertices, penthouse);
+      appendRoofLights(vertices, penthouse, seed + wing, false);
+    } else appendRoofLights(vertices, shell, seed + wing, cafe);
     prism(vertices, {
       x: shell.x,
       z: shell.z + shell.depth / 2 + 3,
@@ -375,6 +378,7 @@ function horizonCity(vertices: number[]) {
     };
     prism(vertices, shell);
     appendCityLed(vertices, shell, index % 3 === 1, 0.38);
+    appendTowerCrown(vertices, shell, GROUND - height, stepped, index);
     if (stepped)
       prism(vertices, {
         ...shell,

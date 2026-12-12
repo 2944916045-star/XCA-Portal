@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { AUDITORIUM, AUDITORIUM_MATERIAL } from "../../core/intro-auditorium";
 import { ARRIVAL_ENTRY, JOURNEY, JOURNEY_STATIONS, roadBend } from "../../core/intro-geometry";
 import { CITY_TRAFFIC_SWAY } from "../city/intro-city-life";
+import { appendRoofLights, ROOF_GLASS } from "../city/intro-city-roofs";
 import { createMarkMesh, extrudeContour, roundedPanelContour } from "./intro-mark-mesh";
 
 test("extrusion closes a concave cap without filling its opening", () => {
@@ -266,6 +267,27 @@ test("near-road cafe groups fit supported low roofs without entering the bridge 
   }
 });
 
+test("roof glazing stays inside the parapet and clear of the cafe", () => {
+  const roof = { x: 1150, z: -7150, width: 1000, depth: 1850, top: 920, bottom: 2100, material: 5 };
+  for (const cafe of [true, false]) {
+    for (const seed of [0, 1, 2, 3]) {
+      const vertices: number[] = [];
+      appendRoofLights(vertices, roof, seed, cafe);
+      let glazing = 0;
+      for (let i = 0; i < vertices.length; i += 7) {
+        if (vertices[i + 6] === 6) continue;
+        if (vertices[i + 6] === ROOF_GLASS) glazing++;
+        const [x = 0, y = 0, z = 0] = vertices.slice(i, i + 3);
+        expect(Math.abs(x - roof.x)).toBeLessThan(roof.width / 2);
+        expect(Math.abs(z - roof.z)).toBeLessThan(roof.depth / 2);
+        expect(y).toBeLessThanOrEqual(roof.top);
+        if (cafe) expect(z).toBeLessThan(roof.z);
+      }
+      expect(glazing).toBeGreaterThan(0);
+    }
+  }
+});
+
 test("the viaduct crosses between visible lower roofs and taller towers", () => {
   const mesh = createMarkMesh([], 16);
   let lowerRoofs = 0,
@@ -378,6 +400,29 @@ test("the bridge and tiered central aisle form a continuous route without oversi
     previous = height;
   }
   expect(previous).toBe(AUDITORIUM.floorY);
+});
+
+test("the four rounded entrance corners extend from the portal plane to the room", () => {
+  const mesh = createMarkMesh([], 16);
+  const { width, height, radius, front, back } = ARRIVAL_ENTRY;
+  const corners = new Set<string>();
+  expect(width - 2 * radius).toBe(JOURNEY.roadWidth);
+  for (let i = 0; i < mesh.length; i += 7) {
+    if (mesh[i + 6] !== AUDITORIUM_MATERIAL.gateway) continue;
+    const nx = mesh[i + 3] ?? 0,
+      ny = mesh[i + 4] ?? 0;
+    if (Math.min(Math.abs(nx), Math.abs(ny)) < 0.001) continue;
+    const x = (mesh[i] ?? 0) - JOURNEY.roadX;
+    const y = (mesh[i + 1] ?? 0) - JOURNEY.floorY + height / 2;
+    const z = mesh[i + 2];
+    const dx = x - Math.sign(x) * (width / 2 - radius);
+    const dy = y - Math.sign(y) * (height / 2 - radius);
+    expect(Math.hypot(dx, dy)).toBeCloseTo(radius, 3);
+    expect(nx * dx + ny * dy).toBeCloseTo(-radius, 3);
+    expect(z === front || z === back).toBe(true);
+    corners.add(`${Math.sign(x)}.${Math.sign(y)}.${z}`);
+  }
+  expect(corners.size).toBe(8);
 });
 
 test("the entrance cutout meets both bridge edges throughout the connection", () => {
