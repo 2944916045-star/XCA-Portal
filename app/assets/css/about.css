@@ -1,3 +1,8 @@
+/* The opaque site shell covers the fixed body gradients, but they still trigger scroll repaints.
+   站点框架的不透明底色已盖住 body 的固定渐变，保留它们仍会触发滚动重绘。 */
+body:has(.site-main > .about-page) {
+  background-image: none;
+}
 .about-page {
   /* Let the Aurora washes and drafting motifs read more clearly through About's glass cards.
      适当降低关于学社玻璃卡片的着色占比与模糊半径，让背后的极光光晕与制图元素更通透。 */
