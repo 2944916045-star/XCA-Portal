@@ -3,7 +3,6 @@ package rbachttp
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -11,9 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/passkey"
-	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/ratelimit"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/authorization"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/config"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/authhttp"
@@ -31,8 +28,17 @@ const (
 )
 
 func Matches(path string) bool {
+	if _, route := memberRoute(path); route != "" {
+		return true
+	}
+	if _, route := invitationRoute(path); route != "" {
+		return true
+	}
+	if _, detail := auditDetailID(path); detail || path == AuditPath || path == OverviewPath {
+		return true
+	}
 	return path == MinePath || path == CatalogPath || path == OptionsPath || path == VerifyPath ||
-		path == AssignmentsPath || strings.HasPrefix(path, AssignmentsPath+"/")
+		path == CandidatesPath || path == AssignmentsPath || strings.HasPrefix(path, AssignmentsPath+"/")
 }
 
 type handler struct {
@@ -53,6 +59,8 @@ func New(service *authorization.Service, passkeys *passkey.Passkeys, cookie tran
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	transport.SetSecurityHeaders(w)
+	w = securityResponse{w}
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	allow := allowed(r.URL.Path)
 	write := r.Method != http.MethodGet
 	if !slices.Contains(strings.Split(allow, ", "), r.Method) {
@@ -84,9 +92,39 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		respond(w, 0, nil, authorization.ErrUnauthenticated)
 		return
 	}
+	if !write && (r.ContentLength != 0 || len(r.TransferEncoding) != 0) ||
+		r.URL.RawQuery != "" && (write || !acceptsQuery(r.URL.Path)) {
+		respond(w, 0, nil, authorization.ErrInvalid)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), h.timeout)
 	defer cancel()
+	if subjects := r.Header.Values("X-XCA-Expected-User"); len(subjects) > 0 {
+		var err error
+		if len(subjects) != 1 {
+			respond(w, 0, nil, authorization.ErrInvalid)
+			return
+		}
+		ctx, err = authorization.WithExpectedSubject(ctx, subjects[0])
+		if err != nil {
+			respond(w, 0, nil, err)
+			return
+		}
+	}
 	r = r.WithContext(ctx)
+	if id, detail := auditDetailID(r.URL.Path); detail {
+		data, err := h.service.AuditEvent(ctx, token, id)
+		respond(w, http.StatusOK, data, err)
+		return
+	}
+	if id, route := memberRoute(r.URL.Path); route != "" {
+		h.member(w, r, token, id, route)
+		return
+	}
+	if id, route := invitationRoute(r.URL.Path); route != "" {
+		h.invitation(w, r, token, id, route)
+		return
+	}
 	if write {
 		h.write(w, r, token)
 		return
@@ -94,9 +132,35 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.read(w, r, token)
 }
 
+func acceptsQuery(path string) bool {
+	return path == MembersPath || path == InvitationsPath || path == AssignmentsPath || path == CandidatesPath || path == AuditPath
+}
+
 func allowed(path string) string {
+	if _, detail := auditDetailID(path); detail {
+		return "GET"
+	}
+	if _, kind := invitationRoute(path); kind != "" {
+		switch kind {
+		case "invitations":
+			return "GET, POST"
+		case "invitation":
+			return "GET, DELETE"
+		default:
+			return "POST"
+		}
+	}
+	_, route := memberRoute(path)
+	switch route {
+	case "members", "detail":
+		return "GET"
+	case "status", "departments":
+		return "PUT"
+	case "options", "verify":
+		return "POST"
+	}
 	switch path {
-	case MinePath, CatalogPath:
+	case MinePath, CatalogPath, CandidatesPath, AuditPath, OverviewPath:
 		return "GET"
 	case AssignmentsPath:
 		return "GET, POST"
@@ -110,6 +174,11 @@ func allowed(path string) string {
 func (h *handler) read(w http.ResponseWriter, r *http.Request, token string) {
 	ctx := r.Context()
 	switch r.URL.Path {
+	case OverviewPath:
+		data, err := h.service.Overview(ctx, token)
+		respond(w, http.StatusOK, data, err)
+	case AuditPath:
+		h.auditList(w, r, token)
 	case MinePath:
 		data, err := h.service.MyPermissions(ctx, token)
 		respond(w, http.StatusOK, data, err)
@@ -118,6 +187,8 @@ func (h *handler) read(w http.ResponseWriter, r *http.Request, token string) {
 		respond(w, http.StatusOK, struct {
 			Roles []authorization.CatalogRole `json:"roles"`
 		}{data}, err)
+	case CandidatesPath:
+		h.candidates(w, r, token)
 	default:
 		filter, err := readFilter(r.URL.RawQuery)
 		if err != nil {
@@ -229,36 +300,5 @@ func (h *handler) stepOptions(ctx context.Context, w http.ResponseWriter, token,
 		}{proof}, err)
 	default:
 		respond(w, 0, nil, authorization.ErrInvalid)
-	}
-}
-
-func respond(w http.ResponseWriter, status int, data any, err error) {
-	var limit *ratelimit.Error
-	switch {
-	case err == nil && status == http.StatusNoContent:
-		w.WriteHeader(status)
-	case err == nil:
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(data)
-	case errors.As(err, &limit):
-		w.Header().Set("Retry-After", strconv.Itoa(limit.RetryAfterSeconds))
-		transport.WriteError(w, http.StatusTooManyRequests, "rate_limited")
-	case errors.Is(err, authorization.ErrUnauthenticated), errors.Is(err, passkey.ErrPasskeyUnauthenticated):
-		transport.WriteError(w, http.StatusUnauthorized, "authentication_required")
-	case errors.Is(err, authorization.ErrForbidden):
-		transport.WriteError(w, http.StatusForbidden, "permission_denied")
-	case errors.Is(err, authorization.ErrNotFound):
-		transport.WriteError(w, http.StatusNotFound, "assignment_not_found")
-	case errors.Is(err, authorization.ErrConflict):
-		transport.WriteError(w, http.StatusConflict, "assignment_conflict")
-	case errors.Is(err, authorization.ErrStepUp), errors.Is(err, passkey.ErrPasskeyInvalidStepUp):
-		transport.WriteError(w, http.StatusBadRequest, "invalid_or_expired_step_up")
-	case errors.Is(err, passkey.ErrPasskeyRecentOTP):
-		transport.WriteError(w, http.StatusForbidden, "recent_otp_required")
-	case errors.Is(err, authorization.ErrInvalid), errors.Is(err, auth.ErrInvalidRequest):
-		transport.WriteError(w, http.StatusBadRequest, "invalid_request")
-	default:
-		transport.WriteError(w, http.StatusServiceUnavailable, "service_unavailable")
 	}
 }

@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import type { components } from "../../../backend/api/openapi.generated";
+import rolesEn from "../../i18n/admin/roles.en.json";
+import rolesZh from "../../i18n/admin/roles.zh-CN.json";
 import en from "../../i18n/locales/en.json";
 import zh from "../../i18n/locales/zh-CN.json";
 import { parsePermissions } from "./client";
@@ -31,6 +33,11 @@ test("the published PostgreSQL catalog is accepted by the portal and names every
   expect(RBACRole.enum.toSorted()).toEqual(roles.map((row) => row.role).sort());
   const union = new Set(roles.flatMap((row) => row.permissions));
   expect(RBACPermission.enum.toSorted()).toEqual([...union].sort());
+  for (const permission of union) {
+    for (const messages of [rolesZh, rolesEn]) {
+      expect(messages[`adminRoles.permission.${permission}`].trim()).not.toBe("");
+    }
+  }
   expect(RBACScope.additionalProperties).toBe(false);
   expect(RBACScope.properties.type.const).toBe("global");
 
@@ -41,6 +48,17 @@ test("the published PostgreSQL catalog is accepted by the portal and names every
       permissions,
     };
     expect(parsePermissions(snapshot)).toEqual(snapshot);
+    const invitationPermissions = [
+      "invitation.read",
+      "invitation.create",
+      "invitation.revoke",
+    ] as const;
+    for (const permission of invitationPermissions) {
+      expect(permissions.includes(permission)).toBe(role === "membership_admin");
+    }
+    const otherAudit = role === "access_admin" ? "audit.membership.read" : "audit.rbac.read";
+    const wrongDomain = permissions.map((id) => (id.startsWith("audit.") ? otherAudit : id));
+    expect(parsePermissions({ ...snapshot, permissions: wrongDomain })).toBeUndefined();
     expect(
       parsePermissions({ ...snapshot, roles: [{ role, scope: { type: "department" } }] }),
     ).toBeUndefined();

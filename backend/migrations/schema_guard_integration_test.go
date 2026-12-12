@@ -13,18 +13,38 @@ import (
 func TestSquashedAccountMigrationRejectsIncompatibleRecordedSchemas(t *testing.T) {
 	cases := []struct {
 		name, setup, want string
+		start             uint
 		version           int
 		hasVersionColumn  bool
 	}{
-		{"old 000004", "ALTER TABLE account_profiles DROP COLUMN version", "lacks the expected account_profiles.version column", 4, false},
-		{"profile-only 000005", "UPDATE schema_migrations SET version = 5", "without the expected D3 RBAC schema", 5, true},
-		{"incomplete 000005", "CREATE TABLE roles(id text); UPDATE schema_migrations SET version = 5", "without the expected D3 RBAC schema", 5, true},
-		{"unpublished 000006", "UPDATE schema_migrations SET version = 6", "no migration found for version 6", 6, true},
+		{"old 000004", "ALTER TABLE account_profiles DROP COLUMN version", "lacks the expected account_profiles.version column", 4, 4, false},
+		{"profile-only 000005", "UPDATE schema_migrations SET version = 5", "without the expected D3 RBAC schema", 4, 5, true},
+		{"incomplete 000005", "CREATE TABLE roles(id text); UPDATE schema_migrations SET version = 5", "without the expected D3 RBAC schema", 4, 5, true},
+		{"mixed 000005", "ALTER TABLE memberships ADD COLUMN version bigint", "without the expected D3 RBAC schema", 5, 5, true},
+		{"missing assignment uniqueness", "DROP INDEX role_assignments_current", "without the expected D3 RBAC schema", 5, 5, true},
+		{"old RBAC 000006", "UPDATE schema_migrations SET version = 6", "without the expected D4 admin audit schema", 5, 6, true},
+		{"incomplete audit table", "ALTER TABLE audit_events RENAME COLUMN occurred_at TO event_time", "without the expected D4 admin audit schema", 6, 6, true},
+		{"missing audit grant", "DELETE FROM role_permissions WHERE permission_id = 'audit.rbac.read'", "without the expected D4 admin audit schema", 6, 6, true},
+		{"missing version constraint", "ALTER TABLE memberships DROP CONSTRAINT memberships_version_check", "without the expected D4 admin audit schema", 6, 6, true},
+		{"disabled append-only trigger", "ALTER TABLE audit_events DISABLE TRIGGER audit_events_immutable", "without the expected D4 admin audit schema", 6, 6, true},
+		{"unprotected audit table", "ALTER TABLE audit_events DISABLE ROW LEVEL SECURITY", "without the expected D4 admin audit schema", 6, 6, true},
+		{"malformed audit target", "ALTER TABLE audit_events DROP CONSTRAINT audit_events_target_check, ADD CONSTRAINT audit_events_target_check CHECK (true)", "without the expected D4 admin audit schema", 6, 6, true},
+		{"invalid intent", "ALTER TABLE passkey_step_up DROP CONSTRAINT passkey_step_up_intent, ADD CONSTRAINT passkey_step_up_intent CHECK (true)", "without the expected D4 admin audit schema", 6, 6, true},
+		{"partial invitation upgrade", "ALTER TABLE invitations ADD COLUMN request_id uuid", "without the expected D4 admin audit schema", 6, 6, true},
+		{"mislabelled 000007", "UPDATE schema_migrations SET version = 7", "without the expected D4 invitation audit schema", 6, 7, true},
+		{"missing invitation grant", "DELETE FROM role_permissions WHERE permission_id = 'invitation.create'", "without the expected D4 invitation audit schema", 7, 7, true},
+		{"missing request uniqueness", "ALTER TABLE invitations DROP CONSTRAINT invitations_request_id_key", "without the expected D4 invitation audit schema", 7, 7, true},
+		{"invalid invitation reference", "ALTER TABLE audit_events DROP CONSTRAINT audit_events_invitation_id_fkey", "without the expected D4 invitation audit schema", 7, 7, true},
+		{"missing privacy check", "ALTER TABLE audit_events DROP CONSTRAINT audit_events_safe_text", "without the expected D4 invitation audit schema", 7, 7, true},
+		{"disabled invitation trigger", "ALTER TABLE invitations DISABLE TRIGGER audit_invitation_transition", "without the expected D4 invitation audit schema", 7, 7, true},
+		{"unprotected function", "ALTER FUNCTION audit_invitation_change() RESET search_path", "without the expected D4 invitation audit schema", 7, 7, true},
+		{"audit write policy", "CREATE POLICY insert_event ON audit_events FOR INSERT WITH CHECK (true)", "without the expected D4 invitation audit schema", 7, 7, true},
+		{"future 000008", "UPDATE schema_migrations SET version = 8", "no migration found for version 8", 7, 8, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			dsn := testdb.New(t)
-			if err := migrateToD2(dsn); err != nil {
+			if err := migrations.MigrateTo(dsn, tc.start); err != nil {
 				t.Fatal(err)
 			}
 			conn := connect(t, dsn)
@@ -51,5 +71,25 @@ func TestSquashedAccountMigrationRejectsIncompatibleRecordedSchemas(t *testing.T
 				}
 			}
 		})
+	}
+}
+
+func TestDirtySchemaTakesPrecedenceOverFingerprint(t *testing.T) {
+	dsn := testdb.New(t)
+	if err := migrations.MigrateTo(dsn, 5); err != nil {
+		t.Fatal(err)
+	}
+	conn := connect(t, dsn)
+	if _, err := conn.Exec(t.Context(), `UPDATE schema_migrations SET version = 6, dirty = true`); err != nil {
+		t.Fatal(err)
+	}
+	for _, run := range []func(string) error{migrations.Up, migrations.Down} {
+		if err := run(dsn); err == nil || !strings.Contains(err.Error(), "dirty at version 6") {
+			t.Fatalf("expected dirty diagnostic, got %v", err)
+		}
+		var unchanged bool
+		if err := conn.QueryRow(t.Context(), `SELECT version = 6 AND dirty FROM schema_migrations`).Scan(&unchanged); err != nil || !unchanged {
+			t.Fatalf("dirty migration record changed: %v", err)
+		}
 	}
 }

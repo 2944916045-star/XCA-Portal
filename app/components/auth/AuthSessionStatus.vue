@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { UiButton, UiNotice, UiSpinner } from "@neoverse-ui/vue";
+import { UiBadge, UiButton, UiNotice, UiSpinner } from "@neoverse-ui/vue";
 import type { AuthSnapshot } from "~/features/auth/session/client";
 
 defineProps<{
   snapshot: AuthSnapshot;
+  signedInWith?: string;
   running: boolean;
   writesReady?: boolean;
   qa: boolean;
@@ -13,12 +14,15 @@ const { t } = useSiteLocale();
 </script>
 
 <template>
-  <section class="passkey-qa__section" aria-labelledby="passkey-qa-session">
+  <section class="passkey-qa__section passkey-qa__session" aria-labelledby="passkey-qa-session">
     <h2 id="passkey-qa-session">{{ t("passkeyQa.session") }}</h2>
     <p class="passkey-qa__status" data-testid="qa-status" :data-status="snapshot.status">
       <template v-if="snapshot.status === 'authenticated' && snapshot.identity">
-        {{ t("passkeyQa.authenticated") }}
         <strong data-testid="qa-identity">{{ snapshot.identity.user }}</strong>
+        <UiBadge variant="success">{{ t("passkeyQa.authenticated") }}</UiBadge>
+        <span v-if="signedInWith" class="passkey-qa__method">
+          {{ t("accountCenter.authenticationMethod") }} · {{ signedInWith }}
+        </span>
       </template>
       <template v-else-if="snapshot.status === 'guest'">{{ t("passkeyQa.guest") }}</template>
       <template v-else-if="snapshot.status === 'error'">

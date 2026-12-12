@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -110,17 +111,32 @@ func TestRBACRouterPrivacyAndHTTPRecoveryProof(t *testing.T) {
 		t.Fatal("missing assignment")
 	}
 	mine := call("GET", rbachttp.MinePath, "", "", member, 200)
-	if !strings.Contains(mine, "membership.read") || strings.Contains(mine, adminID) || strings.Contains(mine, "grant_reason") {
+	if strings.Contains(mine, adminID) || strings.Contains(mine, "grant_reason") {
 		t.Fatal("private permissions payload incorrect")
 	}
 	var permissions authorization.Effective
 	if err := json.Unmarshal([]byte(mine), &permissions); err != nil || permissions.UserID != memberID {
 		t.Fatal("permissions do not identify the member session's account")
 	}
+	if !slices.Contains(permissions.Permissions, authorization.MembershipRead) ||
+		!slices.Contains(permissions.Permissions, authorization.InvitationRead) ||
+		!slices.Contains(permissions.Permissions, authorization.InvitationCreate) ||
+		!slices.Contains(permissions.Permissions, authorization.InvitationRevoke) ||
+		!slices.Contains(permissions.Permissions, authorization.AuditMembershipRead) ||
+		slices.Contains(permissions.Permissions, authorization.AuditRBACRead) {
+		t.Fatal("member session did not receive only its own audit domain")
+	}
 	adminMine := call("GET", rbachttp.MinePath, "", "", admin, 200)
 	var adminPermissions authorization.Effective
 	if err := json.Unmarshal([]byte(adminMine), &adminPermissions); err != nil || adminPermissions.UserID != adminID {
 		t.Fatal("permissions do not identify the administrator session's account")
+	}
+	if !slices.Contains(adminPermissions.Permissions, authorization.AuditRBACRead) ||
+		slices.Contains(adminPermissions.Permissions, authorization.InvitationRead) ||
+		slices.Contains(adminPermissions.Permissions, authorization.InvitationCreate) ||
+		slices.Contains(adminPermissions.Permissions, authorization.InvitationRevoke) ||
+		slices.Contains(adminPermissions.Permissions, authorization.AuditMembershipRead) {
+		t.Fatal("access administrator did not receive only its own audit domain")
 	}
 	call("DELETE", rbachttp.AssignmentsPath+"/"+assignment.ID, fmt.Sprintf(`{"reason":"fixture","step_up_id":"%s"}`, proof.ID), origin, admin, 400)
 }

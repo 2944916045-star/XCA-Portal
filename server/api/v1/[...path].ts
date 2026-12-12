@@ -2,6 +2,7 @@ import { buildForwardHeaders, resolveUpstreamTarget } from "../../utils/backend-
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, "Cache-Control", "no-store");
+  setResponseHeader(event, "Referrer-Policy", "no-referrer");
   const unavailable = () => {
     setResponseStatus(event, 503);
     return { error: { code: "service_unavailable" } };

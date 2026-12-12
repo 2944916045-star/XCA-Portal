@@ -4,11 +4,31 @@ import (
 	"errors"
 	"net/mail"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
 
 var ErrInvalidInput = errors.New("invalid invitation input")
+
+// NormalizeCreate binds invitation confirmation and storage to the same identity and lifetime.
+// NormalizeCreate 让邀请确认和写入使用相同的身份和有效期。
+func NormalizeCreate(input CreateInput) (CreateInput, error) {
+	if input.TTL < MinTTL || input.TTL > MaxTTL || input.TTL%time.Microsecond != 0 {
+		return CreateInput{}, ErrInvalidInput
+	}
+	var err error
+	if input.Email, err = NormalizeEmail(input.Email); err != nil {
+		return CreateInput{}, err
+	}
+	if input.LoginName, err = NormalizeLogin(input.LoginName); err != nil {
+		return CreateInput{}, err
+	}
+	if input.DisplayName, err = normalizeDisplayName(input.DisplayName); err != nil {
+		return CreateInput{}, err
+	}
+	return input, nil
+}
 
 // NormalizeEmail validates and normalizes an email address used as an account identifier.
 // NormalizeEmail 校验并规范化用作账户标识的邮箱地址。

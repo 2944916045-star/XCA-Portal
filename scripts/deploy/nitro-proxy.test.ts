@@ -23,6 +23,9 @@ describe("Nitro backend proxy security boundaries", () => {
       cookie: "__Host-xca_session=abc",
       origin: "https://portal.xcac.net",
       "x-xca-auth-operation": "11111111-1111-4111-8111-111111111111",
+      "x-xca-expected-user": "11111111-1111-4111-8111-111111111110",
+      "x-xca-actor": "another-account",
+      "x-xca-correlation-id": "client-generated",
       "x-forwarded-for": "1.2.3.4, 5.6.7.8",
       "x-real-ip": "9.9.9.9",
       forwarded: "for=9.9.9.9",
@@ -40,6 +43,9 @@ describe("Nitro backend proxy security boundaries", () => {
     expect(headers.origin).toBe("https://portal.xcac.net");
     expect(headers.cookie).toBe("__Host-xca_session=abc");
     expect(headers["x-xca-auth-operation"]).toBe("11111111-1111-4111-8111-111111111111");
+    expect(headers["x-xca-expected-user"]).toBe(incoming["x-xca-expected-user"]);
+    expect(headers["x-xca-actor"]).toBeUndefined();
+    expect(headers["x-xca-correlation-id"]).toBeUndefined();
     expect(headers["x-xca-proxy-secret"]).toBe("real-server-secret");
     // When trustEdgeOneIp is false, eo-connecting-ip and forged x-forwarded-for are ignored.
     expect(headers["x-forwarded-for"]).toBe("127.0.0.1");

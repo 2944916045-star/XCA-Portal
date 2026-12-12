@@ -33,7 +33,7 @@ func NewAuthHandler(pool *pgxpool.Pool, service *emailcode.Service, cfg config.C
 	cookies := transport.NewSessionCookie(cfg.Environment == "production", cfg.SessionTTL)
 	sessions := session.NewSessions(pool, cfg.SessionTTL)
 	return &router{
-		rbac:     rbachttp.New(authorization.New(pool), passkeys, cookies, &cfg),
+		rbac:     rbachttp.New(authorization.NewWithProof(pool, passkeys.ConsumeBoundStepUp), passkeys, cookies, &cfg),
 		accounts: accounthttp.New(account.New(pool), cookies, cfg.PublicOrigin, cfg.MaxBodyBytes),
 		auth:     authhttp.New(service, sessions, passkeys.ManagementEnabled(), &cfg, cookies),
 		passkeys: passkeyhttp.New(passkeys, &cfg, cookies, sessions),

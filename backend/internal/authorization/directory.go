@@ -48,14 +48,17 @@ type Filter struct {
 	Cursor     string
 }
 
-const assignmentColumns = `id::text, user_id::text, role_id, scope, granted_by::text, grant_operator, grant_source,
-	grant_reason, granted_at, revoked_by::text, revoke_operator, revoke_source, revoke_reason, revoked_at`
+const assignmentSelect = `SELECT a.id::text, a.user_id::text, a.role_id, a.scope, a.granted_by::text, a.grant_operator, a.grant_source,
+	a.grant_reason, a.granted_at, a.revoked_by::text, a.revoke_operator, a.revoke_source,
+	CASE WHEN a.revoke_source IS DISTINCT FROM 'membership_lifecycle' THEN a.revoke_reason END, a.revoked_at, ` + assignmentEffectiveSQL
+
+const assignmentRecords = assignmentSelect + ` FROM role_assignments a` + assignmentContextSQL
 
 type scanner interface{ Scan(...any) error }
 
 func scanAssignment(row scanner) (a Assignment, err error) {
 	err = row.Scan(&a.ID, &a.UserID, &a.Role, &a.Scope.Type, &a.GrantedBy, &a.GrantOperator, &a.GrantSource,
-		&a.GrantReason, &a.GrantedAt, &a.RevokedBy, &a.RevokeOperator, &a.RevokeSource, &a.RevokeReason, &a.RevokedAt)
+		&a.GrantReason, &a.GrantedAt, &a.RevokedBy, &a.RevokeOperator, &a.RevokeSource, &a.RevokeReason, &a.RevokedAt, &a.Effective)
 	return
 }
 
@@ -95,12 +98,12 @@ func validFilter(filter Filter) bool {
 }
 
 func lookupAssignments(ctx context.Context, tx pgx.Tx, f Filter, page *Page) error {
-	rows, err := tx.Query(ctx, `SELECT `+assignmentColumns+` FROM role_assignments
-		WHERE (NULLIF($1, '') IS NULL OR user_id = NULLIF($1, '')::uuid)
-		  AND ($2 = '' OR role_id = $2) AND (NOT $3::boolean OR revoked_at IS NULL)
-		  AND (NULLIF($4, '') IS NULL OR (granted_at, id) <
+	rows, err := tx.Query(ctx, assignmentRecords+`
+		WHERE (NULLIF($1, '') IS NULL OR a.user_id = NULLIF($1, '')::uuid)
+		  AND ($2 = '' OR a.role_id = $2) AND (NOT $3::boolean OR a.revoked_at IS NULL)
+		  AND (NULLIF($4, '') IS NULL OR (a.granted_at, a.id) <
 		      (SELECT granted_at, id FROM role_assignments WHERE id = NULLIF($4, '')::uuid))
-		ORDER BY granted_at DESC, id DESC LIMIT $5`, f.UserID, f.Role, f.ActiveOnly, f.Cursor, f.Limit+1)
+		ORDER BY a.granted_at DESC, a.id DESC LIMIT $5`, f.UserID, f.Role, f.ActiveOnly, f.Cursor, f.Limit+1)
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -123,7 +126,7 @@ func lookupAssignments(ctx context.Context, tx pgx.Tx, f Filter, page *Page) err
 }
 
 func assignmentByID(ctx context.Context, tx pgx.Tx, id string) (Assignment, error) {
-	entry, err := scanAssignment(tx.QueryRow(ctx, `SELECT `+assignmentColumns+` FROM role_assignments WHERE id = $1`, id))
+	entry, err := scanAssignment(tx.QueryRow(ctx, assignmentRecords+` WHERE a.id = $1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return entry, ErrNotFound
 	}

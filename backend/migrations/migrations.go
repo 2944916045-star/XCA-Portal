@@ -66,13 +66,21 @@ func cause(prefix string, err error, databaseURL string) error {
 
 // Up applies every pending migration, serializing with other migration runners.
 // Up 应用所有待执行迁移，并与其他迁移进程串行执行。
-func Up(databaseURL string) error { return run(databaseURL, false) }
+func Up(databaseURL string) error { return run(databaseURL, (*migrate.Migrate).Up) }
 
 // Down rolls back one migration and may permanently delete data.
 // Down 回滚一个迁移，可能永久删除数据。
-func Down(databaseURL string) error { return run(databaseURL, true) }
+func Down(databaseURL string) error {
+	return run(databaseURL, func(m *migrate.Migrate) error {
+		err := m.Steps(-1)
+		if err == os.ErrNotExist {
+			return nil
+		}
+		return err
+	})
+}
 
-func run(databaseURL string, down bool) error {
+func run(databaseURL string, apply func(*migrate.Migrate) error) error {
 	if databaseURL == "" {
 		return errors.New("DATABASE_URL is required")
 	}
@@ -98,12 +106,8 @@ func run(databaseURL string, down bool) error {
 		return cause("cannot initialize migration runner", err, databaseURL)
 	}
 	defer m.Close()
-	if down {
-		err = m.Steps(-1)
-	} else {
-		err = m.Up()
-	}
-	if err == nil || errors.Is(err, migrate.ErrNoChange) || (down && err == os.ErrNotExist) {
+	err = apply(m)
+	if err == nil || errors.Is(err, migrate.ErrNoChange) {
 		return nil
 	}
 	var dirty migrate.ErrDirty

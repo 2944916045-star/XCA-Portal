@@ -72,11 +72,11 @@ async function checkPort(port) {
   await new Promise((done) => server.close(done));
 }
 
-function run(command, args, cwd = backend, capture = false, timeout = 180_000) {
+function run(command, args, cwd = backend, capture = false, timeout = 180_000, childEnv = env) {
   if (interrupted && !cleaning) throw new Error("Interrupted");
   const result = spawnSync(command, args, {
     cwd,
-    env,
+    env: childEnv,
     stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit",
     windowsHide: true,
     encoding: capture ? "utf8" : undefined,
@@ -124,11 +124,23 @@ function stopAPI() {
 function invite(address, login, display) {
   const output = run(
     binary("xcactl"),
-    ["create", "--email", address, "--login", login, "--display-name", display],
+    [
+      "create",
+      "--email",
+      address,
+      "--login",
+      login,
+      "--display-name",
+      display,
+      "--operator",
+      "browser-auth",
+      "--reason",
+      "Isolated browser fixture",
+    ],
     backend,
     true,
   );
-  const match = output.match(/^token \(shown once\): (.+)$/m);
+  const match = output.match(/^token \(shown once\): ([A-Za-z0-9_-]{43})$/m);
   if (!match) throw new Error("Invitation CLI output missing token");
   return match[1].trim();
 }
@@ -150,23 +162,25 @@ try {
   started = true;
   run("docker", [...compose, "up", "-d", "--wait", "--wait-timeout", "90"]);
   run(binary("migrate"), ["up"]);
-  env.XCA_AUTH_INVITATION = invite(email, env.XCA_AUTH_LOGIN, "XCA Pilot");
-  env.XCA_AUTH_LOST_INVITATION = invite(
-    env.XCA_AUTH_LOST_EMAIL,
-    env.XCA_AUTH_LOST_LOGIN,
-    "XCA Interrupted",
-  );
-  env.XCA_AUTH_LATE_INVITATION = invite(
-    env.XCA_AUTH_LATE_EMAIL,
-    env.XCA_AUTH_LATE_LOGIN,
-    "XCA Late Request",
-  );
   api = spawn(binary("api"), [], { cwd: backend, env, stdio: "inherit", windowsHide: true });
   api.on("error", () => {
     interrupted = true;
   });
   await awaitReady();
-  run("bun", ["scripts/tests/test-plan.ts", "run", "system", "--live"], root, false, 900_000);
+  run("bun", ["scripts/tests/test-plan.ts", "run", "system", "--live"], root, false, 900_000, {
+    ...env,
+    XCA_AUTH_INVITATION: invite(email, env.XCA_AUTH_LOGIN, "XCA Pilot"),
+    XCA_AUTH_LOST_INVITATION: invite(
+      env.XCA_AUTH_LOST_EMAIL,
+      env.XCA_AUTH_LOST_LOGIN,
+      "XCA Interrupted",
+    ),
+    XCA_AUTH_LATE_INVITATION: invite(
+      env.XCA_AUTH_LATE_EMAIL,
+      env.XCA_AUTH_LATE_LOGIN,
+      "XCA Late Request",
+    ),
+  });
   console.log("Real browser auth chain: PASS");
 } catch (error) {
   failed = true;
@@ -187,8 +201,5 @@ try {
     }
   }
   rmSync(directory, { recursive: true, force: true });
-  delete env.XCA_AUTH_INVITATION;
-  delete env.XCA_AUTH_LOST_INVITATION;
-  delete env.XCA_AUTH_LATE_INVITATION;
 }
 if (failed || interrupted) process.exitCode = 1;

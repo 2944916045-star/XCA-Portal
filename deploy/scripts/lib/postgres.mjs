@@ -141,6 +141,7 @@ export function buildPostRestorePrivilegeSql(dbName, migratorRole, appRole) {
   assertSafeIdentifier(appRole, "app role");
   return [
     "\\set ON_ERROR_STOP on",
+    "BEGIN;",
     `ALTER DATABASE "${dbName}" OWNER TO "${migratorRole}";`,
     `REVOKE ALL ON DATABASE "${dbName}" FROM PUBLIC;`,
     `GRANT CONNECT, TEMP ON DATABASE "${dbName}" TO "${migratorRole}";`,
@@ -161,6 +162,10 @@ export function buildPostRestorePrivilegeSql(dbName, migratorRole, appRole) {
     "  FOR obj IN SELECT viewname FROM pg_views WHERE schemaname = 'public' LOOP",
     `    EXECUTE format('ALTER VIEW public.%I OWNER TO %I', obj.viewname, '${migratorRole}');`,
     "  END LOOP;",
+    "  FOR obj IN SELECT p.oid::regprocedure AS fn FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.prokind='f' AND p.prosecdef LOOP",
+    `    EXECUTE format('ALTER FUNCTION %s OWNER TO %I', obj.fn, '${migratorRole}');`,
+    `    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, %I', obj.fn, '${appRole}');`,
+    "  END LOOP;",
     "END $$;",
     `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "${appRole}";`,
     `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "${appRole}";`,
@@ -171,9 +176,14 @@ export function buildPostRestorePrivilegeSql(dbName, migratorRole, appRole) {
     `    EXECUTE format('REVOKE ALL ON TABLE public.schema_migrations FROM PUBLIC, %I', '${appRole}');`,
     `    EXECUTE format('GRANT ALL ON TABLE public.schema_migrations TO %I', '${migratorRole}');`,
     "  END IF;",
+    "  IF to_regclass('public.audit_events') IS NOT NULL THEN",
+    `    REVOKE ALL ON TABLE public.audit_events FROM PUBLIC, "${appRole}";`,
+    `    GRANT SELECT ON TABLE public.audit_events TO "${appRole}";`,
+    "  END IF;",
     "END $$;",
     `ALTER DEFAULT PRIVILEGES FOR ROLE "${migratorRole}" IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "${appRole}";`,
     `ALTER DEFAULT PRIVILEGES FOR ROLE "${migratorRole}" IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "${appRole}";`,
+    "COMMIT;",
   ].join("\n");
 }
 

@@ -74,7 +74,7 @@ var transitions = []transition{
 
 func (f fixture) suspend(token, target string, work func(az.WriteTx) error) error {
 	_, err := az.WithAuthorizedWrite(f.ctx, f.service, token, az.MembershipManage, az.Global(), []string{target}, func(tx az.WriteTx) (bool, error) {
-		if err := tx.SetMembershipStatus(target, "suspended"); err != nil {
+		if err := changeStatus(tx, target, 2, "suspended"); err != nil {
 			return false, err
 		}
 		if work != nil {
@@ -88,7 +88,7 @@ func (f fixture) suspend(token, target string, work func(az.WriteTx) error) erro
 func TestProtectedWriteOrdersWithLifecycle(t *testing.T) {
 	for _, change := range transitions {
 		t.Run(change.name+" first", func(t *testing.T) {
-			f := setup(t)
+			f := setupMemberWrites(t)
 			actor, token, role := f.memberAdmin(t, "manager")
 			target, targetToken := f.user(t, "target", true)
 			barrier := f.barrier(t, change.barrier, actor)
@@ -111,7 +111,7 @@ func TestProtectedWriteOrdersWithLifecycle(t *testing.T) {
 	}}
 	for _, change := range append([]transition{logout}, transitions...) {
 		t.Run("write before "+change.name, func(t *testing.T) {
-			f := setup(t)
+			f := setupMemberWrites(t)
 			actor, token, role := f.memberAdmin(t, "manager")
 			target, targetToken := f.user(t, "target", true)
 			entered, release := make(chan struct{}), make(chan struct{})
@@ -152,7 +152,7 @@ func TestOppositeActorsLockByAccountNotByOperation(t *testing.T) {
 	barrier := f.barrier(t, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, low)
 	assign := func(token, target string) error {
 		_, err := az.WithAuthorizedWrite(f.ctx, f.service, token, az.DepartmentManage, az.Global(), []string{target}, func(tx az.WriteTx) (bool, error) {
-			return true, tx.SetDepartmentAssignment(target, "ai", true)
+			return true, tx.ChangeDepartments(target, az.DepartmentChange{Version: 2, Departments: []string{"ai"}, Reason: "assign department"})
 		})
 		return err
 	}

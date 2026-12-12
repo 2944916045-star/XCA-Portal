@@ -11,23 +11,55 @@ import (
 	"testing"
 	"time"
 
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/audit"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/invitation"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/testdb"
 	"github.com/XAUFE-CA/XCA-Portal/backend/migrations"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func TestInvitationLifecycle(t *testing.T) {
+func invitationDB(t *testing.T) *pgxpool.Pool {
+	t.Helper()
 	dsn := testdb.New(t)
 	if err := migrations.Up(dsn); err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := pgxpool.New(t.Context(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
+	return pool
+}
+
+func waitForContenders(t *testing.T, blocker pgx.Tx, want int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		var waiting int
+		err := blocker.QueryRow(ctx, `SELECT count(DISTINCT pid) FROM pg_locks
+			WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`).Scan(&waiting)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting >= want {
+			return
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+			t.Fatalf("only %d of %d competing transactions reached the lock", waiting, want)
+		}
+	}
+}
+
+func TestInvitationLifecycle(t *testing.T) {
+	ctx := t.Context()
+	pool := invitationDB(t)
 	store := invitation.NewStore(pool)
 	input := invitation.CreateInput{Email: "  Member@Example.org ", LoginName: " Member-1 ", DisplayName: " 成员 "}
 	created, token, err := store.Create(ctx, input)
@@ -72,6 +104,9 @@ func TestInvitationLifecycle(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE invitations SET created_at = now() - interval '8 days', expires_at = now() - interval '1 day' WHERE id = $1`, replacement.ID); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.Revoke(ctx, replacement.ID); !errors.Is(err, invitation.ErrNotRevocable) {
+		t.Fatalf("expired invitation was revocable: %v", err)
+	}
 	if _, _, err := store.Create(ctx, input); err != nil {
 		t.Fatalf("expired slot not released: %v", err)
 	}
@@ -93,64 +128,162 @@ func TestInvitationLifecycle(t *testing.T) {
 	}
 }
 
-func TestConcurrentInvitationCreation(t *testing.T) {
-	dsn := testdb.New(t)
-	if err := migrations.Up(dsn); err != nil {
+func TestRevocationDoesNotReleaseCreationRequest(t *testing.T) {
+	ctx := t.Context()
+	pool := invitationDB(t)
+	var actor string
+	if err := pool.QueryRow(ctx, `INSERT INTO users (email, login_name, display_name)
+		VALUES ('manager@example.org', 'manager', 'Manager') RETURNING id::text`).Scan(&actor); err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
+	requestID := "61fec92f-8e1e-417c-b4d3-52626915770e"
+	input := invitation.CreateInput{Email: "new@example.org", LoginName: "new-user", DisplayName: "Member", TTL: time.Hour}
+	var original string
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := audit.AttributeWeb(ctx, tx, actor, "Approved"); err != nil {
+			return err
+		}
+		created, _, err := invitation.CreateInTx(ctx, tx, input, &requestID)
+		original = created.ID
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(pool.Close)
+	if err := invitation.NewStore(pool).Revoke(ctx, original); err != nil {
+		t.Fatal(err)
+	}
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := audit.AttributeWeb(ctx, tx, actor, "Approved"); err != nil {
+			return err
+		}
+		created, token, err := invitation.CreateInTx(ctx, tx, input, &requestID)
+		if token != "" || created.ID != "" {
+			t.Error("replayed request exposed an invitation or a credential")
+		}
+		return err
+	})
+	if !errors.Is(err, invitation.ErrConflict) {
+		t.Fatalf("request replay after revocation: %v", err)
+	}
+	var stillRevoked bool
+	err = pool.QueryRow(ctx, `SELECT i.id = $1 AND i.revoked_at IS NOT NULL AND a.actor_id = $2 AND a.correlation_id <> i.request_id
+		FROM invitations i JOIN audit_events a ON a.invitation_id = i.id AND a.operation = 'invitation.created'
+		WHERE i.request_id = $3`, original, actor, requestID).Scan(&stillRevoked)
+	if err != nil || !stillRevoked {
+		t.Fatalf("request no longer identifies the original invitation: %v", err)
+	}
+}
+
+func TestConcurrentInvitationCreation(t *testing.T) {
+	pool := invitationDB(t)
 	store := invitation.NewStore(pool)
-	for _, sameEmail := range []bool{true, false} {
-		var wg sync.WaitGroup
-		results := make(chan error, 12)
-		for i := range 12 {
-			wg.Add(1)
-			go func(i int) {
-				defer wg.Done()
-				input := invitation.CreateInput{Email: fmt.Sprintf("member-%d@example.org", i), LoginName: fmt.Sprintf("member-%d", i), DisplayName: "Member"}
-				if sameEmail {
-					input.Email = "same@example.org"
-					input.LoginName = fmt.Sprintf("email-case-%d", i)
-				} else {
-					input.Email = fmt.Sprintf("login-case-%d@example.org", i)
-					input.LoginName = "same-login"
-				}
-				_, _, err := store.Create(ctx, input)
-				results <- err
-			}(i)
-		}
-		wg.Wait()
-		close(results)
-		successes := 0
-		for err := range results {
-			if err == nil {
-				successes++
-			} else if !errors.Is(err, invitation.ErrConflict) {
-				t.Fatalf("unexpected create error: %v", err)
+	for _, field := range []string{"email", "login"} {
+		t.Run(field, func(t *testing.T) {
+			ctx := t.Context()
+			blocker, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-		if successes != 1 {
-			t.Fatalf("got %d successful creates, want one", successes)
-		}
+			defer blocker.Rollback(context.Background())
+			if err := invitation.LockKeys(ctx, blocker, "same@example.org", "same-login"); err != nil {
+				t.Fatal(err)
+			}
+			var wg sync.WaitGroup
+			results := make(chan error, 12)
+			for i := range 12 {
+				wg.Go(func() {
+					input := invitation.CreateInput{Email: " SAME@example.org ", LoginName: " Same-Login ", DisplayName: "Member"}
+					if field == "email" {
+						input.LoginName = fmt.Sprintf("email-case-%d", i)
+					} else {
+						input.Email = fmt.Sprintf("login-case-%d@example.org", i)
+					}
+					created, token, err := store.Create(ctx, input)
+					if err != nil && (token != "" || created.ID != "") {
+						t.Error("a rejected create returned a credential or invitation")
+					}
+					results <- err
+				})
+			}
+			waitForContenders(t, blocker, 2)
+			if err := blocker.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			wg.Wait()
+			close(results)
+			successes := 0
+			for err := range results {
+				if err == nil {
+					successes++
+				} else if !errors.Is(err, invitation.ErrConflict) {
+					t.Fatalf("unexpected create error: %v", err)
+				}
+			}
+			if successes != 1 {
+				t.Fatalf("got %d successful creates, want one", successes)
+			}
+		})
+	}
+}
+
+func TestConcurrentRevocationAndExpiry(t *testing.T) {
+	pool := invitationDB(t)
+	store := invitation.NewStore(pool)
+	for _, first := range []string{"revoked", "expired"} {
+		t.Run(first, func(t *testing.T) {
+			ctx := t.Context()
+			item, _, err := store.Create(ctx, invitation.CreateInput{
+				Email: first + "@example.org", LoginName: first, DisplayName: "Member",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(context.Background())
+			if first == "revoked" {
+				err = invitation.RevokeInTx(ctx, tx, item.ID)
+			} else {
+				_, err = tx.Exec(ctx, `SELECT id FROM invitations WHERE id = $1 FOR UPDATE`, item.ID)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := make(chan error, 1)
+			go func() { result <- store.Revoke(ctx, item.ID) }()
+			waitForContenders(t, tx, 1)
+			if first == "expired" {
+				if _, err := tx.Exec(ctx, `UPDATE invitations SET expires_at = clock_timestamp() WHERE id = $1`, item.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-result; !errors.Is(err, invitation.ErrNotRevocable) {
+				t.Fatalf("unexpected result of competing revoke: %v", err)
+			}
+			final, err := store.Get(ctx, item.ID)
+			if err != nil || final.Status != first {
+				t.Fatalf("expected %s status, got %s: %v", first, final.Status, err)
+			}
+			var events int
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE invitation_id = $1 AND operation = 'invitation.revoked'`, item.ID).Scan(&events); err != nil {
+				t.Fatal(err)
+			}
+			if (first == "revoked" && events != 1) || (first == "expired" && events != 0) {
+				t.Fatalf("%d revocation events for %s invitation", events, first)
+			}
+		})
 	}
 }
 
 func TestActivationPreventsReissueAndRevocation(t *testing.T) {
-	dsn := testdb.New(t)
-	if err := migrations.Up(dsn); err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
+	ctx := t.Context()
+	pool := invitationDB(t)
 	store := invitation.NewStore(pool)
 	input := invitation.CreateInput{Email: "member@example.org", LoginName: "member", DisplayName: "Member"}
 	item, _, err := store.Create(ctx, input)
@@ -165,14 +298,12 @@ func TestActivationPreventsReissueAndRevocation(t *testing.T) {
 	if err := invitation.LockKeys(ctx, tx, input.Email, input.LoginName); err != nil {
 		t.Fatal(err)
 	}
-	started := make(chan struct{})
 	result := make(chan error, 1)
 	go func() {
-		close(started)
 		_, _, err := store.Create(ctx, input)
 		result <- err
 	}()
-	<-started
+	waitForContenders(t, tx, 1)
 	var userID string
 	if err := tx.QueryRow(ctx, `INSERT INTO users (email, login_name, display_name) VALUES ($1, $2, $3) RETURNING id::text`,
 		input.Email, input.LoginName, input.DisplayName).Scan(&userID); err != nil {

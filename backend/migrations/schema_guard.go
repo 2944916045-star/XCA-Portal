@@ -8,10 +8,11 @@ import (
 	"time"
 
 	"github.com/golang-migrate/migrate/v4/database"
+	"github.com/jackc/pgx/v5"
 )
 
-// schemaGuard checks the squashed migration after the runner takes its advisory lock.
-// schemaGuard 在迁移进程取得咨询锁后检查合并后的迁移。
+// schemaGuard checks version-specific fingerprints under the runner's advisory lock.
+// schemaGuard 在迁移进程持有咨询锁时核对各版本的结构指纹。
 type schemaGuard struct {
 	database.Driver
 	db     *sql.DB
@@ -24,38 +25,54 @@ func (g schemaGuard) Version() (int, bool, error) {
 		return version, dirty, err
 	}
 	switch version {
-	case 4, 5:
+	case database.NilVersion, 1, 2, 3:
+	case 4, 5, 6, 7:
 		err = g.checkAccountProfileVersion()
-		if err == nil && version == 5 {
-			err = g.checkRBACSchema()
+		if err == nil && version >= 5 {
+			err = g.checkRBACSchema(version)
 		}
+	default:
+		err = fmt.Errorf("no migration found for version %d; refusing to change an unrecognized database", version)
 	}
 	return version, dirty, err
 }
 
-// The abandoned profile-only v5 has no RBAC objects. Never run D3 down SQL against it.
-// 旧实验 v5 只有资料版本列，没有 RBAC 对象；不得在旧库上执行 D3 的回退 SQL。
-func (g schemaGuard) checkRBACSchema() error {
+// Both the abandoned profile-only v5 and the old RBAC v6 predate the current chain.
+// 旧资料实验库 v5 和旧 RBAC 草案 v6 均不能按当前迁移链处理。
+func (g schemaGuard) checkRBACSchema(version int) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	var compatible bool
-	err := g.db.QueryRowContext(ctx, `SELECT
-		(SELECT count(*) = 4 FROM pg_catalog.pg_class c
-		 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-		 WHERE n.nspname = $1 AND c.relkind = 'r'
-		 AND c.relname IN ('roles','permissions','role_permissions','role_assignments'))
-		AND EXISTS (SELECT 1 FROM pg_catalog.pg_constraint k
-		 JOIN pg_catalog.pg_class c ON c.oid = k.conrelid
-		 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-		 WHERE n.nspname = $1 AND c.relname = 'passkey_step_up'
-		 AND k.conname = 'passkey_step_up_intent' AND k.contype = 'c' AND k.convalidated)`, g.schema).Scan(&compatible)
-	if err != nil {
-		return fmt.Errorf("cannot check migration 000005 schema: %w", err)
+	audit, invitations := version >= 6, version >= 7
+	stage := "D3 RBAC"
+	if invitations {
+		stage = "D4 invitation audit"
+	} else if audit {
+		stage = "D4 admin audit"
 	}
-	if !compatible {
-		return errors.New("schema records 000005 without the expected D3 RBAC schema; inspect the legacy or incomplete database and restore a compatible backup before retrying")
+	verify := func(query string, args ...any) error {
+		var compatible bool
+		if err := g.db.QueryRowContext(ctx, query, args...).Scan(&compatible); err != nil {
+			return fmt.Errorf("cannot check migration %06d %s schema: %w", version, stage, err)
+		}
+		if !compatible {
+			return fmt.Errorf("schema records %06d without the expected %s schema; inspect the legacy or incomplete database and restore a compatible backup before retrying", version, stage)
+		}
+		return nil
 	}
-	return nil
+	if err := verify(rbacStructureFingerprint, g.schema, audit, invitations); err != nil {
+		return err
+	}
+	// Compare only the immutable permission directory, never assignments or audit records.
+	// 只比对静态权限目录，不读取角色分配或审计记录。
+	if err := verify(fmt.Sprintf(rbacCatalogFingerprint, pgx.Identifier{g.schema}.Sanitize()), version); err != nil {
+		return err
+	}
+	if audit {
+		if err := verify(auditStructureFingerprint, g.schema, invitations); err != nil {
+			return err
+		}
+	}
+	return verify(invitationStructureFingerprint, g.schema, invitations)
 }
 
 func (g schemaGuard) checkAccountProfileVersion() error {

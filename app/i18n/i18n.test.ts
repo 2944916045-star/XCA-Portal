@@ -2,9 +2,8 @@ import { expect, test } from "bun:test";
 import { registerVirtualFiles } from "../features/terminal/client-session";
 import { terminalCommands } from "../features/terminal/commands";
 import { TerminalSession } from "../features/terminal/core/session";
+import { en, zh } from "./catalogs";
 import { createTranslator, isSiteLocale, type SiteLocale, translate } from "./index";
-import en from "./locales/en.json";
-import zh from "./locales/zh-CN.json";
 
 test("catalogs contain identical keys and interpolation parameters", () => {
   expect(Object.keys(en).sort()).toEqual(Object.keys(zh).sort());

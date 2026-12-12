@@ -11,10 +11,11 @@ backend/
   api/                 OpenAPI 定义及生成的 TypeScript 类型
   cmd/api/             进程入口、信号处理与关闭
   cmd/migrate/         受控数据库迁移入口
-  cmd/xcactl/          受控邀请管理命令
+  cmd/xcactl/          受控邀请和角色运维命令
   internal/config/     环境变量解析和启动校验
   internal/account/    账号自查、个人资料、成员生命周期与部门
-  internal/authorization/  全局角色、角色分配与授权决策
+  internal/authorization/  全局角色、事务内授权、成员管理及按权限读取管理数据
+  internal/audit/      结构化操作事件与事务内操作来源
   internal/auth/       认证用例共享的身份类型与错误
     emailcode/         邮件验证码、邀请激活与投递
     passkey/           Passkey 注册、登录与凭据管理
@@ -25,7 +26,7 @@ backend/
   internal/pgtls/      生产数据库连接强制 TLS 1.3、X25519MLKEM768 与证书链校验策略
   internal/httpapi/    按完整路径分发 HTTP 请求、健康检查及 OpenAPI 接口测试
     accounthttp/       私有个人中心资料和公开部门的 HTTP 处理
-    rbachttp/          角色目录、授权状态和操作意图绑定
+    rbachttp/          成员与角色管理、操作意图、管理概览及操作审计接口
     authhttp/          邮件 OTP、会话与操作取消的 HTTP 处理
     passkeyhttp/       Passkey 管理与登录的 HTTP 处理
     internal/transport/  共用响应、会话 Cookie 与可信代理来源地址解析
@@ -60,6 +61,8 @@ backend/
 `SESSION_TTL` 默认 24 小时，按创建时间绝对过期，不因查询延长。`PUBLIC_ORIGIN` 必须与浏览器访问门户的来源完全一致。`TRUSTED_PROXY_CIDRS` 仅包含部署方控制的直接代理；直接连接不在清单中时忽略请求提供的转发地址。可信代理链从直接连接一侧向外解析，遇到首个不可信地址即停止。生产环境不接受覆盖全部地址的代理网段。
 
 Nuxt 的服务端运行时配置 `NUXT_BACKEND_API` 指定 Go 上游，默认 `http://127.0.0.1:8080`，不暴露给客户端。转发路由位于 `server/api/v1/[...path].ts`，只接受以 `/api/v1/` 开头的路径，其余目标返回 `503`。Nuxt 转发 `/api/v1/` 的方法、正文、`Origin` 和 Cookie，保留上游 `Set-Cookie`；请求仅转发所需头部，丢弃客户端提供的代理头。配置 `NUXT_BACKEND_PROXY_SECRET` 时附加 `X-XCA-Proxy-Secret` 供反向代理鉴权；配置 `NUXT_TRUST_EDGEONE_IP=true` 时仅读取 EdgeOne 平台注入并经 IP 校验的 `eo-connecting-ip`，否则使用直接连接地址重建 `X-Forwarded-For`。Go 信任上游代理地址前必须在 `TRUSTED_PROXY_CIDRS` 中明确配置。上游网络故障返回 `503 service_unavailable`，不会伪装成游客。
+
+管理写请求通过同一 Nitro 入口转发，不接受客户端声明的操作者、运维标识或审计关联 UUID。可选的 `X-XCA-Expected-User` 只能要求已验证会话属于预期账户，不提供身份。字段以 [OpenAPI](../../backend/api/openapi.yaml) 为准；接口读取范围见 [管理后台与操作审计](admin.md)，权限矩阵与二次认证见 [全局角色与权限](authorization.md)。
 
 ## 本地启动
 
@@ -116,12 +119,12 @@ Compose 固定镜像版本和摘要，数据库使用独立持久卷，两个服
 `go run ./cmd/migrate down --confirm` 只回退一个版本，会删除当前迁移中的数据表。生产数据恢复依赖事先验证的备份，不依赖破坏性回退。邀请命令读取同一份进程环境，生产环境的所有操作额外要求 `--allow-production`，数据库访问权限和命令执行环境由部署方控制。
 
 ```sh
-go run ./cmd/xcactl create --email member@example.invalid --login member-name --display-name Member --ttl 168h
+go run ./cmd/xcactl create --email member@example.invalid --login member-name --display-name Member --ttl 168h --operator shift-a --reason "Approved application"
 go run ./cmd/xcactl show --id INVITATION_ID
-go run ./cmd/xcactl revoke --id INVITATION_ID
+go run ./cmd/xcactl revoke --id INVITATION_ID --operator shift-a --reason "Application withdrawn"
 ```
 
-邀请默认有效 7 天，可指定 `1us` 至 `8760h` 的有效期。邮箱去除首尾空白并转换为小写，登录名限制为小写字母、数字、连字符和下划线，首字符必须为字母或数字，`guest` 等系统名称被保留。显示名不能包含控制字符。邀请凭证由安全随机数生成，创建成功后仅在标准输出显示一次，数据库只保存摘要。不得将该输出写入公共日志或命令历史。
+邀请默认有效 7 天，可指定 `1us` 至 `8760h` 的有效期。邮箱去除首尾空白并转换为小写，登录名限制为小写字母、数字、连字符和下划线，首字符必须为字母或数字，`guest` 等系统名称被保留。显示名不能包含控制字符。CLI 创建和撤销需要可追溯的运维标识与业务原因。邀请凭据由安全随机数生成，数据库只保存 SHA-256 摘要。CLI 创建成功后仅在标准输出显示一次，不得记录输出或写入命令历史。[Web 邀请管理](admin.md#邀请和激活)使用同一服务，只在创建响应中返回一次凭据。
 
 账户的邮箱与登录名分别唯一，有效邀请的邮箱与登录名分别由部分唯一索引保护。过期邀请的占位在新邀请创建时释放；撤销不改变已激活账户。验证码验证锁定流程，在同一事务中消费邀请、创建账户并写入会话摘要。任一步失败均回滚，事务提交后才设置 Cookie。
 

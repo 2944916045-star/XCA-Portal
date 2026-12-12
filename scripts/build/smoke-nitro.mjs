@@ -96,6 +96,23 @@ await withNitro({}, async (request) => {
     assert.match(denied.headers.get("cache-control") ?? "", /^(no-store|no-cache)/, path);
     await denied.body?.cancel();
   }
+  for (const path of [
+    "/admin",
+    "/admin/invitations",
+    "/admin/members",
+    "/admin/roles",
+    "/admin/audit",
+  ]) {
+    const admin = await request(path, { headers: { Cookie: cookie } });
+    assert.equal(admin.status, 200, path);
+    assert.match(admin.headers.get("cache-control") ?? "", /no-store/, path);
+    assert.match(admin.headers.get("x-robots-tag") ?? "", /noindex/, path);
+    assert.equal(admin.headers.get("referrer-policy"), "no-referrer", path);
+    assert.doesNotMatch(
+      await admin.text(),
+      /__Host-xca_session=smoke|#invite=|data-testid="invitation-secret"/,
+    );
+  }
   const offline = await request(`${authPath}/session`);
   assert.equal(offline.status, 503);
   assert.equal(offline.headers.get("cache-control"), "no-store");
@@ -194,6 +211,29 @@ try {
       assert.equal(logout.headers.origin, portalOrigin);
       assert.equal(logout.headers.cookie, cookie);
       assert.equal(logout.headers["x-xca-proxy-secret"], secret);
+      const actor = "bc9f17de-3023-49bd-9306-1d1377848613";
+      const path = `/api/v1/admin/invitations/${actor}`;
+      const body = JSON.stringify({ reason: "Nitro contract test" });
+      const refusal = await request(path, {
+        method: "DELETE",
+        headers: {
+          Origin: portalOrigin,
+          Cookie: cookie,
+          "Content-Type": "application/json",
+          "X-XCA-Expected-User": actor,
+        },
+        body,
+      });
+      assert.equal(refusal.status, 403);
+      assert.equal(refusal.headers.get("cache-control"), "no-store");
+      assert.equal(refusal.headers.get("referrer-policy"), "no-referrer");
+      const attempt = requests.at(-1);
+      assert.equal(attempt.method, "DELETE");
+      assert.equal(attempt.path, path);
+      assert.equal(attempt.body, body);
+      assert.equal(attempt.headers["x-xca-expected-user"], actor);
+      assert.equal(attempt.headers.origin, portalOrigin);
+      assert.equal(attempt.headers.cookie, cookie);
     },
   );
 } finally {

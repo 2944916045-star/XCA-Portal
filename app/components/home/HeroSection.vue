@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { VNodeRef } from "vue";
 import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { onBeforeRouteLeave } from "vue-router";
 import { SITE, TERMINAL_ANCHOR } from "~/config/site";
 import { type AuthSnapshot, getAuthClient } from "~/features/auth/session/client";
 import {
@@ -26,6 +27,7 @@ import { useHeroSubtitle } from "./useHeroSubtitle";
 
 const { locale, setLocale, t } = useSiteLocale();
 const route = useRoute();
+const { $invitationLink } = useNuxtApp();
 // Finish the current subtitle before pausing it while the terminal is in use.
 // 使用终端时，副标题打完当前句再暂停。
 const terminalEngaged = ref(false);
@@ -147,6 +149,11 @@ function resumeTitleOutsideTerminal(event: PointerEvent) {
   terminalEngaged.value = false;
 }
 function onTerminalKeydown(event: KeyboardEvent) {
+  if (
+    !session.running &&
+    (event.key === "Escape" || (event.ctrlKey && event.key.toLowerCase() === "c"))
+  )
+    $invitationLink.value?.clear();
   // Escape skips the intro and Tab traverses the UI; neither signals interest.
   // Escape 跳过开场，Tab 切换界面焦点。两者都不算开始使用终端。
   if (event.key !== "Escape" && event.key !== "Tab") engageTerminal();
@@ -166,21 +173,25 @@ const session = markRaw(useTerminalSession(services));
 let terminalArrival = false;
 let terminalFocusFrame = 0;
 
+function targetsTerminal() {
+  return route.hash === `#${TERMINAL_ANCHOR}` || $invitationLink?.value?.pending;
+}
+
 function focusTerminalArrival() {
   const host = terminalRef.value;
-  if (route.hash !== `#${TERMINAL_ANCHOR}` || phase.value !== "ready" || !host || session.running)
-    return;
+  if (!targetsTerminal() || phase.value !== "ready" || !host || session.running) return;
   if (!session.draft) host.insertText("login");
   else host.focusInput();
 }
 
 watch(
-  [() => route.hash, phase, terminalRef],
-  ([hash, stage, host]) => {
-    if (hash !== `#${TERMINAL_ANCHOR}`) {
+  [() => route.hash, phase, terminalRef, () => $invitationLink?.value],
+  ([, stage, host, link], [, , , previousLink]) => {
+    if (!targetsTerminal()) {
       terminalArrival = false;
       return;
     }
+    if (link !== previousLink) terminalArrival = false;
     if (stage !== "ready" || !host || terminalArrival) return;
     terminalArrival = true;
     terminalFocusFrame = window.requestAnimationFrame(() => {
@@ -197,18 +208,30 @@ let unsubscribeAuth: (() => void) | undefined;
 onMounted(() => {
   restoreTerminalOnMount(session);
   const auth = getAuthClient();
-  services.auth = createTerminalAuth(auth);
+  services.auth = createTerminalAuth(auth, () => $invitationLink.value);
   const syncAuth = (snapshot: AuthSnapshot) => {
+    $invitationLink.value?.sync(snapshot);
     if (snapshot.status === "authenticated" || snapshot.status === "guest")
       session.syncIdentity(snapshot.identity);
   };
   unsubscribeAuth = auth.subscribe(syncAuth);
   syncAuth(auth.getSnapshot());
   stopAuth = auth.start();
-  if (route.hash === `#${TERMINAL_ANCHOR}` && phase.value !== "ready") skipIntro();
+  watch(
+    $invitationLink,
+    (link) => {
+      link?.sync(auth.getSnapshot());
+      if (targetsTerminal() && phase.value !== "ready") skipIntro();
+    },
+    { immediate: true, flush: "sync" },
+  );
   document.addEventListener("pointerdown", resumeTitleOutsideTerminal);
 });
+onBeforeRouteLeave(() => {
+  $invitationLink.value?.clear();
+});
 onBeforeUnmount(() => {
+  $invitationLink.value?.clear();
   window.cancelAnimationFrame(terminalFocusFrame);
   unsubscribeAuth?.();
   stopAuth?.();

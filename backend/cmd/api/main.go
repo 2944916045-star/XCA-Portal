@@ -51,6 +51,7 @@ func main() {
 		return
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	slog.SetDefault(logger)
 	if err := run(logger); err != nil {
 		logger.Error("API stopped", "reason", err.Error())
 		os.Exit(1)

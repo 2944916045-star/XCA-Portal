@@ -16,9 +16,12 @@ const { locale, t } = useSiteLocale();
 const route = useRoute();
 const router = useRouter();
 const dockIntent = shallowRef<{ path: string }>();
-const selectedPath = computed(() =>
-  props.docked ? (dockIntent.value?.path ?? router.currentRoute.value.path) : route.path,
-);
+const selectedPath = computed(() => {
+  const path = props.docked
+    ? (dockIntent.value?.path ?? router.currentRoute.value.path)
+    : route.path;
+  return path === "/admin" || path.startsWith("/admin/") ? ACCOUNT_ROUTE : path;
+});
 const menu = useNavigationMenu();
 const navigation = ref<HTMLElement | null>(null);
 const options = computed<TabOption[]>(() => [
@@ -127,7 +130,7 @@ async function handleClick(event: MouseEvent) {
       variant="pill"
       :options="options"
       :model-value="selectedPath"
-      :ariaLabel="t('nav.label')"
+      v-bind="{ ariaLabel: t('nav.label') }"
       @update:model-value="navigate"
     />
   </nav>

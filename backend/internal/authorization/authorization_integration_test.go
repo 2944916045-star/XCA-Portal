@@ -102,15 +102,15 @@ func TestRolesMatrixAndMembershipLifecycle(t *testing.T) {
 		{adminSession, true, false}, {memberSession, false, true}, {bothSession, true, true}, {ordinarySession, false, false},
 	}
 	for _, row := range matrix {
-		for _, p := range []authorization.Permission{authorization.MembershipRead, authorization.MembershipManage, authorization.DepartmentManage,
-			authorization.CatalogRead, authorization.AssignmentRead, authorization.AssignmentGrant, authorization.AssignmentRevoke, "unknown"} {
-			want := false
-			switch p {
-			case authorization.MembershipRead, authorization.MembershipManage, authorization.DepartmentManage:
-				want = row.member
-			case authorization.CatalogRead, authorization.AssignmentRead, authorization.AssignmentGrant, authorization.AssignmentRevoke:
-				want = row.access
-			}
+		for p, want := range map[authorization.Permission]bool{
+			authorization.MembershipRead: row.member, authorization.MembershipManage: row.member,
+			authorization.DepartmentManage: row.member, authorization.AuditMembershipRead: row.member,
+			authorization.InvitationRead: row.member, authorization.InvitationCreate: row.member,
+			authorization.InvitationRevoke: row.member,
+			authorization.CatalogRead:      row.access, authorization.AssignmentRead: row.access,
+			authorization.AssignmentGrant: row.access, authorization.AssignmentRevoke: row.access,
+			authorization.AuditRBACRead: row.access, "unknown": false,
+		} {
 			allowed, err := authorization.WithAuthorizedRead(f.ctx, f.service, row.token, p, authorization.Global(), func(authorization.ReadTx) (bool, error) {
 				return true, nil
 			})

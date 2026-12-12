@@ -9,7 +9,15 @@ const global = { type: "global" } as const;
 const member: EffectivePermissions = {
   user_id: firstId,
   roles: [{ role: "membership_admin", scope: global }],
-  permissions: ["membership.read", "membership.status.manage", "department.assignment.manage"],
+  permissions: [
+    "membership.read",
+    "membership.status.manage",
+    "department.assignment.manage",
+    "invitation.read",
+    "invitation.create",
+    "invitation.revoke",
+    "audit.membership.read",
+  ],
 };
 const admin: EffectivePermissions = {
   user_id: secondId,
@@ -19,6 +27,7 @@ const admin: EffectivePermissions = {
     "rbac.assignment.read",
     "rbac.assignment.grant",
     "rbac.assignment.revoke",
+    "audit.rbac.read",
   ],
 };
 

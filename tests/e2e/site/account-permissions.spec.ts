@@ -4,8 +4,18 @@ import {
   installAccountFixture,
   member,
   openAccount,
-  securityTab,
+  securityLink,
 } from "../support/account-center";
+
+const membershipPermissions = [
+  "membership.read",
+  "membership.status.manage",
+  "department.assignment.manage",
+  "invitation.read",
+  "invitation.create",
+  "invitation.revoke",
+  "audit.membership.read",
+];
 
 test("account center reloads effective roles after an invalidation event without showing private data in HTML", async ({
   page,
@@ -17,9 +27,7 @@ test("account center reloads effective roles after an invalidation event without
   const data = () => ({
     user_id: member.account.id,
     roles: role ? [{ role: "membership_admin", scope: { type: "global" } }] : [],
-    permissions: role
-      ? ["membership.read", "membership.status.manage", "department.assignment.manage"]
-      : [],
+    permissions: role ? membershipPermissions : [],
   });
   await context.route("**/api/v1/account/permissions", (route) =>
     route.fulfill({
@@ -38,6 +46,9 @@ test("account center reloads effective roles after an invalidation event without
   await openAccount(page);
   const panel = page.getByTestId("account-permissions");
   await expect(panel).toContainText(/成员管理员|Membership administrator/);
+  await expect(panel).toContainText(/成员审计记录|membership audit records/);
+  const admin = page.getByTestId("account-admin-entry");
+  await expect(admin).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
@@ -53,6 +64,7 @@ test("account center reloads effective roles after an invalidation event without
   role = false;
   await signal();
   await expect(panel).toContainText(/没有管理角色|No management roles/);
+  await expect(admin).toHaveCount(0);
   status = 403;
   await signal();
   await expect(panel.getByRole("status")).toHaveAttribute("data-state", "denied");
@@ -67,7 +79,8 @@ test("account center reloads effective roles after an invalidation event without
   role = true;
   await signal();
   await expect(panel).toContainText(/成员管理员|Membership administrator/);
-  await securityTab(another).click();
+  await expect(admin).toHaveCount(1);
+  await securityLink(another).click();
   await another.getByTestId("qa-logout").click();
   await expect(page.getByTestId("account-center")).toHaveAttribute("data-status", "guest");
   await expect(panel).toHaveCount(0);
@@ -116,9 +129,7 @@ test("permissions follow the HttpOnly cookie when it changes without an owner no
       json: {
         user_id: current.account.id,
         roles: manages ? [{ role: "membership_admin", scope: { type: "global" } }] : [],
-        permissions: manages
-          ? ["membership.read", "membership.status.manage", "department.assignment.manage"]
-          : [],
+        permissions: manages ? membershipPermissions : [],
       },
     });
   });
@@ -130,12 +141,12 @@ test("permissions follow the HttpOnly cookie when it changes without an owner no
     release.resolve();
   }
   const panel = page.getByTestId("account-permissions");
-  const overview = page.getByTestId("account-overview");
-  await expect(overview).toContainText(member.profile.display_name);
+  const subjectName = page.getByTestId("account-identity").getByRole("heading");
+  await expect(subjectName).toHaveText(member.profile.display_name);
   await expect(panel.getByRole("status")).toHaveAttribute("data-state", "unavailable");
   await expect(panel).not.toContainText(/成员管理员|Membership administrator/);
   await panel.getByRole("button", { name: /重试|Try again/ }).click();
-  await expect(overview).toContainText(alternate.profile.display_name);
+  await expect(subjectName).toHaveText(alternate.profile.display_name);
   await expect(panel).toContainText("Membership administrator");
 
   const checking = Promise.withResolvers<void>();

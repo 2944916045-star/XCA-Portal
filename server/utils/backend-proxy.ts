@@ -7,6 +7,7 @@ const FORWARDED_REQUEST_HEADERS = [
   "cookie",
   "origin",
   "x-xca-auth-operation",
+  "x-xca-expected-user",
 ] as const;
 
 // Resolves and validates a same-origin /api/v1/ upstream URL while blocking path traversal.

@@ -6,9 +6,9 @@ import (
 	"errors"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/audit"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -21,15 +21,20 @@ type Scope struct {
 func Global() Scope { return Scope{Type: "global"} }
 
 const (
-	AccessAdmin      Role       = "access_admin"
-	MembershipAdmin  Role       = "membership_admin"
-	MembershipRead   Permission = "membership.read"
-	MembershipManage Permission = "membership.status.manage"
-	DepartmentManage Permission = "department.assignment.manage"
-	CatalogRead      Permission = "rbac.catalog.read"
-	AssignmentRead   Permission = "rbac.assignment.read"
-	AssignmentGrant  Permission = "rbac.assignment.grant"
-	AssignmentRevoke Permission = "rbac.assignment.revoke"
+	AccessAdmin         Role       = "access_admin"
+	MembershipAdmin     Role       = "membership_admin"
+	MembershipRead      Permission = "membership.read"
+	MembershipManage    Permission = "membership.status.manage"
+	DepartmentManage    Permission = "department.assignment.manage"
+	InvitationRead      Permission = "invitation.read"
+	InvitationCreate    Permission = "invitation.create"
+	InvitationRevoke    Permission = "invitation.revoke"
+	CatalogRead         Permission = "rbac.catalog.read"
+	AssignmentRead      Permission = "rbac.assignment.read"
+	AssignmentGrant     Permission = "rbac.assignment.grant"
+	AssignmentRevoke    Permission = "rbac.assignment.revoke"
+	AuditMembershipRead Permission = "audit.membership.read"
+	AuditRBACRead       Permission = "audit.rbac.read"
 )
 
 var (
@@ -67,6 +72,7 @@ type Assignment struct {
 	UserID         string     `json:"user_id"`
 	Role           Role       `json:"role"`
 	Scope          Scope      `json:"scope"`
+	Effective      bool       `json:"effective"`
 	GrantedBy      *string    `json:"granted_by"`
 	GrantOperator  *string    `json:"grant_operator"`
 	GrantSource    string     `json:"grant_source"`
@@ -121,13 +127,14 @@ func canonicalID(id string) (string, bool) {
 
 func reasonText(reason string) (string, bool) {
 	reason = strings.TrimSpace(reason)
-	return reason, utf8.ValidString(reason) && utf8.RuneCountInString(reason) <= 240 &&
-		reason != "" && strings.IndexFunc(reason, unicode.IsControl) == -1
+	return reason, reason != "" && utf8.RuneCountInString(reason) <= 240 && audit.SafeText(reason)
 }
 
 func supported(permission Permission) bool {
 	switch permission {
-	case MembershipRead, MembershipManage, DepartmentManage, CatalogRead, AssignmentRead, AssignmentGrant, AssignmentRevoke:
+	case MembershipRead, MembershipManage, DepartmentManage, AuditMembershipRead,
+		InvitationRead, InvitationCreate, InvitationRevoke,
+		CatalogRead, AssignmentRead, AssignmentGrant, AssignmentRevoke, AuditRBACRead:
 		return true
 	default:
 		return false

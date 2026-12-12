@@ -71,7 +71,7 @@ func TestProtectedReadUsesOneSnapshot(t *testing.T) {
 func TestSessionExpiryFencesProtectedWork(t *testing.T) {
 	for _, phase := range []string{"session lock", "write", "read"} {
 		t.Run(phase, func(t *testing.T) {
-			f := setup(t)
+			f := setupMemberWrites(t)
 			actor, token, _ := f.memberAdmin(t, "short-lived")
 			target, targetToken := f.user(t, "target", true)
 			entered, release := make(chan struct{}), make(chan struct{})
@@ -96,7 +96,7 @@ func TestSessionExpiryFencesProtectedWork(t *testing.T) {
 					})
 				} else {
 					result, err = az.WithAuthorizedWrite(f.ctx, f.service, token, az.MembershipManage, az.Global(), []string{target}, func(tx az.WriteTx) (string, error) {
-						err := tx.SetMembershipStatus(target, "suspended")
+						err := changeStatus(tx, target, 2, "suspended")
 						close(entered)
 						<-release
 						return "suspended", err
@@ -144,7 +144,7 @@ func TestSessionExpiryFencesProtectedWork(t *testing.T) {
 }
 
 func TestDirectoryLockIsReservedForEligibleRoleChanges(t *testing.T) {
-	f := setup(t)
+	f := setupMemberWrites(t)
 	admin, adminToken := f.user(t, "access", false)
 	_, err := f.op("bootstrap", admin, "", "")
 	check(t, err, nil)
@@ -171,7 +171,7 @@ func TestDirectoryLockIsReservedForEligibleRoleChanges(t *testing.T) {
 		check(t, err, row.want)
 	}
 	_, err = az.WithAuthorizedWrite(ctx, f.service, token, az.MembershipManage, az.Global(), []string{target}, func(tx az.WriteTx) (bool, error) {
-		return true, tx.SetMembershipStatus(target, "suspended")
+		return true, changeStatus(tx, target, 2, "suspended")
 	})
 	check(t, err, nil)
 	if f.status(t, token, target) != "suspended" {
@@ -212,7 +212,7 @@ func TestWebChangeRechecksAuthorityAfterDirectoryWait(t *testing.T) {
 }
 
 func TestCancelledLockWaitReturnsWithoutMutating(t *testing.T) {
-	f := setup(t)
+	f := setupMemberWrites(t)
 	actor, token, _ := f.memberAdmin(t, "manager")
 	target, _ := f.user(t, "target", true)
 	barrier := f.barrier(t, `SELECT id FROM sessions WHERE user_id=$1 FOR UPDATE`, actor)
@@ -220,7 +220,7 @@ func TestCancelledLockWaitReturnsWithoutMutating(t *testing.T) {
 	defer cancel()
 	done := async(func() error {
 		_, err := az.WithAuthorizedWrite(ctx, f.service, token, az.MembershipManage, az.Global(), []string{target}, func(tx az.WriteTx) (bool, error) {
-			return true, tx.SetMembershipStatus(target, "suspended")
+			return true, changeStatus(tx, target, 2, "suspended")
 		})
 		return err
 	})

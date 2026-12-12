@@ -113,7 +113,7 @@ node deploy/scripts/deploy.mjs verify-tls --config-file /etc/xca/api-staging.env
 # 状态、日志、邀请管理与版本回滚
 node deploy/scripts/deploy.mjs status --config-file /etc/xca/api-staging.env --migrate-file /etc/xca/api-staging.migrate.env
 node deploy/scripts/deploy.mjs logs --config-file /etc/xca/api-staging.env --migrate-file /etc/xca/api-staging.migrate.env --tail 100
-node deploy/scripts/deploy.mjs xcactl --config-file /etc/xca/api-staging.env --migrate-file /etc/xca/api-staging.migrate.env -- create --allow-production --email member@example.com --login member-name --display-name Member --ttl 168h
+node deploy/scripts/deploy.mjs xcactl --config-file /etc/xca/api-staging.env --migrate-file /etc/xca/api-staging.migrate.env -- create --allow-production --email member@example.com --login member-name --display-name Member --ttl 168h --operator shift-a --reason "Approved application"
 node deploy/scripts/deploy.mjs rollback --config-file /etc/xca/api-staging.env --migrate-file /etc/xca/api-staging.migrate.env --image ghcr.io/xaufe-ca/xca-portal-backend@sha256:<previous>
 ```
 

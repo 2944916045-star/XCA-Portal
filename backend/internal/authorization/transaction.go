@@ -50,6 +50,9 @@ func currentActor(ctx context.Context, tx pgx.Tx, digest []byte) (*session.Princ
 	if actor == nil {
 		return nil, ErrUnauthenticated
 	}
+	if expected, ok := ctx.Value(expectedSubjectKey{}).(string); ok && actor.UserID != expected {
+		return nil, ErrUnauthenticated
+	}
 	return actor, nil
 }
 

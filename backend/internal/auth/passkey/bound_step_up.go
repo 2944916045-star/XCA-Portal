@@ -21,8 +21,17 @@ func ValidStepUpID(encoded string) bool {
 }
 
 func validBoundIntent(purpose, target string) bool {
-	_, err := hex.DecodeString(target)
-	return (purpose == "rbac_grant" || purpose == "rbac_revoke") && len(target) == 64 && err == nil
+	if len(target) != 64 {
+		return false
+	}
+	switch purpose {
+	case "rbac_grant", "rbac_revoke", "membership_status", "invitation_create", "invitation_revoke":
+		var digest [32]byte
+		_, err := hex.Decode(digest[:], []byte(target))
+		return err == nil
+	default:
+		return false
+	}
 }
 
 func (p *Passkeys) BoundStepUpOptions(ctx context.Context, token, purpose, target string) (*PasskeyAuthenticationOptions, error) {

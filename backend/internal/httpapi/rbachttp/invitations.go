@@ -1,0 +1,119 @@
+package rbachttp
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/passkey"
+	az "github.com/XAUFE-CA/XCA-Portal/backend/internal/authorization"
+)
+
+const InvitationsPath = "/api/v1/admin/invitations"
+
+func invitationRoute(path string) (id, kind string) {
+	switch path {
+	case InvitationsPath:
+		return "", "invitations"
+	case InvitationsPath + "/step-up/options":
+		return "", "options"
+	case InvitationsPath + "/step-up/verify":
+		return "", "verify"
+	}
+	if id, ok := strings.CutPrefix(path, InvitationsPath+"/"); ok && id != "" && !strings.ContainsRune(id, '/') {
+		return id, "invitation"
+	}
+	return "", ""
+}
+
+func draftFields(d *az.InvitationDraft) map[string]any {
+	return map[string]any{"email": &d.Email, "login_name": &d.LoginName, "display_name": &d.DisplayName,
+		"ttl_us": &d.TTLUS, "reason": &d.Reason, "request_id": &d.RequestID}
+}
+
+func invitationTarget(raw json.RawMessage) az.InvitationTarget {
+	var draft az.InvitationDraft
+	if exactObject(raw, draftFields(&draft)) {
+		return draft
+	}
+	var revoke az.InvitationRevocation
+	if exactObject(raw, map[string]any{"invitation_id": &revoke.ID, "reason": &revoke.Reason}) {
+		return revoke
+	}
+	return nil
+}
+
+func (h *handler) invitation(w http.ResponseWriter, r *http.Request, token, id, kind string) {
+	ctx := r.Context()
+	if kind == "options" || kind == "verify" {
+		h.adminStepUp(w, r, token, kind == "verify", func(raw json.RawMessage) (string, string, error) {
+			target := invitationTarget(raw)
+			if target == nil {
+				return "", "", az.ErrInvalid
+			}
+			binding, err := az.WithAuthorizedRead(ctx, h.service, token, target.Permission(), az.Global(), func(tx az.ReadTx) (string, error) {
+				return tx.InvitationBinding(target)
+			})
+			return target.Purpose(), binding, err
+		})
+		return
+	}
+	if r.Method == http.MethodGet {
+		if id == "" {
+			h.invitationList(w, r, token)
+			return
+		}
+		item, err := az.WithAuthorizedRead(ctx, h.service, token, az.InvitationRead, az.Global(), func(tx az.ReadTx) (az.AdminInvitation, error) {
+			return tx.Invitation(id)
+		})
+		respond(w, http.StatusOK, item, err)
+		return
+	}
+	var proof string
+	var draft az.InvitationDraft
+	revoke := az.InvitationRevocation{ID: id}
+	var fields map[string]any
+	if r.Method == http.MethodDelete {
+		fields = map[string]any{"reason": &revoke.Reason}
+	} else {
+		fields = draftFields(&draft)
+	}
+	fields["step_up_id"] = &proof
+	if !decode(w, r, h.maxBody, fields) {
+		return
+	}
+	if !passkey.ValidStepUpID(proof) {
+		respond(w, 0, nil, az.ErrStepUp)
+		return
+	}
+	if r.Method == http.MethodDelete {
+		_, err := az.WithAuthorizedWrite(ctx, h.service, token, az.InvitationRevoke, az.Global(), nil, func(tx az.WriteTx) (struct{}, error) {
+			return struct{}{}, tx.RevokeInvitation(revoke, proof)
+		})
+		respond(w, http.StatusNoContent, nil, err)
+		return
+	}
+	created, err := az.WithAuthorizedWrite(ctx, h.service, token, az.InvitationCreate, az.Global(), nil, func(tx az.WriteTx) (az.InvitationCreated, error) {
+		return tx.CreateInvitation(draft, proof)
+	})
+	respond(w, http.StatusCreated, created, err)
+}
+
+func (h *handler) invitationList(w http.ResponseWriter, r *http.Request, token string) {
+	v, err := queryValues(r.URL.RawQuery, "status", "creator_id", "request_id", "from", "to", "cursor", "limit")
+	if err != nil {
+		respond(w, 0, nil, err)
+		return
+	}
+	limit, err := pageLimit(v)
+	if err != nil {
+		respond(w, 0, nil, err)
+		return
+	}
+	filter := az.InvitationFilter{Status: v.Get("status"), CreatorID: v.Get("creator_id"), RequestID: v.Get("request_id"),
+		From: v.Get("from"), To: v.Get("to"), Cursor: v.Get("cursor"), Limit: limit}
+	page, err := az.WithAuthorizedRead(r.Context(), h.service, token, az.InvitationRead, az.Global(), func(tx az.ReadTx) (az.InvitationPage, error) {
+		return tx.Invitations(filter)
+	})
+	respond(w, http.StatusOK, page, err)
+}

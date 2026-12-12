@@ -1,16 +1,7 @@
 <script setup lang="ts">
-import {
-  type TabOption,
-  UiAction,
-  UiButton,
-  UiCard,
-  UiDialog,
-  UiNotice,
-  UiSpinner,
-  UiTabs,
-} from "@neoverse-ui/vue";
+import { UiAction, UiButton, UiCard, UiDialog, UiNotice, UiSpinner } from "@neoverse-ui/vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { onBeforeRouteLeave } from "vue-router";
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { NuxtLink } from "#components";
 import AccountIdentity from "~/components/account/AccountIdentity.vue";
 import AccountMembership from "~/components/account/AccountMembership.vue";
@@ -18,8 +9,12 @@ import AccountOverview from "~/components/account/AccountOverview.vue";
 import AccountProfileForm from "~/components/account/AccountProfileForm.vue";
 import AuthPanel from "~/components/auth/AuthPanel.vue";
 import { TERMINAL_LOGIN_LINK } from "~/config/site";
-import { useAccount } from "~/features/account/use-account";
-import "./account-center.css";
+import { accountSection } from "~/features/account/sections";
+import type { AccountController } from "~/features/account/use-account";
+import type { PermissionController } from "~/features/authorization/controller";
+import "~/components/account/account-center.css";
+
+const props = defineProps<{ account: AccountController; permissions: PermissionController }>();
 
 const { t } = useSiteLocale();
 const {
@@ -39,23 +34,20 @@ const {
   retry,
   save,
   discard,
-} = useAccount();
-const { data: capabilities } = useFetch("/api/v1/auth/passkeys/capabilities", {
-  server: false,
-  retry: 0,
-});
-const selected = ref("overview");
+} = props.account;
+const {
+  data: capabilities,
+  status: capabilityStatus,
+  refresh: refreshCapabilities,
+} = useFetch("/api/v1/auth/passkeys/capabilities", { server: false, retry: 0 });
+const checkingCapabilities = computed(
+  () => capabilityStatus.value === "idle" || capabilityStatus.value === "pending",
+);
+const route = useRoute();
+const selected = computed(() => accountSection(route.query.section));
 const confirmLeave = ref(false);
 const securityBusy = ref(false);
 const recovery = ref(false);
-const sections = ["overview", "profile", "organization", "security"] as const;
-const options = computed<TabOption[]>(() =>
-  sections.map((value) => ({
-    value,
-    label: t(`accountCenter.${value}`),
-    disabled: (securityBusy.value || saving.value) && value !== selected.value,
-  })),
-);
 
 let resolveLeave: ((allowed: boolean) => void) | undefined;
 function finish(allowed: boolean) {
@@ -74,17 +66,16 @@ function askToLeave(): Promise<boolean> {
   });
 }
 
-async function changeSection(next: string) {
-  if (securityBusy.value || saving.value || !options.value.some((item) => item.value === next))
-    return;
-  if (!dirty.value || (await askToLeave())) selected.value = next;
-}
-
-onBeforeRouteLeave(() => {
+function mayLeave() {
   if (status.value === "guest") return true;
   if (securityBusy.value || saving.value) return false;
   return !dirty.value || askToLeave();
-});
+}
+onBeforeRouteLeave(mayLeave);
+onBeforeRouteUpdate(
+  (to, from) =>
+    accountSection(to.query.section) === accountSection(from.query.section) || mayLeave(),
+);
 
 watch(status, (state) => {
   if (state === "guest") finish(false);
@@ -108,60 +99,51 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="account-center page-container" data-testid="account-center" :data-status="status">
-    <header class="account-center__header">
-      <h1>{{ t("accountCenter.heading") }}</h1>
-      <p class="account-center__hint">{{ t("accountCenter.description") }}</p>
-    </header>
+  <div class="account-content">
     <template v-if="status === 'ready' && info && draft">
-      <AccountIdentity :info="info" />
       <UiNotice v-if="securityBusy" variant="info" role="status">
         {{ t("accountCenter.securityBusy") }}
       </UiNotice>
-      <UiTabs
-        :options="options"
-        v-bind="{ ariaLabel: t('accountCenter.tabs') }"
-        :model-value="selected"
-        variant="pill"
-        class="account-center__tabs"
-        @update:model-value="changeSection"
-      >
-        <template #default="{ value }">
-          <AccountOverview
-            v-if="value === 'overview'"
-            :info="info"
-            :management="capabilities?.management"
-          />
-          <AccountProfileForm
-            v-else-if="value === 'profile'"
-            :profile="draft"
-            :dirty="dirty"
-            :saving="saving"
-            :writes-ready="writesReady"
-            :validation-shown="validationShown"
-            :notice="notice"
-            :conflict="conflict"
-            :conflict-ready="conflictReady"
-            :latest="info.profile"
-            :refreshing="refreshing"
-            @reload="retry"
-            @keep-draft="keepDraft"
-            @discard-draft="acceptLatest"
-            @change="draft = $event"
-            @save="save"
-            @reset="discard"
-          />
-          <AccountMembership v-else-if="value === 'organization'" :membership="info.membership" />
-          <div v-else data-testid="account-security">
-            <AuthPanel
-              embedded
-              :capabilities="capabilities ?? undefined"
-              @busy="securityBusy = $event"
-              @recovery="recovery = $event"
-            />
-          </div>
-        </template>
-      </UiTabs>
+      <template v-if="selected === 'overview'">
+        <AccountIdentity :info="info" />
+        <AccountOverview
+          :info="info"
+          :management="capabilities?.management"
+          :checking-capabilities="checkingCapabilities"
+          :permissions="permissions"
+        />
+      </template>
+      <AccountProfileForm
+        v-else-if="selected === 'profile'"
+        :profile="draft"
+        :dirty="dirty"
+        :saving="saving"
+        :writes-ready="writesReady"
+        :validation-shown="validationShown"
+        :notice="notice"
+        :conflict="conflict"
+        :conflict-ready="conflictReady"
+        :latest="info.profile"
+        :refreshing="refreshing"
+        @reload="retry"
+        @keep-draft="keepDraft"
+        @discard-draft="acceptLatest"
+        @change="draft = $event"
+        @save="save"
+        @reset="discard"
+      />
+      <AccountMembership v-else-if="selected === 'organization'" :membership="info.membership" />
+      <div v-else data-testid="account-security">
+        <AuthPanel
+          embedded
+          :capabilities="capabilities ?? undefined"
+          :checking-capabilities="checkingCapabilities"
+          :signed-in-with="t(`accountCenter.${info.account.authentication_method}`)"
+          @retry="refreshCapabilities()"
+          @busy="securityBusy = $event"
+          @recovery="recovery = $event"
+        />
+      </div>
     </template>
     <UiCard v-else class="account-state" surface="auto">
       <template v-if="status === 'guest'">
@@ -194,5 +176,5 @@ onBeforeUnmount(() => {
         <UiButton variant="danger" @click="finish(true)">{{ t("accountCenter.discard") }}</UiButton>
       </template>
     </UiDialog>
-  </section>
+  </div>
 </template>

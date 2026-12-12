@@ -65,6 +65,8 @@ async function fixture(
   await auth.getSession();
   const calls: Call[] = [];
   const fetcher: Fetcher = async (path, init) => {
+    expect(new Headers(init?.headers).get("X-XCA-Expected-User")).toBe(actor);
+    expect(init?.redirect).toBe("error");
     const call = { path, method: init?.method, body: init?.body && JSON.parse(String(init.body)) };
     calls.push(call);
     return responses(call);

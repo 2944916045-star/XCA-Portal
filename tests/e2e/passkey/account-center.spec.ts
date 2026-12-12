@@ -6,6 +6,7 @@ import {
   test,
 } from "@playwright/test";
 import type { components } from "../../../backend/api/openapi.generated";
+import { organizationLink, profileLink, securityLink } from "../support/account-center";
 import {
   account,
   dbExec,
@@ -50,8 +51,10 @@ async function editProfileAndVerifyPeer(page: Page, context: BrowserContext, mar
   const peer = await context.newPage();
   try {
     await openAccount(peer);
-    await expect(peer.getByTestId("account-overview")).not.toContainText(marker);
-    await page.getByRole("tab", { name: /个人资料|Profile/ }).click();
+    const peerName = peer.getByTestId("account-identity").getByRole("heading");
+    await expect(peerName).not.toHaveText(marker);
+    await expect(peer.getByTestId("account-admin-entry")).toHaveCount(0);
+    await profileLink(page).click();
     await page.getByTestId("profile-display-name").fill(marker);
     await page.getByTestId("profile-bio").fill("Saved against the isolated Go service.");
     const saved = page.waitForResponse(
@@ -63,7 +66,7 @@ async function editProfileAndVerifyPeer(page: Page, context: BrowserContext, mar
     await page.getByTestId("profile-save").click();
     await saved;
     await expect(page.getByTestId("profile-notice")).toHaveAttribute("data-code", "saved");
-    await expect(peer.getByTestId("account-overview")).toContainText(marker);
+    await expect(peerName).toHaveText(marker);
   } finally {
     await peer.close();
   }
@@ -75,9 +78,8 @@ async function verifyProfilePrivacy(page: Page, request: APIRequestContext, mark
   expect(await ssr.text()).not.toContain(marker);
   await page.reload();
   await expect(page.getByTestId("account-center")).toHaveAttribute("data-status", "ready");
-  await page.getByRole("tab", { name: /个人资料|Profile/ }).click();
   await expect(page.getByTestId("profile-display-name")).toHaveValue(marker);
-  await page.getByRole("tab", { name: /学社归属|Organization/ }).click();
+  await organizationLink(page).click();
   await expect(page.getByTestId("account-membership")).toBeVisible();
 }
 
@@ -111,7 +113,7 @@ test("@live-passkey account center edits a real profile and reuses Passkey enrol
       dbScalar(`SELECT count(*) FROM memberships WHERE user_id = '${before.account.id}'`),
     ).toBe("0");
 
-    await page.getByRole("tab", { name: /账号安全|Security/ }).click();
+    await securityLink(page).click();
     await expect(page.getByTestId("account-security")).toBeVisible();
     await registerPasskey(page);
     await page.getByTestId("qa-logout").click();

@@ -13,14 +13,23 @@ D3 在已有账户、学社成员及部门模型上增加全局授权。认证�
 | `rbac.assignment.read` | 全局 | 否 |
 | `rbac.assignment.grant` | 全局，可委派的角色 | 否 |
 | `rbac.assignment.revoke` | 全局，可委派的角色 | 否 |
+| `invitation.read` | 否 | 全局，邮箱脱敏 |
+| `invitation.create` | 否 | 全局，凭据只显示一次 |
+| `invitation.revoke` | 否 | 全局，仅有效待用邀请 |
+| `audit.membership.read` | 否 | 全局成员审计 |
+| `audit.rbac.read` | 全局权限审计 | 否 |
 
-权限管理员只要求有效账户；成员管理员同时要求 active 成员资格。持有多个有效角色时权限取并集；未知权限、未知角色或不支持的作用域一律拒绝。全局作用域不带资源 ID，不分配部门负责人或部门管理员。对应成员管理业务 API 与页面留给 D4。
+权限管理员只要求有效账户；成员管理员同时要求 active 成员资格。持有多个有效角色时权限取并集；未知权限、未知角色或不支持的作用域一律拒绝。全局作用域不带资源 ID，不分配部门负责人或部门管理员。[管理后台](admin.md)按实际业务权限显示模块，没有单独的后台访问角色。
 
 变更静态目录须新增迁移，不改写已应用的迁移。同时更新 Go 权限常量、[OpenAPI](../../backend/api/openapi.yaml) 的枚举及 `listRBACRoles` 中的 `global` 示例、浏览器解析规则、两种语言的角色文案与本表。目录示例只用于文档和跨层回归，不参与授权。PostgreSQL 中的分配、账户、成员与会话才决定实际结果。
 
 ## 数据与事务
 
 `000005_rbac` 添加静态 `roles`、`permissions`、`role_permissions`，以及动态 `role_assignments`。角色历史包含账户、角色、作用域、变更来源、操作者、原因和时间；Web 使用已验证账户 UUID，CLI 要提供由运维记录可追溯的 operator 标识，成员联动记为系统来源。数据库约束拒绝重复有效分配、非全局作用域、无效角色关系和物理删除；重新授予会产生新记录。
+
+`000006_admin_audit` 添加独立的操作审计。成员创建、状态转换和部门分配记入成员域；角色授予、撤销、管理员初始化与恢复、受控账户停用记入权限域。成功变更由数据库触发器在业务事务内记录，审计失败时回滚。业务表仍保存当前状态与历史，审计不是成员或权限的重建依据。没有为旧记录补写操作者或原因。升级、备份和运行角色分权见 [D4 数据库升级检查](backend-deployment.md#d4-数据库升级检查)。
+
+`000007_invitation_audit` 把邀请创建、使用、撤销记入成员域。邀请写入只锁操作者账户与会话，不需要角色目录锁；之后按 D1 规则串行处理相同邮箱、登录名或邀请记录。跨域联动事件只在操作者有权查看上游事件时返回上游 ID 和相应原因。角色分配查询不返回成员联动的撤销原因。
 
 受保护读取使用 `authorization.WithAuthorizedRead`。授权服务持有 `READ ONLY REPEATABLE READ` 事务，在同一快照中解析会话、判断权限并读取资源，返回前按数据库时钟复核会话。与撤销重叠的读可返回撤销前的结果，不得把读结果作为另一事务的写入许可。
 
@@ -34,7 +43,7 @@ D3 在已有账户、学社成员及部门模型上增加全局授权。认证�
 status, err := authorization.WithAuthorizedWrite(ctx, roles, token,
     authorization.MembershipManage, authorization.Global(), []string{targetID},
     func(tx authorization.WriteTx) (string, error) {
-        if err := tx.SetMembershipStatus(targetID, next); err != nil {
+        if err := tx.ChangeStatus(targetID, change, proof); err != nil {
             return "", err
         }
         return tx.MembershipStatus(targetID)
@@ -43,18 +52,24 @@ status, err := authorization.WithAuthorizedWrite(ctx, roles, token,
 
 仅在 `err == nil` 时返回 `status`。新增领域操作应在受限句柄上实现并明确所需权限、目标及锁顺序，不向调用方公开数据库事务。
 
+成员状态的 `change` 包含目标状态、成员版本和原因。证明同时绑定目标账户、规范化原因、目标状态与预期版本；不接受角色用途的证明。部门修改提交完整部门集合和预期版本，服务端只写入实际差异。两类写入均禁止操作者修改自己。
+
 已有成员服务先锁目标账户再改成员状态。暂停或退出时，数据库触发器在同一事务结束依赖成员资格的分配；恢复及重新加入不恢复旧分配。部门变化不触发全局角色变更。受控账户停用同时撤销 Session 和所有角色。授权查询仍独立核对账户、会话与成员状态。
 
 ## 接口与二次认证
 
 - `GET /api/v1/account/permissions`：返回 `user_id`、有效角色及权限。UUID 来自该事务解析的会话，即使权限集合为空也返回 UUID。响应不包含分配历史、其他账户或拒绝细节。
 - `GET /api/v1/rbac/roles` 与 `GET /api/v1/rbac/assignments`：权限管理员读取角色目录或按账户、角色、撤销状态过滤分配。列表默认 25 条、最多 100 条，按授予时间及分配 UUID 降序，继续时保留相同过滤条件。
-- `POST /api/v1/rbac/assignments`、`DELETE /api/v1/rbac/assignments/{id}`：只能管理他人的全局成员管理员分配。授予要求目标账户与成员资格有效，撤销保留历史。重复授予或已撤销状态返回 409；不可管理的撤销目标与不存在目标统一返回 404。
+- `active_only=true` 表示分配记录尚未撤销，不代表账户能行使权限。每条分配的 `effective` 根据当前账户状态、全局作用域和该角色是否要求有效成员资格单独计算。
+- `GET /api/v1/rbac/candidates`：只允许具备 `rbac.assignment.grant` 的操作者查询可授予成员管理员的其他账户，仅返回 UUID、登录名及显示名；不授予完整成员目录读取权限。
+- `POST /api/v1/rbac/assignments`、`DELETE /api/v1/rbac/assignments/{id}`：只能管理他人的全局成员管理员分配。授予和撤销都要求目标账户与成员资格有效，撤销保留历史。重复授予、已撤销或不再生效的分配返回 409；不可委派角色、自身分配与不存在的撤销目标统一返回 404。
 - `POST /api/v1/rbac/step-up/options` 与 `POST /api/v1/rbac/step-up/verify`：优先选 Passkey；用户可明确选择使用当前 Session 最近的 OTP 验证记录申请恢复证明，不发送新邮件。若不满足近期验证要求，按既有终端邮箱恢复流程重新认证。
 
 二次认证证明绑定账户、Session、RP、来源、用途及目标。授予绑定目标 UUID、角色和作用域；撤销绑定分配 UUID。现有普通登录断言和 Passkey 管理证明都不能直接用于角色写入。证明在角色修改事务内消费，失败会一并回滚；签发新证明会替换同一 Session 同用途的旧证明，未提交的取消流程不修改角色，证明自然过期。超时或响应丢失后，先读分配列表确认最终状态，不自动重发。
 
 D4 的角色管理客户端为 `RoleAssignmentWorkflow`。界面为一次确认调用 `prepare({ action, userId, reason, ... })`，撤销还需 `assignmentId`。`submit()` 默认使用 Passkey；显式 `submit("email_otp")` 只验证近期 OTP。更换目标重新 `prepare`，离开界面调用 `cancel()`。一次操作对象只允许一次提交。客户端使用 D1 的写入协调，等候认证器期间不占住其他标签页的写锁，再进入写锁时重新验证主体。证明不交给界面保存。
+
+角色操作捕获的主体 UUID 作为 `X-XCA-Expected-User` 随各次请求提交，包括只读结果确认。该头只能收紧约束，不能指认或替代会话；若浏览器在最后一次会话检查后更换了 Cookie，服务端在事务内拒绝请求。
 
 只有成功响应与提交的目标及操作者相符，客户端才返回 `applied`。修改请求发出后无法确认时返回 `uncertain`，用分配记录给出当前状态；记录不能证明是哪次请求造成的变更，无法读取也不能判定失败。成功和不确定结果均通知权限读取方失效，不自动重发写入。
 
@@ -82,4 +97,4 @@ D4 的角色管理客户端为 `RoleAssignmentWorkflow`。界面为一次确认�
 
 回到前台、显式重试或收到角色失效事件时先核对会话，再读取权限。跨标签页只传失效事件，不广播角色列表或证明。持续停留的页面不轮询，到期后须重新核对。前端判断仅控制界面，不能代替业务事务中的授权。
 
-D4 接入前，先验收 D2 → D3 数据升级、可信来源与限流、目标绑定证明以及管理员恢复。D4 的受保护成员写入须在同一事务内核对权限和业务状态，复用锁顺序；不应拿个人中心快照作为授权依据。D3 不包含部门级权限、角色编辑器、完整管理后台、OIDC 或业务权限同步。
+后台使用同一会话及权限读取能力，按有效权限显示各模块，不以进入后台作为业务授权。成员状态变更与角色委派使用不同用途的目标绑定证明。读取范围及页面入口见 [管理后台与操作审计](admin.md)。不提供部门级权限、动态角色编辑器、外部单点登录或跨应用授权同步。

@@ -69,11 +69,11 @@ async function checkPort(port) {
   await new Promise((done) => server.close(done));
 }
 
-function run(command, args, cwd = backend, capture = false, timeout = 180_000) {
+function run(command, args, cwd = backend, capture = false, timeout = 180_000, childEnv = env) {
   if (interrupted && !cleaning) throw new Error("Interrupted");
   const result = spawnSync(command, args, {
     cwd,
-    env,
+    env: childEnv,
     stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit",
     windowsHide: true,
     encoding: capture ? "utf8" : undefined,
@@ -137,11 +137,23 @@ async function stopProcess(child) {
 function invitation(email, login) {
   const output = run(
     binary("xcactl"),
-    ["create", "--email", email, "--login", login, "--display-name", "Passkey QA"],
+    [
+      "create",
+      "--email",
+      email,
+      "--login",
+      login,
+      "--display-name",
+      "Passkey QA",
+      "--operator",
+      "browser-passkey",
+      "--reason",
+      "Isolated browser fixture",
+    ],
     backend,
     true,
   );
-  const match = output.match(/^token \(shown once\): (.+)$/m);
+  const match = output.match(/^token \(shown once\): ([A-Za-z0-9_-]{43})$/m);
   if (!match) throw new Error("Invitation CLI output missing token");
   return match[1].trim();
 }
@@ -187,16 +199,10 @@ try {
   const thirdEmail = `passkey-third-${label}@example.invalid`;
   env.XCA_PASSKEY_EMAIL = email;
   env.XCA_PASSKEY_LOGIN = `passkey-${label}`;
-  env.XCA_PASSKEY_INVITATION = invitation(email, env.XCA_PASSKEY_LOGIN);
   env.XCA_PASSKEY_ALTERNATE_EMAIL = alternateEmail;
   env.XCA_PASSKEY_ALTERNATE_LOGIN = `passkey-alt-${label}`;
-  env.XCA_PASSKEY_ALTERNATE_INVITATION = invitation(
-    alternateEmail,
-    env.XCA_PASSKEY_ALTERNATE_LOGIN,
-  );
   env.XCA_PASSKEY_THIRD_EMAIL = thirdEmail;
   env.XCA_PASSKEY_THIRD_LOGIN = `passkey-third-${label}`;
-  env.XCA_PASSKEY_THIRD_INVITATION = invitation(thirdEmail, env.XCA_PASSKEY_THIRD_LOGIN);
   env.XCA_PASSKEY_MAILPIT_URL = "http://127.0.0.1:18026";
   env.XCA_PASSKEY_ORIGIN = origin;
   env.XCA_PASSKEY_LIVE = "1";
@@ -220,7 +226,12 @@ try {
 
   preview = startPreview(previewPort, true);
   await awaitURL(origin);
-  run("bun", ["scripts/tests/test-plan.ts", "run", "system", "--passkey"], root, false, 900_000);
+  run("bun", ["scripts/tests/test-plan.ts", "run", "system", "--passkey"], root, false, 900_000, {
+    ...env,
+    XCA_PASSKEY_INVITATION: invitation(email, env.XCA_PASSKEY_LOGIN),
+    XCA_PASSKEY_ALTERNATE_INVITATION: invitation(alternateEmail, env.XCA_PASSKEY_ALTERNATE_LOGIN),
+    XCA_PASSKEY_THIRD_INVITATION: invitation(thirdEmail, env.XCA_PASSKEY_THIRD_LOGIN),
+  });
   console.log("Isolated Passkey browser chain: PASS");
 } catch (error) {
   failed = true;

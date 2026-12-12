@@ -116,6 +116,294 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/overview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the authorized administration overview
+     * @description A domain without read permission is null. A recent-event list contains only events from a domain the actor may audit. Returns 403 when neither domain is readable.
+     */
+    get: operations["getAdminOverview"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/invitations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List invitations without revealing activation secrets
+     * @description Requires invitation.read. Creation times are inclusive and a bounded range must not exceed 90 days. Use request_id to reconcile a lost creation response without retrying or recovering the token.
+     */
+    get: operations["listAdminInvitations"];
+    put?: never;
+    /**
+     * Create an invitation and return its activation token once
+     * @description Requires invitation.create and an exact single-use proof. Use a fresh request_id for each creation. Never automatically retry or log the response.
+     */
+    post: operations["createAdminInvitation"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/invitations/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read an invitation with a masked email address
+     * @description Requires invitation.read. Activation secrets are never returned.
+     */
+    get: operations["getAdminInvitation"];
+    put?: never;
+    post?: never;
+    /**
+     * Revoke an active invitation
+     * @description Requires invitation.revoke and a single-use proof for this invitation ID and reason.
+     */
+    delete: operations["revokeAdminInvitation"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/invitations/step-up/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Begin a proof for an exact invitation creation or revocation
+     * @description Requires invitation.create or invitation.revoke for the specified target. Prefer Passkey. Explicit email_otp uses the existing recent OTP verification and does not send mail.
+     */
+    post: operations["getInvitationStepUpOptions"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/invitations/step-up/verify": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Verify a Passkey proof for an exact invitation creation or revocation
+     * @description The verified flow ID is usable only for the same invitation target and reason.
+     */
+    post: operations["verifyInvitationStepUp"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/members": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List accounts and their current membership
+     * @description Requires membership.read. Accounts without a membership use status none and version zero. Results are ordered by ascending account UUID.
+     */
+    get: operations["listAdminMembers"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/members/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read current membership and its recent history
+     * @description Requires membership.read. Both histories are ordered newest first and each contains at most 50 entries.
+     */
+    get: operations["getAdminMember"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/members/{id}/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Change membership status with a single-use proof
+     * @description Requires membership.status.manage. The proof binds the target account, expected version, new status and reason. On a conflict, read the current member before deciding whether to retry.
+     */
+    put: operations["changeMemberStatus"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/members/{id}/departments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Replace the set of current department assignments
+     * @description Requires department.assignment.manage and an active or suspended membership. Supply the current member version and the complete desired set; an empty set ends all current assignments.
+     */
+    put: operations["replaceMemberDepartments"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/members/{id}/step-up/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Begin a proof for an exact membership status change
+     * @description Requires membership.status.manage. Prefer Passkey. Explicit email_otp uses the existing recent OTP verification and does not send mail.
+     */
+    post: operations["getMemberStepUpOptions"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/members/{id}/step-up/verify": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Verify a Passkey proof for an exact membership status change
+     * @description The verified flow ID is usable only for this account, version, status and reason.
+     */
+    post: operations["verifyMemberStepUp"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/audit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List visible audit events, newest first
+     * @description Filters intersect with authorized domains. Times are inclusive; either bound may be omitted. If both are given, from must not exceed to and the interval must not exceed 90 days. Paging uses occurrence time and event UUID, both descending.
+     */
+    get: operations["listAdminAudit"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/audit/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read one visible audit event
+     * @description Requires read access to the event domain. A hidden event and a nonexistent event yield the same not_found response to an authorized audit reader.
+     */
+    get: operations["getAdminAuditEvent"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/rbac/candidates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List eligible targets for a membership administrator assignment
+     * @description Requires rbac.assignment.grant. Lists active accounts with active membership in ascending account UUID order, excluding the actor and holders of a non-revoked membership administrator assignment.
+     */
+    get: operations["listRBACCandidates"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/account/me": {
     parameters: {
       query?: never;
@@ -510,16 +798,300 @@ export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
     /** @enum {string} */
+    InvitationStatus: "active" | "expired" | "revoked" | "used";
+    AdminInvitation: {
+      /** Format: uuid */
+      id: string;
+      masked_email: string;
+      login_name: string;
+      status: components["schemas"]["InvitationStatus"];
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      expires_at: string;
+      /** Format: date-time */
+      used_at: string | null;
+      /** Format: date-time */
+      revoked_at: string | null;
+      /** Format: uuid */
+      user_id: string | null;
+      /** Format: uuid */
+      creator_id: string | null;
+      operator: string | null;
+      reason: string | null;
+    };
+    InvitationPage: {
+      invitations: components["schemas"]["AdminInvitation"][];
+      next_cursor: components["schemas"]["AuditCursor"] | null;
+    };
+    InvitationCreated: {
+      invitation: components["schemas"]["AdminInvitation"];
+      token: string;
+    };
+    /** @description Trimmed reason without control characters, email addresses, codes or credentials. */
+    InvitationReason: string;
+    InvitationCreateTarget: {
+      /** Format: email */
+      email: string;
+      login_name: string;
+      display_name: string;
+      ttl_us: number;
+      reason: components["schemas"]["InvitationReason"];
+      /** Format: uuid */
+      request_id: string;
+    };
+    InvitationCreateRequest: {
+      /** Format: email */
+      email: string;
+      login_name: string;
+      display_name: string;
+      ttl_us: number;
+      reason: components["schemas"]["InvitationReason"];
+      /** Format: uuid */
+      request_id: string;
+      step_up_id: components["schemas"]["BoundProofID"];
+    };
+    InvitationRevokeTarget: {
+      /** Format: uuid */
+      invitation_id: string;
+      reason: components["schemas"]["InvitationReason"];
+    };
+    InvitationRevokeRequest: {
+      reason: components["schemas"]["InvitationReason"];
+      step_up_id: components["schemas"]["BoundProofID"];
+    };
+    InvitationTarget:
+      | components["schemas"]["InvitationCreateTarget"]
+      | components["schemas"]["InvitationRevokeTarget"];
+    InvitationStepUpRequest: {
+      /** @enum {string} */
+      method: "passkey" | "email_otp";
+      target: components["schemas"]["InvitationTarget"];
+    };
+    InvitationStepUpVerification: {
+      flow_id: components["schemas"]["BoundProofID"];
+      credential: components["schemas"]["PasskeyAssertionCredential"];
+      target: components["schemas"]["InvitationTarget"];
+    };
+    /** @enum {string} */
+    MemberStatus: "pending" | "active" | "suspended" | "left";
+    /** @enum {string} */
+    DirectoryMembershipStatus: "none" | "pending" | "active" | "suspended" | "left";
+    /** @enum {string} */
+    AccountStatus: "active" | "disabled";
+    /** @enum {string} */
+    DepartmentSlug: "ai" | "hardware" | "networks" | "events";
+    /** @description Shared revision for membership status and department assignments. Zero means no membership exists. */
+    MemberVersion: number;
+    MemberSummary: {
+      /** Format: uuid */
+      user_id: string;
+      login_name: string;
+      display_name: string;
+      account_status: components["schemas"]["AccountStatus"];
+      membership_status: components["schemas"]["DirectoryMembershipStatus"];
+      /** Format: date-time */
+      joined_at: string | null;
+      department_slugs: components["schemas"]["DepartmentSlug"][];
+      version: components["schemas"]["MemberVersion"];
+    };
+    MemberPage: {
+      members: components["schemas"]["MemberSummary"][];
+      /** Format: uuid */
+      next_cursor: string | null;
+    };
+    MemberDetail: {
+      /** Format: uuid */
+      user_id: string;
+      login_name: string;
+      display_name: string;
+      account_status: components["schemas"]["AccountStatus"];
+      membership_status: components["schemas"]["DirectoryMembershipStatus"];
+      /** Format: date-time */
+      joined_at: string | null;
+      department_slugs: components["schemas"]["DepartmentSlug"][];
+      version: components["schemas"]["MemberVersion"];
+      status_history: components["schemas"]["MemberStatusChange"][];
+      department_history: components["schemas"]["MemberDepartmentPeriod"][];
+    };
+    MemberStatusChange: {
+      previous_status: components["schemas"]["MemberStatus"] | null;
+      status: components["schemas"]["MemberStatus"];
+      /** Format: date-time */
+      changed_at: string;
+    };
+    MemberDepartmentPeriod: {
+      department_slug: components["schemas"]["DepartmentSlug"];
+      /** Format: date-time */
+      assigned_at: string;
+      /** Format: date-time */
+      ended_at: string | null;
+    };
+    /** @description Nonempty reason after trimming whitespace; no control characters in the trimmed reason. */
+    MemberChangeReason: string;
+    MemberStatusTarget: {
+      version: components["schemas"]["MemberVersion"];
+      status: components["schemas"]["MemberStatus"];
+      reason: components["schemas"]["MemberChangeReason"];
+    };
+    MemberStatusWrite: {
+      version: components["schemas"]["MemberVersion"];
+      status: components["schemas"]["MemberStatus"];
+      reason: components["schemas"]["MemberChangeReason"];
+      step_up_id: components["schemas"]["BoundProofID"];
+    };
+    MemberDepartmentWrite: {
+      version: components["schemas"]["MemberVersion"];
+      departments: components["schemas"]["DepartmentSlug"][];
+      reason: components["schemas"]["MemberChangeReason"];
+    };
+    /** @description A 32-byte flow or proof identifier encoded as unpadded base64url. */
+    BoundProofID: string;
+    MemberStepUpRequest: {
+      /** @enum {string} */
+      method: "passkey" | "email_otp";
+      target: components["schemas"]["MemberStatusTarget"];
+    };
+    MemberStepUpVerification: {
+      flow_id: components["schemas"]["BoundProofID"];
+      credential: components["schemas"]["PasskeyAssertionCredential"];
+      target: components["schemas"]["MemberStatusTarget"];
+    };
+    AssignmentCandidate: {
+      /** Format: uuid */
+      user_id: string;
+      login_name: string;
+      display_name: string;
+    };
+    CandidatePage: {
+      candidates: components["schemas"]["AssignmentCandidate"][];
+      /** Format: uuid */
+      next_cursor: string | null;
+    };
+    /** @enum {string} */
+    AuditDomain: "membership" | "rbac";
+    /** @enum {string} */
+    AuditActorSource: "web" | "cli" | "system";
+    /** @enum {string} */
+    AuditOperation:
+      | "invitation.created"
+      | "invitation.used"
+      | "invitation.revoked"
+      | "membership.created"
+      | "membership.status_changed"
+      | "department.assigned"
+      | "department.ended"
+      | "role.granted"
+      | "role.revoked"
+      | "role.bootstrap"
+      | "role.recover"
+      | "account.disabled";
+    /** @enum {string} */
+    AuditTargetType:
+      | "membership"
+      | "department_assignment"
+      | "role_assignment"
+      | "account"
+      | "invitation";
+    /**
+     * Format: date-time
+     * @description RFC 3339 timestamp with an explicit offset and at most nine fractional digits.
+     */
+    AuditTimeBound: string;
+    AuditCursor: string;
+    AuditEvent: {
+      /** Format: uuid */
+      id: string;
+      domain: components["schemas"]["AuditDomain"];
+      operation: components["schemas"]["AuditOperation"];
+      actor_source: components["schemas"]["AuditActorSource"];
+      /** Format: uuid */
+      actor_id: string | null;
+      operator: string | null;
+      target_type: components["schemas"]["AuditTargetType"];
+      /** Format: uuid */
+      target_user_id: string | null;
+      /** Format: uuid */
+      invitation_id: string | null;
+      department_assignment_id: string | null;
+      department_slug: components["schemas"]["DepartmentSlug"] | null;
+      /** Format: uuid */
+      role_assignment_id: string | null;
+      role_id: components["schemas"]["RBACRole"] | null;
+      /** @enum {string|null} */
+      before_state: "pending" | "active" | "suspended" | "left" | "assigned" | "granted" | null;
+      /** @enum {string} */
+      after_state:
+        | "pending"
+        | "active"
+        | "suspended"
+        | "left"
+        | "assigned"
+        | "ended"
+        | "granted"
+        | "revoked"
+        | "disabled"
+        | "used";
+      reason: string | null;
+      /** Format: uuid */
+      correlation_id: string;
+      /**
+       * Format: uuid
+       * @description Null if absent or if the upstream event is outside the caller's readable domains.
+       */
+      upstream_event_id: string | null;
+      /** Format: date-time */
+      occurred_at: string;
+    };
+    AuditPage: {
+      events: components["schemas"]["AuditEvent"][];
+      next_cursor: components["schemas"]["AuditCursor"] | null;
+    };
+    MembershipOverview: {
+      /** @description Number of active invitations, or null without invitation.read. */
+      active_invitations: number | null;
+      statuses: {
+        none: number;
+        pending: number;
+        active: number;
+        suspended: number;
+        left: number;
+      };
+      departments: {
+        ai: number;
+        hardware: number;
+        networks: number;
+        events: number;
+      };
+      pending: components["schemas"]["MemberSummary"][];
+      recent: components["schemas"]["AuditEvent"][];
+    };
+    RBACOverview: {
+      total: number;
+      effective: number;
+      revoked: number;
+      recent: components["schemas"]["AuditEvent"][];
+    };
+    AdminOverview: {
+      membership: components["schemas"]["MembershipOverview"] | null;
+      rbac: components["schemas"]["RBACOverview"] | null;
+    };
+    /** @enum {string} */
     RBACRole: "access_admin" | "membership_admin";
     /** @enum {string} */
     RBACPermission:
       | "membership.read"
       | "membership.status.manage"
       | "department.assignment.manage"
+      | "invitation.read"
+      | "invitation.create"
+      | "invitation.revoke"
       | "rbac.catalog.read"
       | "rbac.assignment.read"
       | "rbac.assignment.grant"
-      | "rbac.assignment.revoke";
+      | "rbac.assignment.revoke"
+      | "audit.membership.read"
+      | "audit.rbac.read";
     RBACScope: {
       /** @constant */
       type: "global";
@@ -567,6 +1139,8 @@ export interface components {
       revoke_reason: string | null;
       /** Format: date-time */
       revoked_at: string | null;
+      /** @description Whether this assignment currently grants its permissions to the target account. */
+      effective: boolean;
     };
     RBACAssignmentPage: {
       assignments: components["schemas"]["RBACAssignment"][];
@@ -643,8 +1217,7 @@ export interface components {
       /** Format: uuid */
       id: string;
       login_name: string;
-      /** @enum {string} */
-      status: "active" | "disabled";
+      status: components["schemas"]["AccountStatus"];
       /** @enum {string} */
       authentication_method: "email_otp" | "passkey" | "unknown";
       /** Format: date-time */
@@ -673,8 +1246,7 @@ export interface components {
     };
     NullableMembership: components["schemas"]["AccountMembership"] | null;
     AccountMembership: {
-      /** @enum {string} */
-      status: "pending" | "active" | "suspended" | "left";
+      status: components["schemas"]["MemberStatus"];
       /** Format: date-time */
       joined_at: string | null;
       departments: components["schemas"]["Department"][];
@@ -989,6 +1561,103 @@ export interface components {
     };
   };
   responses: {
+    /** @description A Passkey challenge or, when explicitly requested, a single-use proof of recent OTP verification. */
+    BoundStepUpOptions: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["RBACStepUpOptions"];
+      };
+    };
+    /** @description The verified flow ID can be consumed for this intent only. */
+    BoundStepUpVerified: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        [name: string]: unknown;
+      };
+      content?: never;
+    };
+    /** @description The member change was committed. Read the member to obtain its current shared version. */
+    MemberUpdated: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        [name: string]: unknown;
+      };
+      content?: never;
+    };
+    /** @description The method is not supported on this administration resource. */
+    AdminMethodNotAllowed: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        Allow: "GET" | "POST" | "PUT" | "DELETE" | "GET, POST";
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["InvalidRequestError"];
+      };
+    };
+    /** @description The session lacks the required permission or the request origin is not allowed. */
+    AdminForbidden: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": {
+          error: {
+            /** @enum {string} */
+            code: "permission_denied" | "invalid_request";
+          };
+        };
+      };
+    };
+    /** @description Resource not found. Audit detail does not distinguish hidden events from missing events. */
+    AdminNotFound: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": {
+          error: {
+            /** @constant */
+            code: "not_found";
+          };
+        };
+      };
+    };
+    /** @description The email, login name or request ID is already in use, or the invitation is no longer active. */
+    InvitationConflict: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": {
+          error: {
+            /** @constant */
+            code: "invitation_conflict";
+          };
+        };
+      };
+    };
+    /** @description The shared member version is stale or the change is not allowed in the current membership state. */
+    MemberConflict: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": {
+          error: {
+            /** @enum {string} */
+            code: "member_version_conflict" | "invalid_membership_transition";
+          };
+        };
+      };
+    };
     /** @description Invalid request or Step-up proof. */
     RBACInvalid: {
       headers: {
@@ -1198,6 +1867,14 @@ export interface components {
     };
   };
   parameters: {
+    /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+    ExpectedUser: string;
+    AdminID: string;
+    /** @description Case-insensitive literal substring of login or display name, or an exact account UUID. Must contain a non-whitespace character and no control characters. */
+    DirectorySearch: string;
+    /** @description Continue strictly after the account UUID returned by the previous page. */
+    DirectoryCursor: string;
+    AdminPageLimit: number;
     /** @description Fresh random UUID per verification, logout, or Passkey revocation; orders interrupted writes. */
     OperationID: string;
     /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
@@ -1207,7 +1884,7 @@ export interface components {
   };
   requestBodies: never;
   headers: {
-    /** @description Authentication and health check responses must not be cached. */
+    /** @description Responses carrying private data, authentication results or health checks must not be cached. */
     NoStore: "no-store";
     /** @description A session cookie with the attributes described by sessionCookie. */
     SessionCookie: string;
@@ -1223,7 +1900,12 @@ export interface operations {
   getMyPermissions: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description If supplied, must occur once and exactly match PUBLIC_ORIGIN. */
+        Origin?: components["parameters"]["OptionalOrigin"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -1239,9 +1921,10 @@ export interface operations {
           "application/json": components["schemas"]["EffectivePermissions"];
         };
       };
+      400: components["responses"]["InvalidRequest"];
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["RBACForbidden"];
-      405: components["responses"]["PasskeyMethodNotAllowed"];
+      405: components["responses"]["AdminMethodNotAllowed"];
       429: components["responses"]["RateLimited"];
       503: components["responses"]["Unavailable"];
     };
@@ -1249,7 +1932,12 @@ export interface operations {
   listRBACRoles: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description If supplied, must occur once and exactly match PUBLIC_ORIGIN. */
+        Origin?: components["parameters"]["OptionalOrigin"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -1265,9 +1953,10 @@ export interface operations {
           "application/json": components["schemas"]["RBACCatalog"];
         };
       };
+      400: components["responses"]["InvalidRequest"];
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["RBACForbidden"];
-      405: components["responses"]["PasskeyMethodNotAllowed"];
+      405: components["responses"]["AdminMethodNotAllowed"];
       429: components["responses"]["RateLimited"];
       503: components["responses"]["Unavailable"];
     };
@@ -1277,11 +1966,17 @@ export interface operations {
       query?: {
         user_id?: string;
         role?: components["schemas"]["RBACRole"];
+        /** @description Restrict results to non-revoked records, including those not currently effective. */
         active_only?: boolean;
         cursor?: string;
         limit?: number;
       };
-      header?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description If supplied, must occur once and exactly match PUBLIC_ORIGIN. */
+        Origin?: components["parameters"]["OptionalOrigin"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -1300,7 +1995,7 @@ export interface operations {
       400: components["responses"]["RBACInvalid"];
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["RBACForbidden"];
-      405: components["responses"]["PasskeyMethodNotAllowed"];
+      405: components["responses"]["AdminMethodNotAllowed"];
       429: components["responses"]["RateLimited"];
       503: components["responses"]["Unavailable"];
     };
@@ -1309,6 +2004,8 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
         /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
         Origin: components["parameters"]["Origin"];
       };
@@ -1335,7 +2032,7 @@ export interface operations {
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["RBACForbidden"];
       404: components["responses"]["RBACNotFound"];
-      405: components["responses"]["PasskeyMethodNotAllowed"];
+      405: components["responses"]["AdminMethodNotAllowed"];
       409: components["responses"]["RBACConflict"];
       413: components["responses"]["TooLarge"];
       415: components["responses"]["PasskeyUnsupportedMedia"];
@@ -1347,6 +2044,8 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
         /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
         Origin: components["parameters"]["Origin"];
       };
@@ -1375,7 +2074,7 @@ export interface operations {
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["RBACForbidden"];
       404: components["responses"]["RBACNotFound"];
-      405: components["responses"]["PasskeyMethodNotAllowed"];
+      405: components["responses"]["AdminMethodNotAllowed"];
       409: components["responses"]["RBACConflict"];
       413: components["responses"]["TooLarge"];
       415: components["responses"]["PasskeyUnsupportedMedia"];
@@ -1387,6 +2086,8 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
         /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
         Origin: components["parameters"]["Origin"];
       };
@@ -1399,21 +2100,12 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Current representation. */
-      200: {
-        headers: {
-          "Cache-Control": components["headers"]["NoStore"];
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["RBACStepUpOptions"];
-        };
-      };
+      200: components["responses"]["BoundStepUpOptions"];
       400: components["responses"]["RBACInvalid"];
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["RBACForbidden"];
       404: components["responses"]["RBACNotFound"];
-      405: components["responses"]["PasskeyMethodNotAllowed"];
+      405: components["responses"]["AdminMethodNotAllowed"];
       409: components["responses"]["RBACConflict"];
       413: components["responses"]["TooLarge"];
       415: components["responses"]["PasskeyUnsupportedMedia"];
@@ -1425,6 +2117,8 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
         /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
         Origin: components["parameters"]["Origin"];
       };
@@ -1437,7 +2131,188 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The verified flow ID can be consumed for this intent only. */
+      204: components["responses"]["BoundStepUpVerified"];
+      400: components["responses"]["RBACInvalid"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["RBACForbidden"];
+      404: components["responses"]["RBACNotFound"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      409: components["responses"]["RBACConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getAdminOverview: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description If supplied, must occur once and exactly match PUBLIC_ORIGIN. */
+        Origin?: components["parameters"]["OptionalOrigin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AdminOverview"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  listAdminInvitations: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["InvitationStatus"];
+        creator_id?: string;
+        /** @description Matches only invitations created by the caller. */
+        request_id?: string;
+        from?: components["schemas"]["AuditTimeBound"];
+        to?: components["schemas"]["AuditTimeBound"];
+        /** @description Opaque continuation returned by the previous page. */
+        cursor?: components["schemas"]["AuditCursor"];
+        limit?: components["parameters"]["AdminPageLimit"];
+      };
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description If supplied, must occur once and exactly match PUBLIC_ORIGIN. */
+        Origin?: components["parameters"]["OptionalOrigin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InvitationPage"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  createAdminInvitation: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InvitationCreateRequest"];
+      };
+    };
+    responses: {
+      /** @description Created. The secret is available only in this response. */
+      201: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InvitationCreated"];
+        };
+      };
+      400: components["responses"]["RBACInvalid"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["RBACForbidden"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      409: components["responses"]["InvitationConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getAdminInvitation: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description If supplied, must occur once and exactly match PUBLIC_ORIGIN. */
+        Origin?: components["parameters"]["OptionalOrigin"];
+      };
+      path: {
+        id: components["parameters"]["AdminID"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AdminInvitation"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["AdminNotFound"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  revokeAdminInvitation: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path: {
+        id: components["parameters"]["AdminID"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InvitationRevokeRequest"];
+      };
+    };
+    responses: {
+      /** @description Invitation revoked. */
       204: {
         headers: {
           "Cache-Control": components["headers"]["NoStore"];
@@ -1448,11 +2323,408 @@ export interface operations {
       400: components["responses"]["RBACInvalid"];
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["RBACForbidden"];
-      404: components["responses"]["RBACNotFound"];
-      405: components["responses"]["PasskeyMethodNotAllowed"];
-      409: components["responses"]["RBACConflict"];
+      404: components["responses"]["AdminNotFound"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      409: components["responses"]["InvitationConflict"];
       413: components["responses"]["TooLarge"];
       415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getInvitationStepUpOptions: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InvitationStepUpRequest"];
+      };
+    };
+    responses: {
+      200: components["responses"]["BoundStepUpOptions"];
+      400: components["responses"]["RBACInvalid"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["RBACForbidden"];
+      404: components["responses"]["AdminNotFound"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      409: components["responses"]["InvitationConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  verifyInvitationStepUp: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InvitationStepUpVerification"];
+      };
+    };
+    responses: {
+      204: components["responses"]["BoundStepUpVerified"];
+      400: components["responses"]["RBACInvalid"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["RBACForbidden"];
+      404: components["responses"]["AdminNotFound"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      409: components["responses"]["InvitationConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  listAdminMembers: {
+    parameters: {
+      query?: {
+        /** @description Case-insensitive literal substring of login or display name, or an exact account UUID. Must contain a non-whitespace character and no control characters. */
+        q?: components["parameters"]["DirectorySearch"];
+        status?: components["schemas"]["DirectoryMembershipStatus"];
+        department?: components["schemas"]["DepartmentSlug"];
+        account_status?: components["schemas"]["AccountStatus"];
+        /** @description Continue strictly after the account UUID returned by the previous page. */
+        cursor?: components["parameters"]["DirectoryCursor"];
+        limit?: components["parameters"]["AdminPageLimit"];
+      };
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description If supplied, must occur once and exactly match PUBLIC_ORIGIN. */
+        Origin?: components["parameters"]["OptionalOrigin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemberPage"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getAdminMember: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description If supplied, must occur once and exactly match PUBLIC_ORIGIN. */
+        Origin?: components["parameters"]["OptionalOrigin"];
+      };
+      path: {
+        id: components["parameters"]["AdminID"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemberDetail"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["AdminNotFound"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  changeMemberStatus: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path: {
+        id: components["parameters"]["AdminID"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemberStatusWrite"];
+      };
+    };
+    responses: {
+      204: components["responses"]["MemberUpdated"];
+      400: components["responses"]["RBACInvalid"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["RBACForbidden"];
+      404: components["responses"]["AdminNotFound"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      409: components["responses"]["MemberConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  replaceMemberDepartments: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path: {
+        id: components["parameters"]["AdminID"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemberDepartmentWrite"];
+      };
+    };
+    responses: {
+      204: components["responses"]["MemberUpdated"];
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["AdminNotFound"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      409: components["responses"]["MemberConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getMemberStepUpOptions: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path: {
+        id: components["parameters"]["AdminID"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemberStepUpRequest"];
+      };
+    };
+    responses: {
+      200: components["responses"]["BoundStepUpOptions"];
+      400: components["responses"]["RBACInvalid"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["RBACForbidden"];
+      404: components["responses"]["AdminNotFound"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      409: components["responses"]["MemberConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  verifyMemberStepUp: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path: {
+        id: components["parameters"]["AdminID"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MemberStepUpVerification"];
+      };
+    };
+    responses: {
+      204: components["responses"]["BoundStepUpVerified"];
+      400: components["responses"]["RBACInvalid"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["RBACForbidden"];
+      404: components["responses"]["AdminNotFound"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      409: components["responses"]["MemberConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  listAdminAudit: {
+    parameters: {
+      query?: {
+        domain?: components["schemas"]["AuditDomain"];
+        operation?: components["schemas"]["AuditOperation"];
+        actor_id?: string;
+        actor_source?: components["schemas"]["AuditActorSource"];
+        invitation_id?: string;
+        /** @description Match the CLI operator label exactly. */
+        operator?: string;
+        target_user_id?: string;
+        role_assignment_id?: string;
+        /** @description Positive decimal bigint, at most 9223372036854775807. */
+        department_assignment_id?: string;
+        target_type?: components["schemas"]["AuditTargetType"];
+        /** @description Return only visible events belonging to this correlation group. */
+        correlation_id?: string;
+        /** @description Match the visible event itself, not its related events. */
+        event_id?: string;
+        from?: components["schemas"]["AuditTimeBound"];
+        to?: components["schemas"]["AuditTimeBound"];
+        /** @description Opaque continuation returned by the previous page. */
+        cursor?: components["schemas"]["AuditCursor"];
+        limit?: components["parameters"]["AdminPageLimit"];
+      };
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description If supplied, must occur once and exactly match PUBLIC_ORIGIN. */
+        Origin?: components["parameters"]["OptionalOrigin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuditPage"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getAdminAuditEvent: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description If supplied, must occur once and exactly match PUBLIC_ORIGIN. */
+        Origin?: components["parameters"]["OptionalOrigin"];
+      };
+      path: {
+        id: components["parameters"]["AdminID"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuditEvent"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["AdminNotFound"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  listRBACCandidates: {
+    parameters: {
+      query?: {
+        /** @description Case-insensitive literal substring of login or display name, or an exact account UUID. Must contain a non-whitespace character and no control characters. */
+        q?: components["parameters"]["DirectorySearch"];
+        /** @description Continue strictly after the account UUID returned by the previous page. */
+        cursor?: components["parameters"]["DirectoryCursor"];
+        limit?: components["parameters"]["AdminPageLimit"];
+      };
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description If supplied, must occur once and exactly match PUBLIC_ORIGIN. */
+        Origin?: components["parameters"]["OptionalOrigin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CandidatePage"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      405: components["responses"]["AdminMethodNotAllowed"];
       429: components["responses"]["RateLimited"];
       503: components["responses"]["Unavailable"];
     };

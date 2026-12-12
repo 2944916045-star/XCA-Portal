@@ -165,14 +165,20 @@ export async function installAccountFixture(context: BrowserContext) {
 export function center(page: Page) {
   return page.getByTestId("account-center");
 }
-export function profileTab(page: Page) {
-  return page.getByRole("tab", { name: /个人资料|Profile/ });
+export function accountNavigation(page: Page) {
+  return page.getByRole("navigation", { name: /个人中心|Account center/ });
 }
-export function organizationTab(page: Page) {
-  return page.getByRole("tab", { name: /学社归属|Organization/ });
+export function sectionsButton(page: Page) {
+  return page.getByRole("button", { name: /^(栏目|Sections)$/ });
 }
-export function securityTab(page: Page) {
-  return page.getByRole("tab", { name: /账号安全|Security/ });
+export function profileLink(page: Page) {
+  return accountNavigation(page).getByRole("link", { name: /个人资料|Profile/ });
+}
+export function organizationLink(page: Page) {
+  return accountNavigation(page).getByRole("link", { name: /学社归属|Organization/ });
+}
+export function securityLink(page: Page) {
+  return accountNavigation(page).getByRole("link", { name: /账号安全|Security/ });
 }
 export function bio(page: Page) {
   return page.getByTestId("profile-bio");
@@ -193,9 +199,9 @@ export async function openAccount(page: Page) {
 export async function openTwoEditors(context: BrowserContext, page: Page) {
   const peer = await context.newPage();
   await openAccount(page);
-  await profileTab(page).click();
+  await profileLink(page).click();
   await openAccount(peer);
-  await profileTab(peer).click();
+  await profileLink(peer).click();
   return peer;
 }
 

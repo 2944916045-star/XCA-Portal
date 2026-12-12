@@ -4,6 +4,7 @@ import (
 	"context"
 	"unicode/utf8"
 
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/audit"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -175,6 +176,9 @@ func disableAccount(ctx context.Context, tx pgx.Tx, user, reason, operator strin
 		if err := requireOtherAdmin(ctx, tx, user); err != nil {
 			return err
 		}
+	}
+	if err := audit.AttributeCLI(ctx, tx, operator, reason); err != nil {
+		return ErrUnavailable
 	}
 	for _, query := range []string{
 		"UPDATE users SET status = 'disabled' WHERE id = $1",

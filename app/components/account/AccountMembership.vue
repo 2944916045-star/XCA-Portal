@@ -11,7 +11,6 @@ function format(value: string) {
 
 <template>
   <UiCard as="section" surface="auto" class="account-panel" data-testid="account-membership">
-    <h2 class="account-panel__title">{{ t("accountCenter.organization") }}</h2>
     <p class="account-panel__hint">{{ t("accountCenter.organizationHint") }}</p>
     <template v-if="membership">
       <dl class="account-facts">

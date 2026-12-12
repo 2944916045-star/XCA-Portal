@@ -14,9 +14,11 @@ func TestCommandOptions(t *testing.T) {
 		args  []string
 		valid bool
 	}{
-		{[]string{"create", "--email", "a@example.org", "--login", "a", "--display-name", "A"}, true},
+		{[]string{"create", "--email", "a@example.org", "--login", "a", "--display-name", "A", "--operator", "on-call", "--reason", "approved"}, true},
 		{[]string{"show", "--id", "a"}, true},
-		{[]string{"revoke", "--allow-production", "--id", "a"}, true},
+		{[]string{"revoke", "--allow-production", "--id", "a", "--operator", "on-call", "--reason", "cancelled"}, true},
+		{[]string{"create", "--email", "a@example.org", "--login", "a", "--display-name", "A"}, false},
+		{[]string{"revoke", "--allow-production", "--id", "a"}, false},
 		{[]string{"create", "--email", "a@example.org"}, false},
 		{[]string{"show", "--id", "a", "extra"}, false},
 		{[]string{"remove", "--id", "a"}, false},
@@ -32,8 +34,32 @@ func TestCommandOptions(t *testing.T) {
 	}
 }
 
+func TestInvitationCommandsRequireSafeAttribution(t *testing.T) {
+	for _, args := range [][]string{
+		{"create", "--email", "a@example.org", "--login", "a", "--display-name", "A"},
+		{"revoke", "--allow-production", "--id", "a"},
+	} {
+		for _, invalid := range []string{" ", "name@example.org", "code 123456", "line\nbreak", strings.Repeat("x", 43)} {
+			for _, labels := range [][]string{{"--operator", invalid, "--reason", "approved"}, {"--operator", "on-call", "--reason", invalid}} {
+				if _, err := parseArgs(append(args, labels...)); err == nil || (invalid != " " && strings.Contains(err.Error(), invalid)) {
+					t.Fatal("unsafe invitation attribution was accepted or echoed")
+				}
+			}
+		}
+		for _, labels := range [][]string{
+			{"--operator", "on-call"}, {"--reason", "approved"},
+			{"--operator", strings.Repeat("运", 121), "--reason", "approved"},
+			{"--operator", "on-call", "--reason", strings.Repeat("准", 241)},
+		} {
+			if _, err := parseArgs(append(args, labels...)); err == nil {
+				t.Fatal("missing or oversized attribution accepted")
+			}
+		}
+	}
+}
+
 func TestInvitationTTLArgument(t *testing.T) {
-	base := []string{"create", "--email", "a@example.org", "--login", "member", "--display-name", "Member"}
+	base := []string{"create", "--email", "a@example.org", "--login", "member", "--display-name", "Member", "--operator", "on-call", "--reason", "approved"}
 	for _, tc := range []struct {
 		ttl   string
 		want  time.Duration
@@ -54,8 +80,8 @@ func TestInvitationTTLArgument(t *testing.T) {
 			args = append(args, "--ttl", tc.ttl)
 		}
 		opts, err := parseArgs(args)
-		if (err == nil) != tc.valid || (tc.valid && opts.ttl != tc.want) {
-			t.Errorf("TTL %q: got %v, %v", tc.ttl, opts.ttl, err)
+		if (err == nil) != tc.valid || (tc.valid && opts.input.TTL != tc.want) {
+			t.Errorf("TTL %q: got %v, %v", tc.ttl, opts.input.TTL, err)
 		}
 	}
 }
@@ -76,12 +102,18 @@ func TestProductionRequiresExplicitFlagBeforeDatabaseAccess(t *testing.T) {
 		"RATE_LIMIT_HMAC_KEY": base64.StdEncoding.EncodeToString([]byte("fedcba9876543210fedcba9876543210")),
 	}
 	lookup := func(key string) (string, bool) { value, ok := values[key]; return value, ok }
-	var out, diagnostics bytes.Buffer
-	err := run(context.Background(), []string{"show", "--id", "a"}, lookup, &out, &diagnostics)
-	if err == nil || err.Error() != "production requires --allow-production" {
-		t.Fatalf("unexpected result: %v", err)
-	}
-	if diagnostics.String() != "APP_ENV=production\n" || out.Len() != 0 {
-		t.Fatalf("unexpected output: %q / %q", diagnostics.String(), out.String())
+	for _, args := range [][]string{
+		{"show", "--id", "a"},
+		{"create", "--email", "a@example.org", "--login", "a", "--display-name", "A", "--operator", "on-call", "--reason", "approved"},
+		{"revoke", "--id", "a", "--operator", "on-call", "--reason", "cancelled"},
+	} {
+		var out, diagnostics bytes.Buffer
+		err := run(context.Background(), args, lookup, &out, &diagnostics)
+		if err == nil || err.Error() != "production requires --allow-production" {
+			t.Fatalf("unexpected result: %v", err)
+		}
+		if diagnostics.String() != "APP_ENV=production\n" || out.Len() != 0 {
+			t.Fatal("production refusal printed unexpected output")
+		}
 	}
 }

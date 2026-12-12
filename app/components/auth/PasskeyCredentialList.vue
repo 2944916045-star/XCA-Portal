@@ -2,8 +2,14 @@
 import { UiButton, UiTag } from "@neoverse-ui/vue";
 import type { PasskeySummary } from "~/features/auth/passkey/workflow";
 
-defineProps<{ credentials: readonly PasskeySummary[]; running: boolean }>();
-const emit = defineEmits<{ revoke: [id: string] }>();
+defineProps<{
+  credentials?: readonly PasskeySummary[];
+  running: boolean;
+  readOnly: boolean;
+  state: "idle" | "loading" | "ready" | "unavailable";
+  embedded: boolean;
+}>();
+const emit = defineEmits<{ revoke: [id: string]; refresh: [] }>();
 const { locale, t } = useSiteLocale();
 
 function format(value: string | null): string {
@@ -14,9 +20,33 @@ function format(value: string | null): string {
 </script>
 
 <template>
-  <div class="passkey-qa__credential-list">
-    <p v-if="credentials.length === 0" class="passkey-qa__hint" data-testid="qa-empty">
-      {{ t("passkeyQa.empty") }}
+  <section class="passkey-qa__section" aria-labelledby="passkey-qa-credentials">
+    <div class="passkey-qa__section-heading">
+      <h2 id="passkey-qa-credentials">
+        {{ t(embedded ? "accountCenter.passkeyInventory" : "passkeyQa.credentials") }}
+      </h2>
+      <UiButton
+        data-testid="qa-refresh"
+        variant="ghost"
+        size="sm"
+        :disabled="running"
+        :loading="state === 'loading'"
+        @click="emit('refresh')"
+      >
+        {{ t("passkeyQa.refresh") }}
+      </UiButton>
+    </div>
+    <p v-if="!credentials" class="passkey-qa__hint" role="status">
+      {{
+        t(
+          state === "unavailable"
+            ? "accountCenter.passkeysUnavailable"
+            : "accountCenter.checkingPasskeys",
+        )
+      }}
+    </p>
+    <p v-else-if="credentials.length === 0" class="passkey-qa__hint" data-testid="qa-empty">
+      {{ t(embedded ? "accountCenter.passkeyEmpty" : "passkeyQa.empty") }}
     </p>
     <ul v-else class="passkey-qa__credentials">
       <li
@@ -52,14 +82,14 @@ function format(value: string | null): string {
           :data-credential="credential.id"
           variant="secondary"
           size="sm"
-          :disabled="running"
+          :disabled="running || readOnly"
           @click="emit('revoke', credential.id)"
         >
           {{ t("passkeyQa.revoke") }}
         </UiButton>
       </li>
     </ul>
-  </div>
+  </section>
 </template>
 
 <style scoped>

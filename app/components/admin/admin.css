@@ -1,0 +1,129 @@
+/* Private workspace geometry only; the portal and shared tokens own theme and controls.
+   这里只定义后台布局；主题和控件沿用门户与共享 Token。 */
+.admin-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--neoverse-space-4);
+  min-inline-size: 0;
+}
+.admin-stack :is(a, button, input, textarea, [tabindex]) {
+  scroll-margin-block-start: calc(var(--workspace-header) + var(--neoverse-space-2));
+}
+.admin-stack :is(h2, h3, p) {
+  margin-block: 0;
+}
+.admin-stack :is(h2, h3) {
+  font-weight: var(--neoverse-font-weight-semibold);
+  line-height: var(--neoverse-line-height-snug);
+  overflow-wrap: anywhere;
+}
+.admin-stack h2 {
+  font-size: var(--neoverse-font-size-lg);
+}
+.admin-stack h3 {
+  font-size: var(--neoverse-font-size-md);
+}
+.admin-panel > p,
+.admin-stack > header > p {
+  color: var(--neoverse-color-text-secondary);
+}
+.admin-stack a:not([data-surface]) {
+  color: var(--neoverse-color-accent-primary);
+  text-underline-offset: 0.2em;
+}
+.admin-stack a:hover {
+  text-decoration: underline;
+}
+.admin-panel {
+  /* Keep blur and elevation on the card to avoid Chromium repaint bands across nested tables.
+     背景模糊和外阴影只由卡片绘制，避免 Chromium 重绘时在内嵌表格上留下横带。 */
+  --neoverse-table-elevated-shadow: var(--neoverse-shadow-none);
+  min-inline-size: 0;
+  padding: clamp(var(--neoverse-space-3), 2vw, var(--neoverse-space-5));
+}
+.admin-toolbar,
+.admin-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  align-items: end;
+  gap: var(--neoverse-space-4);
+}
+.admin-toolbar:has(#member-search) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+}
+.admin-toolbar > *,
+.admin-facts > div {
+  min-inline-size: 0;
+}
+.admin-facts {
+  margin: 0;
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+.admin-facts dt {
+  color: var(--neoverse-color-text-secondary);
+  font-size: var(--neoverse-font-size-sm);
+}
+.admin-facts dd {
+  margin: var(--neoverse-space-1) 0 0;
+}
+.admin-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--neoverse-space-3);
+}
+.admin-toolbar label,
+.admin-panel label {
+  min-inline-size: 0;
+}
+.admin-toolbar input,
+.admin-toolbar select,
+.admin-panel textarea {
+  max-inline-size: 100%;
+}
+.admin-table {
+  --neoverse-table-filter: none;
+  width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+.admin-table th,
+.admin-table td {
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  padding: var(--neoverse-space-3);
+  border-block-end: 1px solid var(--neoverse-color-border-subtle);
+}
+.admin-table th {
+  font-size: var(--neoverse-font-size-sm);
+}
+@media (max-width: 54rem) {
+  .admin-table,
+  .admin-table tbody,
+  .admin-table tr,
+  .admin-table td {
+    display: block;
+  }
+  .admin-table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .admin-table tr {
+    padding: var(--neoverse-space-3);
+    border-block-end: 1px solid var(--neoverse-color-border-subtle);
+  }
+  .admin-table td {
+    border: 0;
+    padding: var(--neoverse-space-1) 0;
+  }
+  .admin-table td[data-label]::before {
+    content: attr(data-label) ": ";
+    color: var(--neoverse-color-text-secondary);
+  }
+}

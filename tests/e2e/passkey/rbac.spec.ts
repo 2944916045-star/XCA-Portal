@@ -56,7 +56,7 @@ test("@live-passkey account role delegation verifies a browser Passkey through N
   await expect(page.getByTestId("account-permissions")).toContainText(
     /没有管理角色|No management roles/,
   );
-  await page.getByRole("tab", { name: /账号安全|Security/ }).click();
+  await page.getByRole("link", { name: /账号安全|Security/ }).click();
   await registerPasskey(page);
   const id = dbScalar("SELECT gen_random_uuid()::text");
   const me = await (await context.request.get("/api/v1/account/me")).json();
@@ -68,9 +68,12 @@ test("@live-passkey account role delegation verifies a browser Passkey through N
     INSERT INTO role_assignments(user_id,role_id,scope,grant_source,grant_operator,grant_reason)
     VALUES ('${me.account.id}','access_admin','global','cli_bootstrap','browser fixture','initial setup');`);
 
-  await page.reload();
+  await page.goto("/account");
   await expect(page.getByTestId("account-permissions")).toContainText(
     /权限管理员|Access administrator/,
+  );
+  await expect(page.getByTestId("account-permissions")).toContainText(
+    /权限审计记录|access audit records/,
   );
   await installWorkflow(page);
   const [applied, outcome] = await Promise.all([

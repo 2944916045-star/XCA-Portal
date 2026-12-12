@@ -35,7 +35,7 @@ func TestRBACMigrationPreservesD2AndOnlyLosesRBACOnRollback(t *testing.T) {
 	if _, err = c.Exec(ctx, `INSERT INTO sessions(user_id,session_digest,expires_at) VALUES($1,$2,now()+interval '1 hour')`, id, digest[:]); err != nil {
 		t.Fatal(err)
 	}
-	if err = migrations.Up(dsn); err != nil {
+	if err = migrations.MigrateTo(dsn, 5); err != nil {
 		t.Fatal(err)
 	}
 	assertMigrationVersion(t, c, 5)

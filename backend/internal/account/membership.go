@@ -14,7 +14,7 @@ var (
 	ErrDepartmentNotFound = errors.New("department_not_found")
 )
 
-func allowsTransition(from, to string) bool {
+func AllowsTransition(from, to string) bool {
 	switch from {
 	case "", "left":
 		return to == "pending"
@@ -44,7 +44,7 @@ func SetMembershipStatusInTx(ctx context.Context, tx pgx.Tx, userID, next string
 	if err != nil {
 		return err
 	}
-	if !allowsTransition(previous, next) {
+	if !AllowsTransition(previous, next) {
 		return ErrInvalidTransition
 	}
 	if previous == "" {

@@ -12,8 +12,17 @@ const grants = {
     "rbac.assignment.read",
     "rbac.assignment.grant",
     "rbac.assignment.revoke",
+    "audit.rbac.read",
   ],
-  membership_admin: ["membership.read", "membership.status.manage", "department.assignment.manage"],
+  membership_admin: [
+    "membership.read",
+    "membership.status.manage",
+    "department.assignment.manage",
+    "invitation.read",
+    "invitation.create",
+    "invitation.revoke",
+    "audit.membership.read",
+  ],
 } as const satisfies Record<Role, readonly Permission[]>;
 
 function isRole(value: unknown): value is Role {
@@ -36,8 +45,7 @@ export function parsePermissions(value: unknown): EffectivePermissions | undefin
     !isUUID(value.user_id) ||
     !Array.isArray(value.roles) ||
     !Array.isArray(value.permissions) ||
-    value.roles.length > 2 ||
-    value.permissions.length > 7
+    value.roles.length > 2
   )
     return;
   const seen = new Set<Role>();
@@ -50,16 +58,14 @@ export function parsePermissions(value: unknown): EffectivePermissions | undefin
     roles.push({ role: entry.role, scope: { type: "global" } });
     for (const permission of grants[entry.role]) permissible.add(permission);
   }
+  // A partial or oversized response is not the effective union of these roles.
+  // 缺项或多项的响应不是这些角色的有效权限并集。
+  if (value.permissions.length !== permissible.size) return;
   const permissions: Permission[] = [];
   for (const entry of value.permissions) {
-    const permission = [...permissible].find((item) => item === entry);
-    if (!permission) return;
-    permissible.delete(permission);
-    permissions.push(permission);
+    if (!permissible.delete(entry)) return;
+    permissions.push(entry);
   }
-  // The directory is static, so a partial response cannot be treated as authoritative.
-  // 权限目录是固定的，缺少条目的响应不能作为可信结果。
-  if (permissible.size > 0) return;
   return { user_id: value.user_id, roles, permissions };
 }
 

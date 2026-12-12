@@ -63,7 +63,6 @@ function editStyle(value: unknown) {
 
 <template>
   <UiCard as="section" surface="auto" class="account-panel" data-testid="account-profile">
-    <h2 class="account-panel__title">{{ t("accountCenter.profile") }}</h2>
     <UiNotice v-if="writesReady === false" variant="warning" role="status">
       {{ t("account.writeCoordinationUnavailable") }}
     </UiNotice>

@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { UiBadge, UiButton } from "@neoverse-ui/vue";
-import { usePermissions } from "~/features/authorization/use-permissions";
+import type { PermissionController } from "~/features/authorization/controller";
 
-const props = defineProps<{ accountId: string }>();
+const props = defineProps<{ controller: PermissionController }>();
 const { t } = useSiteLocale();
-const controller = usePermissions(() => props.accountId);
-const { state } = controller;
+const { state } = props.controller;
 </script>
 
 <template>

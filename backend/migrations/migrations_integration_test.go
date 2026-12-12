@@ -52,10 +52,7 @@ func assertAuthTables(t *testing.T, conn *pgx.Conn, wantLegacy, wantPasskey int)
 }
 
 func migrateToD2(dsn string) error {
-	if err := migrations.Up(dsn); err != nil {
-		return err
-	}
-	return migrations.Down(dsn)
+	return migrations.MigrateTo(dsn, 4)
 }
 
 func TestMigrationUpDown(t *testing.T) {
@@ -66,20 +63,14 @@ func TestMigrationUpDown(t *testing.T) {
 		}
 	}
 	conn := connect(t, dsn)
-	assertMigrationVersion(t, conn, 5)
+	assertMigrationVersion(t, conn, 7)
 	assertAuthTables(t, conn, 6, 4)
-	if err := migrations.Down(dsn); err != nil {
-		t.Fatalf("down: %v", err)
+	for version := 6; version >= 2; version-- {
+		if err := migrations.Down(dsn); err != nil {
+			t.Fatalf("down to %d: %v", version, err)
+		}
+		assertMigrationVersion(t, conn, version)
 	}
-	assertMigrationVersion(t, conn, 4)
-	if err := migrations.Down(dsn); err != nil {
-		t.Fatal(err)
-	}
-	assertMigrationVersion(t, conn, 3)
-	if err := migrations.Down(dsn); err != nil {
-		t.Fatal(err)
-	}
-	assertMigrationVersion(t, conn, 2)
 	assertAuthTables(t, conn, 6, 3)
 	if err := migrations.Down(dsn); err != nil {
 		t.Fatalf("down to legacy schema: %v", err)
@@ -93,7 +84,7 @@ func TestMigrationUpDown(t *testing.T) {
 	if err := migrations.Up(dsn); err != nil {
 		t.Fatalf("up after down: %v", err)
 	}
-	assertMigrationVersion(t, conn, 5)
+	assertMigrationVersion(t, conn, 7)
 	assertAuthTables(t, conn, 6, 4)
 }
 
@@ -213,7 +204,7 @@ func TestConcurrentMigration(t *testing.T) {
 		}
 	}
 	conn := connect(t, dsn)
-	assertMigrationVersion(t, conn, 5)
+	assertMigrationVersion(t, conn, 7)
 }
 
 func TestPasskeyMigrationPreservesLegacySessionsAndFences(t *testing.T) {

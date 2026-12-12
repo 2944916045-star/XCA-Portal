@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/account"
 	"github.com/jackc/pgx/v5"
@@ -13,6 +14,10 @@ import (
 // ReadTx exposes domain operations, never the underlying SQL connection or transaction.
 // ReadTx 仅提供领域操作，不公开底层 SQL 连接或事务。
 type ReadTx interface {
+	MemberReader
+	Invitations(InvitationFilter) (InvitationPage, error)
+	Invitation(id string) (AdminInvitation, error)
+	InvitationBinding(target InvitationTarget) (string, error)
 	MembershipStatus(userID string) (string, error)
 }
 
@@ -20,18 +25,24 @@ type ReadTx interface {
 // WriteTx 仅能依本次核验的权限变更已声明的目标账户。
 type WriteTx interface {
 	ReadTx
-	SetMembershipStatus(userID, next string) error
-	SetDepartmentAssignment(userID, slug string, assigned bool) error
+	ChangeStatus(target string, change MembershipChange, proof string) error
+	ChangeDepartments(target string, change DepartmentChange) error
+	CreateInvitation(InvitationDraft, string) (InvitationCreated, error)
+	RevokeInvitation(InvitationRevocation, string) error
 }
 
 type domainTx struct {
-	mu         sync.Mutex
-	ctx        context.Context
-	tx         pgx.Tx
-	permission Permission
-	writable   bool
-	targets    []string
-	failed     error
+	mu           sync.Mutex
+	ctx          context.Context
+	tx           pgx.Tx
+	permission   Permission
+	writable     bool
+	targets      []string
+	actor        string
+	digest       []byte
+	consume      ProofConsumer
+	proofExpires time.Time
+	failed       error
 }
 
 type domainRead struct{ lease *domainTx }
@@ -43,6 +54,8 @@ func (d *domainTx) close() error {
 	d.tx = nil
 	d.ctx = nil
 	d.targets = nil
+	d.digest = nil
+	d.consume = nil
 	return d.failed
 }
 
@@ -81,16 +94,4 @@ func (d domainRead) MembershipStatus(userID string) (string, error) {
 		return err
 	})
 	return status, err
-}
-
-func (d domainWrite) SetMembershipStatus(userID, next string) error {
-	return d.lease.use(userID, MembershipManage, func(ctx context.Context, tx pgx.Tx, id string) error {
-		return account.SetMembershipStatusInTx(ctx, tx, id, next)
-	})
-}
-
-func (d domainWrite) SetDepartmentAssignment(userID, slug string, assigned bool) error {
-	return d.lease.use(userID, DepartmentManage, func(ctx context.Context, tx pgx.Tx, id string) error {
-		return account.SetDepartmentAssignmentInTx(ctx, tx, id, slug, assigned)
-	})
 }

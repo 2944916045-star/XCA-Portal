@@ -7,6 +7,17 @@ import { MorphIcon } from "morphicons/vue";
 // 线框图形取自 Heroicons（MIT）；菜单成对图标保持同一组件，由弹簧原位重绘线条。
 // 包容与和谐保持门户自有的概念路径。
 const icons = {
+  overview: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  profile: "M16 7.5a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 7 0 0 1 16 0",
+  organization: "M3 9l9-6 9 6H3Zm3 3v6m4-6v6m4-6v6m4-6v6M3 21h18",
+  security: "M12 2l8 4v5q0 7-8 11-8-4-8-11V6l8-4ZM9 12l2 2 4-5",
+  metrics: "M4 20V11m8 9V4m8 16v-6",
+  invitations: "M3 5h18v14H3z M3 6l9 7 9-7",
+  members: "M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 20q0-6 7-6t7 6M17 5q5 3 0 6m2 3q3 2 3 6",
+  roles: "M15 9a6 6 0 1 1-6-6 6 6 0 0 1 6 6Zm-2 4 8 8m-2-2 2-2m-6-2 2-2",
+  audit: "M5 3h14v18H5ZM9 8h6m-6 4h6m-6 4h4",
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2",
+  sidebar: "M3 4h18v16H3zM9 4v16",
   menu: "M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5",
   close: "M6 18 18 6M6 6l12 12",
   system:

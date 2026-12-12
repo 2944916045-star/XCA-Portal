@@ -8,17 +8,29 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type Service struct{ pool *pgxpool.Pool }
+type Service struct {
+	pool    *pgxpool.Pool
+	consume ProofConsumer
+}
 
 func New(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
 
+func NewWithProof(pool *pgxpool.Pool, consume ProofConsumer) *Service {
+	return &Service{pool: pool, consume: consume}
+}
+
+const assignmentContextSQL = `
+	JOIN users u ON u.id = a.user_id
+	LEFT JOIN memberships m ON m.user_id = a.user_id AND m.status = 'active'`
+
+const assignmentEffectiveSQL = `(a.revoked_at IS NULL AND a.scope = 'global' AND u.status = 'active'
+	AND (a.role_id = 'access_admin' OR (a.role_id = 'membership_admin' AND m.user_id IS NOT NULL)))`
+
 const effectiveEntitlements = `
-	FROM role_assignments a JOIN roles r ON r.id = a.role_id
-	JOIN users u ON u.id = a.user_id AND u.status = 'active'
-	LEFT JOIN memberships m ON m.user_id = a.user_id
+	FROM role_assignments a` + assignmentContextSQL + `
+	JOIN roles r ON r.id = a.role_id
 	JOIN role_permissions p ON p.role_id = r.id JOIN permissions k ON k.id = p.permission_id
-	WHERE a.user_id = $1 AND a.revoked_at IS NULL AND a.scope = 'global'
-	  AND (r.id = 'access_admin' OR (r.id = 'membership_admin' AND m.status = 'active'))`
+	WHERE a.user_id = $1 AND ` + assignmentEffectiveSQL
 
 func effective(ctx context.Context, tx pgx.Tx, user string) (Effective, error) {
 	result := Effective{UserID: user, Roles: []EffectiveRole{}, Permissions: []Permission{}}

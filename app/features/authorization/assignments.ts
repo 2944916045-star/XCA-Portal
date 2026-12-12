@@ -20,6 +20,8 @@ import {
   type StepUpMethod,
   verifyAssignment,
 } from "./assignment-step-up";
+import { validAdminReason } from "./reason";
+import { forSubject } from "./subject-fetch";
 
 export type { AssignmentRequest } from "./assignment-records";
 export type AssignmentOutcome =
@@ -49,7 +51,7 @@ function unavailable(code: AssignmentCode): AssignmentOperation {
 function copyIntent(request: AssignmentRequest): AssignmentRequest | undefined {
   const { userId, action } = request;
   const reason = request.reason.trim();
-  if (!isUUID(userId) || !/^[^\p{Cc}]{1,240}$/u.test(reason)) return;
+  if (!isUUID(userId) || !validAdminReason(reason)) return;
   if (action === "grant") return { action, userId, reason };
   if (action === "revoke" && isUUID(request.assignmentId))
     return { action, userId, reason, assignmentId: request.assignmentId };
@@ -216,15 +218,12 @@ class Attempt {
 
 export class RoleAssignmentWorkflow {
   private current?: Attempt;
-  private readonly fetcher: Fetcher;
 
   constructor(
     private readonly auth: Session = getAuthClient(),
-    fetcher: Fetcher = fetch,
+    private readonly fetcher: Fetcher = fetch,
     private readonly browser: Browser = createPasskeyBrowser(),
-  ) {
-    this.fetcher = (path, init) => fetcher(path, { ...init, redirect: "error" });
-  }
+  ) {}
 
   prepare(request: AssignmentRequest): AssignmentOperation {
     if (this.current?.dispatched) return unavailable("busy");
@@ -234,9 +233,16 @@ export class RoleAssignmentWorkflow {
     const actor = subject(this.auth.getSnapshot());
     if (!isUUID(actor)) return unavailable("authentication_required");
     if (actor === input.userId) return unavailable("permission_denied");
-    const attempt = new Attempt(input, actor, this.auth, this.fetcher, this.browser, (done) => {
-      if (this.current === done) this.current = undefined;
-    });
+    const attempt = new Attempt(
+      input,
+      actor,
+      this.auth,
+      forSubject(this.fetcher, actor),
+      this.browser,
+      (done) => {
+        if (this.current === done) this.current = undefined;
+      },
+    );
     this.current = attempt;
     return { submit: attempt.submit, cancel: attempt.cancel };
   }

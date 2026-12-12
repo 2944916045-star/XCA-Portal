@@ -7,8 +7,8 @@
   },
   "exceptions": {
     "backend/api/openapi.generated.ts": {
-      "ceiling": 2207,
-      "reason": "2026-12-10: The generated portal contract includes the account, profile, membership and department resources, including the profile version and conflict response, as well as authentication, Passkey and global RBAC operations. Keep a single generated contract at its exact line count; remove the exception if generation returns under the hard limit."
+      "ceiling": 3479,
+      "reason": "2026-12-12: The generated portal contract includes account, membership, authentication, Passkey and global RBAC resources, invitation administration with bound proofs, audit filters and overview counts. Keep the single generated contract at its exact line count; remove the exception if generation returns under the hard limit."
     },
     "app/features/intro/rendering/auditorium/intro-auditorium-pass.ts:createAuditoriumPass#1": {
       "ceiling": 106,

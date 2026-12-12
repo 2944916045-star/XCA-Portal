@@ -48,11 +48,13 @@ func checkMember(ctx context.Context, tx pgx.Tx, id string) error {
 	return nil
 }
 
+const changedAssignment = assignmentSelect + ` FROM changed a` + assignmentContextSQL
+
 func insertAssignment(ctx context.Context, tx pgx.Tx, id string, role Role, actor, operator *string, source, reason string) (Assignment, error) {
-	entry, err := scanAssignment(tx.QueryRow(ctx, `INSERT INTO role_assignments
+	entry, err := scanAssignment(tx.QueryRow(ctx, `WITH changed AS (INSERT INTO role_assignments
 		(user_id, role_id, scope, granted_by, grant_source, grant_reason, grant_operator) VALUES ($1,$2,'global',$3,$4,$5,$6)
-		ON CONFLICT (user_id, role_id, scope) WHERE revoked_at IS NULL DO NOTHING RETURNING `+assignmentColumns,
-		id, role, actor, source, reason, operator))
+		ON CONFLICT (user_id, role_id, scope) WHERE revoked_at IS NULL DO NOTHING RETURNING *)
+		`+changedAssignment, id, role, actor, source, reason, operator))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return entry, ErrConflict
 	}
@@ -63,9 +65,10 @@ func insertAssignment(ctx context.Context, tx pgx.Tx, id string, role Role, acto
 }
 
 func endAssignment(ctx context.Context, tx pgx.Tx, id string, actor, operator *string, source, reason string) (Assignment, error) {
-	entry, err := scanAssignment(tx.QueryRow(ctx, `UPDATE role_assignments SET
+	entry, err := scanAssignment(tx.QueryRow(ctx, `WITH changed AS (UPDATE role_assignments SET
 		revoked_by=$2, revoke_source=$3, revoke_reason=$4, revoke_operator=$5, revoked_at=clock_timestamp()
-		WHERE id=$1 AND revoked_at IS NULL RETURNING `+assignmentColumns, id, actor, source, reason, operator))
+		WHERE id=$1 AND revoked_at IS NULL RETURNING *)
+		`+changedAssignment, id, actor, source, reason, operator))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return entry, ErrConflict
 	}
@@ -75,11 +78,15 @@ func endAssignment(ctx context.Context, tx pgx.Tx, id string, actor, operator *s
 	return entry, nil
 }
 
-func (s *Service) validateIntent(ctx context.Context, tx pgx.Tx, actor *session.Principal, intent Intent) (string, error) {
-	permission := AssignmentGrant
-	if intent.Purpose == "rbac_revoke" {
-		permission = AssignmentRevoke
+func (i Intent) permission() Permission {
+	if i.Purpose == "rbac_revoke" {
+		return AssignmentRevoke
 	}
+	return AssignmentGrant
+}
+
+func (s *Service) validateIntent(ctx context.Context, tx pgx.Tx, actor *session.Principal, intent Intent) (string, error) {
+	permission := intent.permission()
 	if err := require(ctx, tx, actor, permission, Global()); err != nil {
 		return "", err
 	}
@@ -109,7 +116,7 @@ func (s *Service) validateIntent(ctx context.Context, tx pgx.Tx, actor *session.
 	if entry.Role != MembershipAdmin || actor.UserID == entry.UserID {
 		return "", ErrNotFound
 	}
-	if entry.RevokedAt != nil {
+	if !entry.Effective {
 		return "", ErrConflict
 	}
 	return entry.UserID, nil
@@ -171,6 +178,9 @@ func (s *Service) WebChange(ctx context.Context, token string, intent Intent, pr
 			result, err = endAssignment(ctx, tx, intent.AssignmentID, &actor.UserID, nil, "web", reason)
 		}
 		if err != nil {
+			return err
+		}
+		if err := require(ctx, tx, actor, intent.permission(), Global()); err != nil {
 			return err
 		}
 		return recheckWrite(ctx, tx, digest, expires)

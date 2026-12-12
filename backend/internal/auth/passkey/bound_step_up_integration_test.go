@@ -57,6 +57,11 @@ func TestRBACProofAndRoleChangeInOneTransaction(t *testing.T) {
 	if len(state.Roles) != 1 {
 		t.Fatal("grant did not become effective")
 	}
+	var recorded bool
+	passkeyError(t, f.pool.QueryRow(f.ctx, `SELECT EXISTS(SELECT FROM audit_events WHERE role_assignment_id=$1 AND operation='role.granted' AND actor_source='web' AND actor_id=$2 AND reason='approved fixture' AND domain='rbac')`, entry.ID, actor).Scan(&recorded), nil)
+	if !recorded {
+		t.Fatal("role grant omitted its attributed audit event")
+	}
 
 	duplicate, err := f.keys.BoundOTPProof(f.ctx, token, grant.Purpose, targetBinding)
 	passkeyError(t, err, nil)
@@ -73,6 +78,11 @@ func TestRBACProofAndRoleChangeInOneTransaction(t *testing.T) {
 	passkeyError(t, err, nil)
 	otpProof, err := f.keys.BoundOTPProof(f.ctx, token, revoke.Purpose, revokeBinding)
 	passkeyError(t, err, nil)
+	f.exec(t, `CREATE FUNCTION reject_role_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'isolated audit fault'; END $$;
+		CREATE TRIGGER reject_role_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION reject_role_audit()`)
+	_, err = change(token, revoke, otpProof)
+	passkeyError(t, err, authorization.ErrUnavailable)
+	f.exec(t, `DROP TRIGGER reject_role_audit ON audit_events`)
 	updated, err := change(token, revoke, otpProof)
 	passkeyError(t, err, nil)
 	if updated.RevokedAt == nil || updated.RevokedBy == nil || *updated.RevokedBy != actor {

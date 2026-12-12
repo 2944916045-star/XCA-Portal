@@ -82,4 +82,7 @@ func checkMalformedStepUpWriteQuota(t *testing.T) {
 	call(OptionsPath, `{}`, http.StatusTooManyRequests)
 	call(VerifyPath, `{}`, http.StatusTooManyRequests)
 	call(AssignmentsPath, `{}`, http.StatusTooManyRequests)
+	call(InvitationsPath, `{}`, http.StatusTooManyRequests)
+	call(InvitationsPath+"/step-up/options", `{}`, http.StatusTooManyRequests)
+	call(InvitationsPath+"/step-up/verify", `{}`, http.StatusTooManyRequests)
 }
