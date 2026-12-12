@@ -92,7 +92,11 @@ function measureHeaderIssues() {
     const rect = control.getBoundingClientRect();
     if (rect.left < 0 || rect.right > window.innerWidth) issues.push("offscreen control");
   }
-  const groups = [".site-header__brand", ".site-navigation", ".site-controls"].map((selector) => {
+  const groups = [
+    ".site-header__brand",
+    ".site-navigation",
+    ":scope > .site-controls, :scope > .site-menu",
+  ].map((selector) => {
     const group = header.querySelector(selector);
     if (!group) throw new Error(`Header group is missing: ${selector}`);
     return group.getBoundingClientRect();
@@ -113,7 +117,7 @@ function measureHeaderIssues() {
 test("header navigation stays centred and settings remain reachable without overlap in both languages", async ({
   page,
 }) => {
-  for (const width of [320, 390, 610, 900, 1121, 1440]) {
+  for (const width of [320, 390, 610, 900, 1120, 1121, 1200, 1201, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     // The header swaps to its compact layout from a media query; wait for the rendered
     // markup to follow the viewport before looking for the menu trigger.

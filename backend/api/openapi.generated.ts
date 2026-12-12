@@ -281,10 +281,118 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/gallery/projects": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List approved projects */
+    get: operations["listGalleryProjects"];
+    put?: never;
+    /** Submit a project for review */
+    post: operations["submitGalleryProject"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/gallery/mine": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get personal submissions and membership permissions */
+    get: operations["getMyGalleryProjects"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/gallery/reviews": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List pending submissions for review */
+    get: operations["getGalleryQueue"];
+    put?: never;
+    /** Approve, reject or withdraw a project */
+    post: operations["reviewGalleryProject"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    GalleryContent: {
+      name: string;
+      author: string;
+      /** @enum {string} */
+      category: "web" | "tools" | "ai" | "creative";
+      description: string;
+      tags: string[];
+      preview: {
+        /** @enum {string} */
+        source: "club" | "author" | "other";
+        /** Format: uri */
+        url: string;
+      };
+      /** Format: uri */
+      repository?: string;
+      thumbnail?: string;
+      /** Format: date */
+      releaseDate: string;
+      version: string;
+      minimum?: string;
+      recommended?: string;
+      changelog?: string;
+    };
+    GallerySubmission: {
+      /** Format: uuid */
+      requestId: string;
+      project: components["schemas"]["GalleryContent"];
+    };
+    GalleryReceipt: {
+      /** Format: uuid */
+      id: string;
+    };
+    GalleryProject: components["schemas"]["GalleryContent"] & {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      status: "pending" | "approved" | "rejected" | "withdrawn";
+      /** Format: date-time */
+      submittedAt: string;
+      reason?: string;
+    };
+    GalleryList: components["schemas"]["GalleryProject"][];
+    GalleryMine: {
+      member: boolean;
+      canReview: boolean;
+      projects: components["schemas"]["GalleryList"];
+    };
+    GalleryReview: {
+      /** Format: uuid */
+      projectId: string;
+      /** @enum {string} */
+      decision: "approved" | "rejected" | "withdrawn";
+      /** @description Required for rejection and withdrawal. */
+      reason?: string;
+    };
     /** @description Unpadded base64url. */
     PasskeyBase64url: string;
     PasskeyAuthenticationOptions: {
@@ -565,6 +673,20 @@ export interface components {
     };
   };
   responses: {
+    /** @description Session required, access denied or state changed */
+    GalleryError: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": {
+          error: {
+            /** @enum {string} */
+            code: "authentication_required" | "forbidden" | "invalid_request" | "conflict";
+          };
+        };
+      };
+    };
     /** @description Request body exceeds the configured limit. */
     TooLarge: {
       headers: {
@@ -1224,6 +1346,141 @@ export interface operations {
         };
       };
       413: components["responses"]["TooLarge"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  listGalleryProjects: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description List approved projects */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GalleryList"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  submitGalleryProject: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Browser POST requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GallerySubmission"];
+      };
+    };
+    responses: {
+      /** @description Submit a project for review */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GalleryReceipt"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["GalleryError"];
+      403: components["responses"]["GalleryError"];
+      409: components["responses"]["GalleryError"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["InvalidRequest"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getMyGalleryProjects: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Get personal submissions and membership permissions */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GalleryMine"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["GalleryError"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getGalleryQueue: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description List pending submissions for review */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GalleryList"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["GalleryError"];
+      403: components["responses"]["GalleryError"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  reviewGalleryProject: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Browser POST requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GalleryReview"];
+      };
+    };
+    responses: {
+      /** @description Decision recorded */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["GalleryError"];
+      403: components["responses"]["GalleryError"];
+      409: components["responses"]["GalleryError"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["InvalidRequest"];
       503: components["responses"]["Unavailable"];
     };
   };

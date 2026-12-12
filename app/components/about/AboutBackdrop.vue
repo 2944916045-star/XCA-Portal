@@ -1,9 +1,19 @@
+<script setup lang="ts">
+withDefaults(defineProps<{ composition?: "chapters" | "exhibition" }>(), {
+  composition: "chapters",
+});
+</script>
+
 <template>
   <!-- Ambient XCA Aurora washes and drafting motifs behind the glass chapters.
        置于极光玻璃章节背后的 XCA 多色极光氛围光晕与工程制图元素。 -->
-  <div class="about-backdrop" aria-hidden="true">
+  <div
+    class="about-backdrop"
+    :class="{ 'about-backdrop--exhibition': composition === 'exhibition' }"
+    aria-hidden="true"
+  >
     <div class="about-backdrop__grid" />
-    <div class="about-backdrop__motifs">
+    <div v-if="composition === 'chapters'" class="about-backdrop__motifs">
       <!-- Zone 1: terminal chevron & coordinate reticle tucked beside the hero stage.
            首章区：终端提示符折线与坐标刻度弧，呼应学社站点终端基因。 -->
       <svg
@@ -224,6 +234,11 @@
     radial-gradient(52rem 34rem at 44% calc(100% - 26rem), var(--about-glow-c), transparent 68%),
     radial-gradient(44rem 30rem at 86% calc(100% - 20rem), var(--about-glow-a), transparent 66%);
 }
+.about-backdrop--exhibition {
+  background:
+    radial-gradient(52rem 32rem at 78% 13rem, var(--about-glow-a), transparent 66%),
+    radial-gradient(34rem 21rem at 16% 17rem, var(--about-glow-b), transparent 68%);
+}
 .about-backdrop::before,
 .about-backdrop::after {
   content: "";
@@ -263,6 +278,9 @@
     transparent 1px
   );
   background-size: 24px 24px;
+}
+.about-backdrop--exhibition .about-backdrop__grid {
+  mask-image: linear-gradient(to bottom, black, transparent 48rem);
 }
 .about-backdrop__motifs {
   position: relative;

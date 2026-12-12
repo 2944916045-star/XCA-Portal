@@ -1,0 +1,75 @@
+categories:
+  - id: web
+    labels: { zh-CN: 网站, en: Web }
+  - id: tools
+    labels: { zh-CN: 工具, en: Tools }
+  - id: ai
+    labels: { zh-CN: AI 应用, en: AI apps }
+  - id: creative
+    labels: { zh-CN: 创意实验, en: Creative }
+discussion: 1
+projects:
+  - id: campus-atlas
+    name: Campus Atlas
+    author: Lin
+    category: web
+    tools: [Vue, Canvas]
+    thumbnailTone: blue
+    featuredThumbnail: /vibe-thumbnails/campus-atlas.svg
+    demo: atlas
+    source: |
+      const landmarks = [
+        { id: "library", x: 0.48, y: 0.38 },
+        { id: "lab", x: 0.29, y: 0.53 },
+        { id: "print", x: 0.68, y: 0.66 },
+      ];
+
+      function nearestLandmark(x, y) {
+        const distance = (point) => Math.hypot(x - point.x, y - point.y);
+        return landmarks.reduce((closest, point) =>
+          distance(point) < distance(closest) ? point : closest,
+        );
+      }
+  - id: better-me
+    name: BetterMe
+    author: Mori
+    category: tools
+    tools: [TypeScript, CSS]
+    thumbnailTone: mint
+    demo: training
+  - id: agent-notes
+    name: Agent Notes
+    author: Yuzu
+    category: ai
+    tools: [Python, LLM]
+    thumbnailTone: rose
+  - id: orbit-foundry
+    name: Orbit Foundry
+    author: Nox
+    category: creative
+    tools: [Canvas, JavaScript]
+    thumbnailTone: violet
+    featuredThumbnail: /vibe-thumbnails/orbit-foundry.svg
+  - id: focus-room
+    name: Focus Room
+    author: Aki
+    category: tools
+    tools: [JavaScript, Web]
+    thumbnailTone: cyan
+    demo: focus
+    source: |
+      export function remainingSeconds(deadline) {
+        return Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      }
+
+      export function formatTime(seconds) {
+        return [Math.floor(seconds / 60), seconds % 60]
+          .map((part) => String(part).padStart(2, "0"))
+          .join(":");
+      }
+  - id: echo-deck
+    name: Echo Deck
+    author: Sora
+    category: ai
+    tools: [Python, Web Audio]
+    thumbnailTone: amber

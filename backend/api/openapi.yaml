@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
-  title: XCA Portal Authentication API
+  title: XCA Portal API
   version: 1.0.0
   license:
     name: MIT
     url: https://opensource.org/license/mit
   description: >-
-    Contract for portal authentication and explicitly enabled Passkey management and sign-in. Browsers use the same origin as
+    Contract for the gallery, portal authentication and explicitly enabled Passkey management and sign-in. Browsers use the same origin as
     the portal; deployment controls the exposure of health check endpoints. Authentication
     responses, including errors and cookies, use Cache-Control: no-store. Network
     errors are failures, never a successful guest session. OIDC is not implemented.
@@ -605,6 +605,122 @@ paths:
           $ref: "#/components/responses/TooLarge"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /api/v1/gallery/projects:
+    get:
+      operationId: listGalleryProjects
+      summary: List approved projects
+      security: []
+      responses:
+        "200":
+          description: List approved projects
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GalleryList"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    post:
+      operationId: submitGalleryProject
+      summary: Submit a project for review
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GallerySubmission"
+      responses:
+        "200":
+          description: Submit a project for review
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GalleryReceipt"
+        "401":
+          $ref: "#/components/responses/GalleryError"
+        "403":
+          $ref: "#/components/responses/GalleryError"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "409":
+          $ref: "#/components/responses/GalleryError"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/gallery/mine:
+    get:
+      operationId: getMyGalleryProjects
+      summary: Get personal submissions and membership permissions
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: Get personal submissions and membership permissions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GalleryMine"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/GalleryError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/gallery/reviews:
+    get:
+      operationId: getGalleryQueue
+      summary: List pending submissions for review
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: List pending submissions for review
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GalleryList"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/GalleryError"
+        "403":
+          $ref: "#/components/responses/GalleryError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    post:
+      operationId: reviewGalleryProject
+      summary: Approve, reject or withdraw a project
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GalleryReview"
+      responses:
+        "204":
+          description: Decision recorded
+        "401":
+          $ref: "#/components/responses/GalleryError"
+        "403":
+          $ref: "#/components/responses/GalleryError"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "409":
+          $ref: "#/components/responses/GalleryError"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/InvalidRequest"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 components:
   securitySchemes:
     sessionCookie:
@@ -668,6 +784,81 @@ components:
         type: integer
         minimum: 1
   schemas:
+    GalleryContent:
+      type: object
+      required: [name, author, category, description, tags, preview, releaseDate, version]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        author: { type: string, minLength: 1, maxLength: 40 }
+        category: { type: string, enum: [web, tools, ai, creative] }
+        description: { type: string, minLength: 1, maxLength: 300 }
+        tags:
+          type: array
+          maxItems: 30
+          items: { type: string, minLength: 1, maxLength: 120 }
+        preview:
+          type: object
+          required: [source, url]
+          additionalProperties: false
+          properties:
+            source: { type: string, enum: [club, author, other] }
+            url: { type: string, format: uri, maxLength: 2048 }
+        repository: { type: string, format: uri, maxLength: 2048 }
+        thumbnail:
+          {
+            type: string,
+            maxLength: 200,
+            pattern: '^/vibe-thumbnails/[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp|avif|svg)$',
+          }
+        releaseDate: { type: string, format: date }
+        version: { type: string, minLength: 1, maxLength: 32 }
+        minimum: { type: string, maxLength: 200 }
+        recommended: { type: string, maxLength: 200 }
+        changelog: { type: string, maxLength: 2000 }
+    GallerySubmission:
+      type: object
+      additionalProperties: false
+      required: [requestId, project]
+      properties:
+        requestId: { type: string, format: uuid }
+        project:
+          $ref: "#/components/schemas/GalleryContent"
+    GalleryReceipt:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, format: uuid }
+    GalleryProject:
+      allOf:
+        - $ref: "#/components/schemas/GalleryContent"
+        - type: object
+          required: [id, status, submittedAt]
+          properties:
+            id: { type: string, format: uuid }
+            status: { type: string, enum: [pending, approved, rejected, withdrawn] }
+            submittedAt: { type: string, format: date-time }
+            reason: { type: string, maxLength: 500 }
+    GalleryList:
+      type: array
+      items:
+        $ref: "#/components/schemas/GalleryProject"
+    GalleryMine:
+      type: object
+      required: [member, canReview, projects]
+      properties:
+        member: { type: boolean }
+        canReview: { type: boolean }
+        projects:
+          $ref: "#/components/schemas/GalleryList"
+    GalleryReview:
+      type: object
+      additionalProperties: false
+      required: [projectId, decision]
+      properties:
+        projectId: { type: string, format: uuid }
+        decision: { type: string, enum: [approved, rejected, withdrawn] }
+        reason:
+          { type: string, maxLength: 500, description: Required for rejection and withdrawal. }
     PasskeyBase64url:
       type: string
       pattern: "^[A-Za-z0-9_-]+$"
@@ -1108,6 +1299,23 @@ components:
               type: string
               enum: [service_unavailable]
   responses:
+    GalleryError:
+      description: Session required, access denied or state changed
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code]
+                properties:
+                  code:
+                    {
+                      type: string,
+                      enum: [authentication_required, forbidden, invalid_request, conflict],
+                    }
     TooLarge:
       description: Request body exceeds the configured limit.
       headers:

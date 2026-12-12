@@ -39,6 +39,7 @@ export default defineConfig({
     // Isolated test preview avoids colliding with the developer server on 4100.
     // 隔离的测试预览避免与 4100 的开发服务器冲突。
     command: `bunx nuxt preview --host 127.0.0.1 --port ${port} --strictPort`,
+    env: { NUXT_PUBLIC_VIBE_LOCAL_REVIEW: "true" },
     url: baseURL,
     // Never trust a server the run did not start; a stale build can pass silently.
     // 不复用本次未启动的服务，陈旧构建可能静默通过。

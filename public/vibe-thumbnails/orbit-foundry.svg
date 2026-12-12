@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="314" viewBox="0 0 760 314">
+  <title>Orbit Foundry</title>
+  <defs>
+    <linearGradient id="sky" x2="1" y2="0.8">
+      <stop stop-color="#acc7f0" />
+      <stop offset=".66" stop-color="#85afe9" />
+      <stop offset="1" stop-color="#709ade" />
+    </linearGradient>
+    <radialGradient id="light" cx=".7" cy=".25" r=".68">
+      <stop stop-color="#bfeaf8" stop-opacity=".5" />
+      <stop offset="1" stop-color="#94c6fa" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="strand" x2="1" y2=".15">
+      <stop stop-color="#e9f3ff" stop-opacity=".16" />
+      <stop offset=".38" stop-color="#f2faff" stop-opacity=".9" />
+      <stop offset=".7" stop-color="#b3ffed" />
+      <stop offset="1" stop-color="#e9f1ff" stop-opacity=".36" />
+    </linearGradient>
+    <linearGradient id="trail" x2="1" y2="0">
+      <stop stop-color="#f0f9ff" stop-opacity=".22" />
+      <stop offset=".45" stop-color="#d3eaff" />
+      <stop offset=".78" stop-color="#a4f6e9" />
+      <stop offset="1" stop-color="#eff7ff" stop-opacity=".38" />
+    </linearGradient>
+    <g id="arc">
+      <path
+        d="M-24 313C83 211 193 232 233 191 272 152 264 89 328 59c71-34 170 9 153 77-14 55-90 70-78 14 11-52 90-131 178-142 94-11 150 76 208 131"
+      />
+      <path
+        d="M-18 319C87 222 190 240 240 197 281 162 272 105 335 70c73-40 166 8 149 72-17 63-103 72-84 14 18-56 102-131 185-142 88-11 145 70 200 128"
+      />
+      <path
+        d="M-7 320C89 234 204 246 250 204 288 168 281 115 345 82c73-38 156 7 137 65-19 56-106 68-86 18 24-61 106-137 193-143 87-6 136 64 193 128"
+      />
+    </g>
+    <g id="sweep">
+      <path d="M-34 312c138-65 230-28 373-80s212-113 446-76" />
+      <path d="M-34 321c137-64 236-33 378-83s217-110 445-73" />
+      <path d="M-33 330c139-65 239-34 381-86s224-107 447-69" />
+    </g>
+  </defs>
+
+  <path fill="url(#sky)" d="M0 0h760v314H0Z" />
+  <path fill="url(#light)" d="M0 0h760v314H0Z" />
+  <path
+    d="M-24 313C83 211 193 232 233 191 272 152 264 89 328 59c71-34 170 9 153 77-14 55-90 70-78 14 11-52 90-131 178-142 94-11 150 76 208 131"
+    fill="none"
+    stroke="#b6fdf4"
+    stroke-width="12"
+    opacity=".12"
+  />
+  <g
+    fill="none"
+    stroke="url(#strand)"
+    stroke-linecap="round"
+    stroke-width="1.6"
+    stroke-dasharray=".2 6.8"
+  >
+    <use href="#arc" transform="translate(0 -19)" opacity=".34" />
+    <use href="#arc" transform="translate(0 -11)" opacity=".56" stroke-dashoffset="2" />
+    <use href="#arc" transform="translate(0 -4)" opacity=".68" stroke-dashoffset="4" />
+    <use href="#arc" transform="translate(0 3)" opacity=".88" />
+    <use href="#arc" transform="translate(0 10)" opacity=".88" stroke-dashoffset="2" />
+    <use href="#arc" transform="translate(0 17)" opacity=".82" stroke-dashoffset="4" />
+    <use href="#arc" transform="translate(0 24)" opacity=".72" />
+    <use href="#arc" transform="translate(0 31)" opacity=".63" stroke-dashoffset="2" />
+    <use href="#arc" transform="translate(0 38)" opacity=".55" stroke-dashoffset="4" />
+    <use href="#arc" transform="translate(0 45)" opacity=".42" />
+    <use href="#arc" transform="translate(0 52)" opacity=".3" stroke-dashoffset="2" />
+  </g>
+  <g fill="none" stroke="url(#trail)" stroke-linecap="round">
+    <path d="M-34 306c138-65 230-28 373-80s212-113 446-76" stroke-width="1.2" opacity=".8" />
+    <g stroke-width="1.8" stroke-dasharray=".2 5.7">
+      <use href="#sweep" transform="translate(0 1)" opacity=".92" />
+      <use href="#sweep" transform="translate(0 8)" opacity=".8" stroke-dashoffset="2" />
+      <use href="#sweep" transform="translate(0 15)" opacity=".75" stroke-dashoffset="4" />
+      <use href="#sweep" transform="translate(0 22)" opacity=".62" />
+      <use href="#sweep" transform="translate(0 29)" opacity=".53" stroke-dashoffset="2" />
+      <use href="#sweep" transform="translate(0 36)" opacity=".42" stroke-dashoffset="4" />
+      <use href="#sweep" transform="translate(0 43)" opacity=".27" />
+    </g>
+    <path
+      d="M47 237C192 66 381 21 512 109c57 38 105 39 176 12"
+      stroke-width="1.6"
+      stroke-dasharray=".1 13"
+      opacity=".65"
+    />
+  </g>
+  <g fill="#f5fdff">
+    <circle cx="143" cy="146" r="2" />
+    <circle cx="194" cy="111" r="1.4" />
+    <circle cx="291" cy="63" r="2.1" />
+    <circle cx="364" cy="44" r="1.4" />
+    <circle cx="513" cy="119" r="1.6" />
+    <circle cx="624" cy="34" r="2" />
+    <circle cx="719" cy="98" r="1.7" />
+    <circle cx="466" cy="178" r="2.4" />
+    <circle cx="343" cy="221" r="1.5" />
+    <circle cx="554" cy="228" r="1.8" />
+  </g>
+</svg>

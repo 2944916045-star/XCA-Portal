@@ -8,11 +8,11 @@
   "exceptions": {
     "app/assets/css/main.css": {
       "ceiling": 639,
-      "reason": "2026-12-08: The header brand gains a shared tilted Beta badge and its trimmed locale label needs vertical clip room during width motion; below 24rem the compact menu drops its visible label so the right column stays inside the viewport. The file remains the single site-header stylesheet rather than splitting a small header addition into a second file."
+      "reason": "2026-12-10: The header brand includes a shared tilted Beta badge with room for width motion. On phones the three navigation tabs occupy the central track, and the compact menu leaves its text label in the accessibility tree. The header rules share one stylesheet."
     },
     "backend/api/openapi.generated.ts": {
-      "ceiling": 1230,
-      "reason": "2026-12-10: The generated authentication contract includes the Passkey capability endpoint used by Nitro to reflect the backend switches. Keep a single generated contract at its exact line count; remove the exception if generation returns under the hard limit."
+      "ceiling": 1487,
+      "reason": "2026-12-12: The generated OpenAPI contract now includes gallery submissions, review decisions and the public list alongside authentication. The generator emits one file. Recheck its exact size whenever the contract changes."
     },
     "app/features/intro/rendering/auditorium/intro-auditorium-pass.ts:createAuditoriumPass#1": {
       "ceiling": 106,

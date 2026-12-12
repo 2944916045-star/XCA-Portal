@@ -1,3 +1,5 @@
+const vibeRoute = "/vibe";
+
 export const SITE = {
   brand: {
     acronym: "XCA",
@@ -6,10 +8,11 @@ export const SITE = {
     mark: "/brand/ca-mark.svg",
     sharedUiMark: "/brand/neoverse-wordmark.svg",
   },
-  routes: { home: "/", about: "/about" },
+  routes: { home: "/", about: "/about", vibe: vibeRoute, vibeSubmit: `${vibeRoute}/submit` },
   themes: ["light", "dark", "system"],
   navigation: [
     { route: "home", label: "nav.home" },
+    { route: "vibe", label: "nav.vibe" },
     { route: "about", label: "nav.about" },
   ],
   links: {

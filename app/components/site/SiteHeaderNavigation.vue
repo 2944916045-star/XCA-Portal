@@ -14,6 +14,9 @@ const options = computed<TabOption[]>(() =>
     label: t(item.label),
   })),
 );
+const activePath = computed(() =>
+  route.path === SITE.routes.vibeSubmit ? SITE.routes.vibe : route.path,
+);
 
 // Nuxt 4's NavigateToOptions drops `force`, but the runtime forwards it to Vue Router's push,
 // which needs it to restart a navigation when the active tab is clicked again.
@@ -56,7 +59,7 @@ function handleClick(event: MouseEvent) {
     <UiTabs
       variant="pill"
       :options="options"
-      :model-value="route.path"
+      :model-value="activePath"
       :ariaLabel="t('nav.label')"
       @update:model-value="navigate"
     />

@@ -43,7 +43,8 @@
     "nuxt": "4.7.1",
     "three": "0.187.0",
     "vue": "^3.5.47",
-    "vue-router": "^5.6.1"
+    "vue-router": "^5.6.1",
+    "yaml": "2.9.1"
   },
   "overrides": {
     "@neoverse-ui/glass-runtime": "0.3.1",

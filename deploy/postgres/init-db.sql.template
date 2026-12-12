@@ -42,6 +42,7 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = '__DB_NAME__')
 \gexec
 
 ALTER DATABASE "__DB_NAME__" OWNER TO "__MIGRATOR_ROLE__";
+ALTER DATABASE "__DB_NAME__" SET gallery.app_role TO '__APP_ROLE__';
 REVOKE ALL ON DATABASE "__DB_NAME__" FROM PUBLIC;
 GRANT CONNECT, TEMP ON DATABASE "__DB_NAME__" TO "__MIGRATOR_ROLE__";
 GRANT CONNECT ON DATABASE "__DB_NAME__" TO "__APP_ROLE__";
@@ -52,6 +53,16 @@ REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 REVOKE ALL ON SCHEMA public FROM "__APP_ROLE__";
 GRANT USAGE, CREATE ON SCHEMA public TO "__MIGRATOR_ROLE__";
 GRANT USAGE ON SCHEMA public TO "__APP_ROLE__";
+
+DO $$
+BEGIN
+  IF to_regclass('gallery.projects') IS NOT NULL THEN
+    GRANT USAGE ON SCHEMA gallery TO "__APP_ROLE__";
+    GRANT SELECT ON gallery.access TO "__APP_ROLE__";
+    GRANT SELECT, INSERT, UPDATE (status) ON gallery.projects TO "__APP_ROLE__";
+    GRANT SELECT, INSERT ON gallery.reviews TO "__APP_ROLE__";
+  END IF;
+END $$;
 
 -- 预先创建 golang-migrate 版本表并立即撤销运行角色权限，避免首次迁移触发默认权限授予写权限。
 CREATE TABLE IF NOT EXISTS public.schema_migrations (

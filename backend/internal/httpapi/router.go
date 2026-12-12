@@ -7,13 +7,16 @@ import (
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/passkey"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/session"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/config"
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/gallery"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/authhttp"
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/galleryhttp"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/internal/transport"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/passkeyhttp"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type router struct {
+	gallery  http.Handler
 	auth     http.Handler
 	passkeys http.Handler
 	probes   http.Handler
@@ -25,8 +28,10 @@ func NewAuthHandler(pool *pgxpool.Pool, service *emailcode.Service, cfg config.C
 		return nil, err
 	}
 	cookies := transport.NewSessionCookie(cfg.Environment == "production", cfg.SessionTTL)
+	sessions := session.NewSessions(pool, cfg.SessionTTL)
 	return &router{
-		auth:     authhttp.New(service, session.NewSessions(pool, cfg.SessionTTL), passkeys.ManagementEnabled(), &cfg, cookies),
+		gallery:  galleryhttp.New(gallery.New(pool), sessions, cookies, cfg),
+		auth:     authhttp.New(service, sessions, passkeys.ManagementEnabled(), &cfg, cookies),
 		passkeys: passkeyhttp.New(passkeys, &cfg, cookies),
 		probes:   NewHandler(pool.Ping, cfg.DependencyTimeout, cfg.MaxBodyBytes),
 	}, nil
@@ -34,6 +39,8 @@ func NewAuthHandler(pool *pgxpool.Pool, service *emailcode.Service, cfg config.C
 
 func (h *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
+	case galleryhttp.Projects, galleryhttp.Mine, galleryhttp.Reviews:
+		h.gallery.ServeHTTP(w, r)
 	case passkeyhttp.ListPath, passkeyhttp.RegistrationOptionsPath, passkeyhttp.RegistrationVerifyPath, passkeyhttp.RevokePath,
 		passkeyhttp.AuthenticationOptionsPath, passkeyhttp.AuthenticationVerifyPath, passkeyhttp.CapabilitiesPath:
 		h.passkeys.ServeHTTP(w, r)

@@ -281,7 +281,9 @@ function isQuickReversal(last: { from: string; at: number } | undefined, target:
 // 路由编排由 Nuxt 负责，共享属性让快照采用共享空间节奏而不是浏览器默认交叉淡化。只有最新的
 // 快照负责移除标记，被中断的导航不会连带清掉仍在播放的那一次。
 export default defineNuxtPlugin((nuxtApp) => {
-  let active: ViewTransition | undefined;
+  let active:
+    | { transition: ViewTransition; navigation: RouteLocationNormalized | undefined }
+    | undefined;
   let currentNavigation: RouteLocationNormalized | undefined;
   let currentOrigin: string | undefined;
   let lastRouteChange: { from: string; at: number } | undefined;
@@ -294,13 +296,13 @@ export default defineNuxtPlugin((nuxtApp) => {
   const applyHeaderGlassPause = () => {
     if (!captureNeedsGlass) return;
     captureNeedsGlass = false;
-    const transition = active;
+    const transition = active?.transition;
     const sequence = captureSequence;
     pauseHeaderForTransition(
       transition,
       captureHeaderMorphing,
       nuxtApp.$glassRenderer as RouteGlass,
-      () => active === transition && sequence === captureSequence,
+      () => active?.transition === transition && sequence === captureSequence,
     );
   };
 
@@ -308,15 +310,13 @@ export default defineNuxtPlugin((nuxtApp) => {
     currentNavigation = to;
     currentOrigin = from.fullPath;
     if (to.fullPath === from.fullPath) {
-      // Returning to the route already on screen supersedes the capture in flight; it must not
-      // keep painting the page the user has returned to.
-      // 回到当前已在屏幕上的路由会取代进行中的快照；旧快照不得继续绘制用户已经返回的页面。
-      active?.skipTransition();
+      // Returning to the current route retires the in-flight snapshot.
+      // 返回当前路由时回收进行中的快照。
+      active?.transition.skipTransition();
       return;
     }
-    // A quick reversal must not capture the page it is leaving: that snapshot would fade in
-    // over the destination and read as the old page flashing on the new one.
-    // 快速反向导航不得截取正在离开的页面：该快照会在目的页上淡入，被看成旧页在新页上闪一下。
+    // Skip quick reversals so the old page cannot flash over the destination.
+    // 快速折返时跳过快照，避免旧页闪现在目的页上。
     if (!active && !isQuickReversal(lastRouteChange, to.fullPath)) {
       captureHeaderMorphing = headerIsFloating() || headerIsMorphing();
       captureNeedsGlass = captureHeaderMorphing || headerIsResizing();
@@ -325,7 +325,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     captureNeedsGlass = false;
     captureHeaderMorphing = false;
     suppressed.add(to);
-    active?.skipTransition();
+    active?.transition.skipTransition();
   });
 
   router.afterEach((to, from, failure) => {
@@ -347,15 +347,14 @@ export default defineNuxtPlugin((nuxtApp) => {
   nuxtApp.hook("page:finish", applyHeaderGlassPause);
 
   nuxtApp.hook("page:view-transition:start", (transition) => {
-    // An interrupted or quickly reversed navigation commits without a snapshot; the capture
-    // would paint the page the user just left after they already asked to leave it.
-    // 被中断或快速反向的导航不截取快照直接提交；否则快照会在用户已经离开后重新绘制旧页。
+    // Commit interrupted or quickly reversed navigations without a snapshot.
+    // 被中断或快速折返时直接提交导航。
     if (currentNavigation !== undefined && suppressed.has(currentNavigation)) {
       suppressed.delete(currentNavigation);
       transition.skipTransition();
       return;
     }
-    active = transition;
+    active = { transition, navigation: currentNavigation };
     const sequence = ++captureSequence;
     const origin = currentOrigin;
     const refreshOrigin = (settled: string) => {
@@ -363,7 +362,7 @@ export default defineNuxtPlugin((nuxtApp) => {
         lastRouteChange = { from: settled, at: performance.now() };
     };
     const clearActive = () => {
-      if (active !== transition) return;
+      if (active?.transition !== transition) return;
       active = undefined;
       captureHeaderMorphing = false;
     };
@@ -377,4 +376,7 @@ export default defineNuxtPlugin((nuxtApp) => {
       captureHeaderMorphing,
     );
   });
+  return {
+    provide: { routeHasSnapshot: () => !!active && active.navigation === currentNavigation },
+  };
 });

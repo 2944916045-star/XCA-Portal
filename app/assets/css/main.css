@@ -594,11 +594,12 @@ body {
     --xca-header-floating-padding: var(--neoverse-space-3);
   }
 }
-@media (max-width: 24rem) {
-  /* Below 24rem the icon alone carries the trigger, so the right column can shrink inside the
-     viewport without pushing the bar's edge out. The label stays in the accessibility tree.
-     24rem 以下由图标单独承担触发器，右列因此能在视口内收窄而不把顶栏边缘推出屏幕。
-     标签保留在无障碍树中。 */
+@media (max-width: 38rem) {
+  .site-header {
+    grid-template-columns:
+      minmax(var(--neoverse-space-12), 1fr) minmax(0, auto)
+      minmax(var(--neoverse-space-12), 1fr);
+  }
   .site-menu-label {
     position: absolute;
     inline-size: 1px;
@@ -607,8 +608,7 @@ body {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-}
-@media (max-width: 38rem) {
+
   /* Title tabs stay in the bar on phones instead of moving into the preferences menu. They keep
      the shared track and scroll inside the middle grid column only if their content needs it.
      手机宽度下标题标签留在顶栏，不再移入偏好菜单；内容超出时只在中间网格列内滚动。 */

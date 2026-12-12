@@ -1,0 +1,177 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="314" viewBox="0 0 760 314">
+  <title>Campus Atlas</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#9cdeeb" />
+      <stop offset="1" stop-color="#d8f5df" />
+    </linearGradient>
+    <linearGradient id="lawn" x2="0.65" y2="1">
+      <stop stop-color="#d8efac" />
+      <stop offset="1" stop-color="#a5db9a" />
+    </linearGradient>
+    <linearGradient id="water" x2="0.5" y2="1">
+      <stop stop-color="#67c4dc" />
+      <stop offset="1" stop-color="#9de4e8" />
+    </linearGradient>
+    <linearGradient id="leaves" x2="0.8" y2="1">
+      <stop stop-color="#c1ee88" />
+      <stop offset="1" stop-color="#44b59a" />
+    </linearGradient>
+    <linearGradient id="roof" x2="0.8" y2="1">
+      <stop stop-color="#f7ffff" />
+      <stop offset="1" stop-color="#bce8f2" />
+    </linearGradient>
+    <g id="tree">
+      <ellipse cx="3" cy="9" rx="16" ry="5" fill="#459e86" opacity=".28" />
+      <path d="M0 8v-24m0 15 7-9m-7 7-7-6" stroke="#659d80" stroke-width="2" fill="none" />
+      <path
+        d="M-3 1c-8 2-14-5-12-12-4-6 1-13 6-14 0-7 10-12 15-5 6-2 12 3 11 9 7 6 2 16-5 16C8 1 3 3-3 1Z"
+        fill="url(#leaves)"
+      />
+      <path
+        d="M-10-13c-1-7 2-11 7-13m9 3c4 1 7 5 6 9"
+        fill="none"
+        stroke="#dcf5a3"
+        stroke-width="2"
+        opacity=".55"
+      />
+    </g>
+    <g id="building">
+      <path d="m-11 11 76 29 104-41-72-27Z" fill="#4d9a9d" opacity=".24" />
+      <path d="M0-55 62-32v64L0 9Z" fill="#7bc6e1" />
+      <path d="m62-32 89-35V-3L62 32Z" fill="#bcf0f7" />
+      <path d="m0-55 89-35 62 23-89 35Z" fill="url(#roof)" stroke="#f8ffff" stroke-width="3" />
+      <path d="m24-56 64-25 42 15-65 25Z" fill="#a4ddeb" stroke="#eefaff" stroke-width="2" />
+      <path d="m8-45 46 17v47L8 2Zm61 17 74-29v44L69 16Z" fill="#5baecf" opacity=".82" />
+      <path
+        d="m8-31 46 17M8-17 54 0M23-41V8m15-43v48m14-42v48m17-31 74-29M69 1l74-29M82-33v44m15-50V5m15-50V0m15-51v45m14-50v44"
+        fill="none"
+        stroke="#e6fafe"
+        stroke-width="3"
+      />
+      <path d="m93 20 22-9v-18l-22 9Z" fill="#a5dbe8" stroke="#e7fbfd" stroke-width="2" />
+    </g>
+  </defs>
+
+  <path fill="url(#sky)" d="M0 0h760v314H0Z" />
+  <path
+    fill="#8acfd2"
+    opacity=".63"
+    d="M0 46c43-31 62-39 107-19 33 14 54 13 86-4 40-23 68-12 104 5 34 15 57 8 89-9 40-24 70-15 106 8 43 27 80-13 117-17 55-6 86 30 151 25v94H0Z"
+  />
+  <path
+    fill="#a7ded1"
+    d="M0 61c51-24 93-16 140 3s85 0 134-12c67-16 93 22 157 16 59-5 91-29 147-24s115 26 182 3v92H0Z"
+  />
+  <path fill="url(#lawn)" d="M0 111c116-40 185-4 281-21 130-24 334-39 479-10v234H0Z" />
+
+  <path
+    d="M-20 226c96-37 176-36 258-25s135-39 209-57 211 46 333 18M134 328c39-64 97-81 180-86 38-2 87-14 105-66s61-88 139-118m-184 259c-22-45-11-90 30-121 25-18 46-27 82-17s54 52 96 53 84-39 111-73l73-99"
+    fill="none"
+    stroke="#edf4d7"
+    stroke-width="9"
+    stroke-linecap="round"
+  />
+  <path
+    d="M-7 270c134-17 192-36 220-77 41-59 62-56 148-52m-66 175c52-27 112-31 179-19 85 16 147-10 183-49 33-37 54-41 110-36"
+    fill="none"
+    stroke="#f1f6db"
+    stroke-width="5"
+  />
+  <path
+    d="M485 226c-16-19 1-37 30-33 20 3 40-11 58-13 32-2 54 16 39 34-11 14-35 16-43 27-14 22-73 11-84-15Z"
+    fill="url(#water)"
+    stroke="#d7f2b5"
+    stroke-width="5"
+  />
+  <path d="M503 232c15 8 46 9 59-2" fill="none" stroke="#d7f7f2" stroke-width="2" opacity=".8" />
+  <ellipse cx="416" cy="165" rx="20" ry="9" fill="#83d6e5" stroke="#f3faff" stroke-width="3" />
+  <ellipse cx="416" cy="165" rx="9" ry="4" fill="none" stroke="#d7fbff" stroke-width="2" />
+  <path d="M416 164q0-10 4-11m-4 11q0-8-4-9" stroke="#f4ffff" fill="none" />
+
+  <g transform="matrix(.91 .36 -.9 .36 664 78)">
+    <rect
+      x="-65"
+      y="-34"
+      width="141"
+      height="86"
+      rx="36"
+      fill="#efa992"
+      stroke="#f4d5b0"
+      stroke-width="4"
+    />
+    <rect
+      x="-49"
+      y="-22"
+      width="109"
+      height="62"
+      rx="17"
+      fill="#89ce9b"
+      stroke="#fff0d7"
+      stroke-width="2"
+    />
+    <path d="M5-21v60m-41-51h82v41h-82Z" fill="none" stroke="#ecfbde" stroke-width="1.5" />
+    <circle cx="5" cy="9" r="8" fill="none" stroke="#ecfbde" stroke-width="1.5" />
+  </g>
+
+  <g opacity=".88">
+    <use href="#tree" transform="translate(25 96) scale(.9)" />
+    <use href="#tree" transform="translate(58 103) scale(.7)" />
+    <use href="#tree" transform="translate(85 93) scale(.86)" />
+    <use href="#tree" transform="translate(114 114) scale(1.1)" />
+    <use href="#tree" transform="translate(145 89) scale(.8)" />
+    <use href="#tree" transform="translate(178 85) scale(1)" />
+    <use href="#tree" transform="translate(209 91) scale(.75)" />
+    <use href="#tree" transform="translate(241 70) scale(.92)" />
+    <use href="#tree" transform="translate(276 73) scale(.72)" />
+    <use href="#tree" transform="translate(320 76) scale(.9)" />
+    <use href="#tree" transform="translate(348 86) scale(1.05)" />
+    <use href="#tree" transform="translate(389 71) scale(.82)" />
+    <use href="#tree" transform="translate(431 86) scale(.75)" />
+    <use href="#tree" transform="translate(465 76) scale(.9)" />
+    <use href="#tree" transform="translate(521 64) scale(.8)" />
+    <use href="#tree" transform="translate(562 77) scale(1)" />
+    <use href="#tree" transform="translate(604 64) scale(.8)" />
+    <use href="#tree" transform="translate(700 52) scale(.86)" />
+    <use href="#tree" transform="translate(736 61) scale(1.05)" />
+  </g>
+
+  <use href="#building" transform="translate(209 112) scale(.88)" />
+  <use href="#building" transform="translate(428 124) scale(.84)" />
+  <use href="#building" transform="translate(90 169) scale(1.04)" />
+  <use href="#building" transform="translate(49 199) scale(.73)" />
+  <use href="#building" transform="translate(594 208) scale(.91)" />
+  <use href="#building" transform="translate(356 309) scale(.84)" />
+
+  <use href="#tree" transform="translate(48 146) scale(1.03)" />
+  <use href="#tree" transform="translate(194 146) scale(.71)" />
+  <use href="#tree" transform="translate(242 160) scale(.85)" />
+  <use href="#tree" transform="translate(286 146) scale(.77)" />
+  <use href="#tree" transform="translate(341 130) scale(.89)" />
+  <use href="#tree" transform="translate(384 141) scale(.75)" />
+  <use href="#tree" transform="translate(482 146) scale(.79)" />
+  <use href="#tree" transform="translate(542 158) scale(.96)" />
+  <use href="#tree" transform="translate(577 141) scale(.72)" />
+  <use href="#tree" transform="translate(736 144) scale(1.15)" />
+  <use href="#tree" transform="translate(24 215) scale(1.16)" />
+  <use href="#tree" transform="translate(57 244) scale(.88)" />
+  <use href="#tree" transform="translate(111 240) scale(.91)" />
+  <use href="#tree" transform="translate(179 231) scale(1.1)" />
+  <use href="#tree" transform="translate(222 220) scale(.8)" />
+  <use href="#tree" transform="translate(283 215) scale(1)" />
+  <use href="#tree" transform="translate(325 214) scale(.77)" />
+  <use href="#tree" transform="translate(366 193) scale(.73)" />
+  <use href="#tree" transform="translate(465 226) scale(.75)" />
+  <use href="#tree" transform="translate(653 254) scale(.88)" />
+  <use href="#tree" transform="translate(701 233) scale(1.06)" />
+  <use href="#tree" transform="translate(735 259) scale(1.08)" />
+  <use href="#tree" transform="translate(38 309) scale(1.22)" />
+  <use href="#tree" transform="translate(83 289) scale(.98)" />
+  <use href="#tree" transform="translate(142 297) scale(.84)" />
+  <use href="#tree" transform="translate(245 284) scale(1.04)" />
+  <use href="#tree" transform="translate(315 289) scale(.8)" />
+  <use href="#tree" transform="translate(505 286) scale(.88)" />
+  <use href="#tree" transform="translate(551 268) scale(.67)" />
+  <use href="#tree" transform="translate(622 306) scale(.96)" />
+  <use href="#tree" transform="translate(697 298) scale(1.12)" />
+</svg>

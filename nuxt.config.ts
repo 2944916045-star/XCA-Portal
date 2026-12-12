@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { readBuildInfo } from "./scripts/build/build-info";
 import { compilePortalDocuments } from "./scripts/build/portal-documents";
 
+const vibeCatalogue = new URL("./content/vibe/catalogue.yml", import.meta.url);
+
 // The footer quotation is the only display copy, so its two faces are requested with the
 // characters those strings actually contain: Google Fonts then returns one small file per face.
 // 页脚引语是唯一的展示文案，因此只按两份文案实际包含的字符请求字体，Google Fonts 为每款字各返回一个小文件。
@@ -56,14 +58,17 @@ export default defineNuxtConfig({
     // 只有该源站的横幅文件可以转发给剪贴板编码。
     assetOrigin: "https://assets.shenshijun.space",
     passkeyQa: "false",
-    public: { buildInfo: readBuildInfo() ?? undefined },
+    public: { buildInfo: readBuildInfo() ?? undefined, vibeLocalReview: false },
   },
   modules: ["@nuxtjs/mdc"],
   mdc: { components: { prose: false } },
+  // Reload the compiled catalogue when its YAML source changes during development.
+  // 开发时监听 YAML 作品目录，以重新编译目录内容。
+  watch: [fileURLToPath(vibeCatalogue).replaceAll("\\", "/")],
   nitro: {
     virtual: {
       "#portal-documents": () =>
-        compilePortalDocuments(new URL("./content/pages/", import.meta.url)),
+        compilePortalDocuments(new URL("./content/pages/", import.meta.url), vibeCatalogue),
     },
   },
   devServer: { port: 4100 },

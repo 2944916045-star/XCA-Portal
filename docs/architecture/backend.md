@@ -2,7 +2,7 @@
 
 Status: adopted
 
-`backend/` 是独立 Go 模块。服务提供健康检查接口与门户自有认证接口；邀请、验证码、限流、邮件和会话分别由内部用例与 HTTP 适配器处理。统一身份、应用会话与未来 OIDC 的取舍见 [统一身份决策](../adr/0002-unified-identity.md)，生产部署步骤见 [Go 后端部署](backend-deployment.md)。
+`backend/` 是独立 Go 模块。服务提供健康检查、门户认证和创意大厅接口。邀请、验证码、限流、邮件和会话分别由内部用例与 HTTP 适配器处理。统一身份、应用会话与未来 OIDC 的取舍见 [统一身份决策](../adr/0002-unified-identity.md)，生产部署步骤见 [Go 后端部署](backend-deployment.md)。
 
 ## 目录与职责
 
@@ -18,6 +18,7 @@ backend/
     passkey/           Passkey 注册、登录与凭据管理
     ratelimit/         邮件验证码与 Passkey 共用的限流计数
     session/           会话持久化、操作取消与事务补偿
+  internal/gallery/    作品校验、投稿、审核与公开查询
   internal/invitation/ 邀请校验、持久化和管理规则
   internal/mail/       可替换的邮件传输与 SMTP
   internal/pgtls/      生产数据库连接强制 TLS 1.3、X25519MLKEM768 与证书链校验策略
@@ -189,6 +190,20 @@ go run ./cmd/xcactl revoke --id INVITATION_ID
 Passkey 登录经既有 `AuthClient` 的 Web Locks、操作标识、状态通知和待核对标记更新应用级身份。管理写入在同一把 Web Lock 内执行，并使用独立的 Passkey 管理操作标识；响应丢失后，下一次管理写入先调用取消屏障。浏览器取消只终止认证窗口，不提交验证；提交阶段不再允许取消按钮，已发出的请求通过持久化屏障核对。多标签页通过既有身份通知重新查询 Session。
 
 隔离浏览器入口 `backend/tools/browser-passkey.mjs` 使用 `http://localhost:4112`、独立 PostgreSQL/Mailpit、Go API `127.0.0.1:18080` 和 Playwright 虚拟认证器，只回收本次创建的进程与容器。1A 链路使用 `http://127.0.0.1:4102` 和 Go API `127.0.0.1:18081`，两个 Passkey 开关均关闭。虚拟认证器不能替代 Windows Hello、Android、硬件密钥或正式 HTTPS 验收。
+
+## 创意大厅
+
+创意大厅复用门户 Go 进程、会话和 PostgreSQL 连接池。迁移 `000003` 在同一数据库创建 `gallery` 模式，用户标识引用 `public.users.id`。投稿署名只用于展示。登录不会自动授予投稿或审核权限，操作人员需[单独授权](backend-deployment.md#创意大厅授权)。
+
+| 路径 | 读取 | 写入 |
+| --- | --- | --- |
+| `/api/v1/gallery/projects` | 公开读取已通过的投稿 | 成员提交，初始状态为待审核 |
+| `/api/v1/gallery/mine` | 当前用户的权限、投稿、状态和退回或下架原因 | 不支持 |
+| `/api/v1/gallery/reviews` | 审核员读取待审核列表 | 审核员通过、退回或下架作品 |
+
+同一用户以相同 `requestId` 重试相同内容会得到原记录 ID。内容不一致或审核状态已变化时返回 `409`。审核决定与状态同时写入，退回和下架须填写原因。退回后可重新投稿，原记录保留。
+
+`/vibe` 保留随站点发布的精选作品，加载后合并审核通过的投稿。预览链接必填，源码仓库链接和封面可选。封面文件随站点放入 `public/vibe-thumbnails/`，数据库只存站内路径，例如 `/vibe-thumbnails/campus-atlas.svg`。静态文件本身公开，未上线的图片不要放入该目录。正式投稿不上传图片或源码文件。
 
 ## 内部验证码与投递
 

@@ -62,7 +62,27 @@ Status: adopted
 
 - 网络与访问控制：[compose.override.example.yaml](../../deploy/postgres/compose.override.example.yaml) 将既有 PostgreSQL 18.4 持久化接入 `xca_net`、清除 `0.0.0.0:35432` 公网映射并挂载 `/etc/xca/pki/postgres-tls/`；[pg_hba.tls.conf.example](../../deploy/postgres/pg_hba.tls.conf.example) 拒绝一切 TCP 明文连接并将 `hostssl` 收敛到精确 `xca_net` 子网、目标数据库与对应角色，结尾以 `hostssl all all 0.0.0.0/0 reject` 兜底，不再泛信任全部 RFC 1918 私网段。
 - 最小权限与 `schema_migrations` 保护：[init-db.sql.template](../../deploy/postgres/init-db.sql.template) 在设置 `ALTER DEFAULT PRIVILEGES` **之前**预先创建 `public.schema_migrations`（属主为迁移角色）并撤销 `PUBLIC` 与运行角色的全部权限，避免首次迁移触发默认权限向运行角色授予迁移表写权限。
-- 逻辑备份与恢复：`deploy.mjs backup` 对 `pg_dump -Fc` 执行 `pg_restore --list` 完整性校验、原子写入 `0600` 文件并生成 `.sha256`；`deploy.mjs restore --confirm` 先核对校验和与归档 TOC，恢复后立即执行权限修复 SQL，将所有 `public` 对象属主迁回迁移角色、重授业务表 DML 并再次撤销 `schema_migrations` 写权限。
+- 逻辑备份与恢复：`deploy.mjs backup` 对 `pg_dump -Fc` 执行 `pg_restore --list` 完整性校验、原子写入 `0600` 文件并生成 `.sha256`；`deploy.mjs restore --confirm` 先核对校验和与归档 TOC，恢复后立即执行权限修复 SQL，将 `public` 业务对象与创意大厅表的属主迁回迁移角色，恢复运行角色权限并再次撤销 `schema_migrations` 写权限。整库备份包含投稿、授权和审核记录。封面随门户静态文件发布。
+
+### 创意大厅授权
+
+生产与预览环境分别备份数据库，使用当前环境的配置执行 `deploy.mjs pg-init`，再用新连接执行迁移。初始化为数据库设置 `gallery.app_role`，供迁移 `000003` 授权。已执行迁移的环境可重新执行 `pg-init` 补齐权限。运行角色只读授权表，可以读取和新增投稿、更新作品状态、读取和追加审核记录。回退该迁移会删除三张表，须先备份。
+
+由迁移角色在目标数据库执行以下语句。将示例登录名分别换成已核实的门户账号，核对每条语句都返回了预期的用户 ID。两个权限独立，默认均关闭。
+
+```sql
+INSERT INTO gallery.access (user_id, is_member)
+SELECT id, true FROM public.users WHERE login_name = 'member-name'
+ON CONFLICT (user_id) DO UPDATE SET is_member = true
+RETURNING user_id, is_member, can_review;
+
+INSERT INTO gallery.access (user_id, can_review)
+SELECT id, true FROM public.users WHERE login_name = 'reviewer-name'
+ON CONFLICT (user_id) DO UPDATE SET can_review = true
+RETURNING user_id, is_member, can_review;
+```
+
+撤销某项权限时按用户 ID 将对应列更新为 `false`，保留历史投稿和审核记录。上线前分别用成员、审核员和游客验证投稿、通过和下架流程。
 
 ## 部署工具安全、Nitro 与宝塔 Nginx 联调
 

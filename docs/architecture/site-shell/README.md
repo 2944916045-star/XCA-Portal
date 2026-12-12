@@ -10,8 +10,14 @@ Status: adopted
 | --- | --- |
 | `/` | 首页组合；副标题轮播语句来自 `app/data/hero-subtitles.json` |
 | `/about` | [中文 Markdown](../../../content/pages/about/zh-CN.md) 与 [英文 Markdown](../../../content/pages/about/en.md)，含正文、SEO 与横幅元信息 |
+| `/vibe` | [中文 Markdown](../../../content/pages/vibe/zh-CN.md)、[英文 Markdown](../../../content/pages/vibe/en.md) 与 [作品目录](../../../content/vibe/catalogue.yml) |
+| `/vibe/submit` | 从作品目录读取主分类，成员填写自定义标签，实时查看作品展示效果 |
 
-导航和终端跳转使用同一份路由配置。路由和数据调整时同步更新此表。
+导航和终端跳转使用同一份路由配置。`xca open` 支持首页与关于学社。路由和数据调整时同步更新此表。
+
+创意大厅沿用[门户页面过渡](transitions.md)。等待内容时由 [大厅骨架](../../../app/features/vibe-hall/VibeHallSkeleton.vue) 为标题、提交入口、筛选区和作品列表占位。正文就绪时通过 Neoverse-UI 的 `rise` 预设轻微上浮淡入，客户端快速返回且跳过路由快照时也复用该预设。直接访问由 SSR 输出正文，减少动态效果时直接替换占位。
+
+作品目录维护主分类和内置作品。自定义标签在卡片和详情中展示，标签和技术栈都可以在大厅搜索。大厅默认连接 Go API，展示通过审核的投稿。设置 `NUXT_PUBLIC_VIBE_LOCAL_REVIEW=true` 可预览投稿流程，提交资料和缩略图保存在当前浏览器的 IndexedDB。
 
 ## 源码职责
 
@@ -19,6 +25,8 @@ Status: adopted
 | --- | --- |
 | [default.vue](../../../app/layouts/default.vue) | 页顶、页面容器与页脚组合 |
 | [about.vue](../../../app/pages/about.vue)、[AboutSection.vue](../../../app/components/about/AboutSection.vue) | 按语言查询 Markdown、设置 SEO，组合玻璃卡片与主题横幅；查询失败时在站点外壳内呈现降级状态，保留导航 |
+| [大厅路由](../../../app/pages/vibe/index.vue)、[VibeHall.vue](../../../app/features/vibe-hall/VibeHall.vue) | 查询双语展示内容，组合骨架、分类、搜索、作品卡片与详情 |
+| [提交路由](../../../app/pages/vibe/submit.vue)、[VibeSubmission.vue](../../../app/features/vibe-hall/VibeSubmission.vue) | 组合主分类、自由标签、作品信息表单和展示预览 |
 | [SiteHeader.vue](../../../app/components/site/SiteHeader.vue) | 响应式导航、菜单与滚动定位 |
 | [SiteHeaderNavigation.vue](../../../app/components/site/SiteHeaderNavigation.vue) | 导航项展示与跳转事件 |
 | [SiteHeaderPreferences.vue](../../../app/components/site/SiteHeaderPreferences.vue) | 语言、主题分段控件 |
@@ -28,6 +36,7 @@ Status: adopted
 | [glass.client.ts](../../../app/plugins/glass.client.ts) | 唯一共享 Glass Renderer 的挂载、刷新与销毁 |
 | [view-transition.client.ts](../../../app/plugins/view-transition.client.ts) | 路由视图过渡的共享节奏标记 |
 | [portal-documents.ts](../../../scripts/build/portal-documents.ts)、[文档接口](../../../server/api/documents/) | 构建时校验并解析仓库内 Markdown，保留 MDC 与 Shiki 高亮，编入 Nitro；每份文档一次返回两种语言，不依赖 SQLite、运行时解析器或可写磁盘 |
+| [大厅内容接口](../../../server/api/documents/vibe.get.ts) | 返回构建期校验的作品目录与双语正文，供大厅与作品提交页共用 |
 | [SiteFooter.vue](../../../app/components/site/SiteFooter.vue) | 全站页脚：联合标识与标语、版权与作者署名、源码与文章许可、ICP 备案号、共享库署名与构建提交链接 |
 | [build-info.ts](../../../scripts/build/build-info.ts) | 构建期读取 Git 提交并生成 commit 链接，无 Git 时按 CI 环境变量降级 |
 | [copyright.ts](../../../app/utils/copyright.ts) | 版权年份区间规则 |
