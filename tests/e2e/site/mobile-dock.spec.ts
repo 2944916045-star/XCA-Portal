@@ -110,6 +110,54 @@ test("the dock clears an expanded terminal and yields to the software keyboard o
   await expect(dock).toBeVisible();
 });
 
+test.describe("before hydration", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("reloading About keeps the mobile Dock in the first server-rendered frame", async ({
+    page,
+  }) => {
+    await page.goto("/about", { waitUntil: "domcontentloaded" });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const dock = page.locator(".site-header-wrap > .site-navigation");
+    await expect(dock).toHaveCSS("position", "fixed");
+    await expect(dock.getByRole("tab", { name: "关于学社" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const box = await dock.boundingBox();
+    expect(box?.y).toBeGreaterThan(700);
+  });
+});
+
+test("the first mobile visit to About keeps the original Dock while the content loads", async ({
+  page,
+}) => {
+  await useBriefEntry(page);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/documents/about", async (route) => {
+    await pending;
+    await route.continue();
+  });
+  try {
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    const dock = page.locator(".site-navigation--dock");
+    await expect(dock).toBeVisible();
+    const before = await dock.elementHandle();
+    await dock.getByRole("tab", { name: "关于学社" }).tap();
+    await expect(page).toHaveURL(/\/about$/);
+    await expect(dock).toBeVisible();
+    await expect(page.locator("html")).not.toHaveAttribute("data-xca-route-capture");
+    expect(await dock.evaluate((element, origin) => element === origin, before)).toBe(true);
+    await before?.dispose();
+  } finally {
+    release();
+  }
+});
+
 test("route snapshots leave the live dock visible when returning to the homepage", async ({
   page,
 }) => {

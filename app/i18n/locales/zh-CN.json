@@ -41,7 +41,7 @@
   "home.description": "XCA 计算机学社，一个开放、真诚的计算机技术交流与项目实践社区。",
   "home.ogDescription": "探索技术，分享思考，共同创造。",
   "home.heroWelcome": "欢迎来到 XCA 计算机学社",
-  "intro.preparing": "Loading...",
+  "intro.preparing": "Loading",
   "intro.skipHint": "按 Esc 或连按三次空格跳过动画",
   "intro.skipTap": "跳过动画",
   "intro.dismissHint": "关闭提示",

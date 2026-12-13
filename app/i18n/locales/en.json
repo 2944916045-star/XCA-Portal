@@ -41,7 +41,7 @@
   "home.description": "XCA Computer Association, an open community for technology discussions and hands-on projects.",
   "home.ogDescription": "Explore technology, share ideas, and create together.",
   "home.heroWelcome": "Welcome to XCA Computer Association",
-  "intro.preparing": "Loading...",
+  "intro.preparing": "Loading",
   "intro.skipHint": "Press Esc or Space three times to skip the animation",
   "intro.skipTap": "Skip animation",
   "intro.dismissHint": "Dismiss hint",

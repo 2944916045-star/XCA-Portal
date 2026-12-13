@@ -1,6 +1,7 @@
 import type { GlassRenderer } from "@neoverse-ui/glass-runtime";
 import { viewTransitionAttribute } from "@neoverse-ui/motion";
 import type { RouteLocationNormalized } from "vue-router";
+import { SITE } from "~/config/site";
 
 // A reversal inside the spatial transition's lifetime would replay the page just left as the
 // incoming snapshot; the short post-settle window covers a tap that lands after the fade ends.
@@ -317,7 +318,13 @@ export default defineNuxtPlugin((nuxtApp) => {
     // A quick reversal must not capture the page it is leaving: that snapshot would fade in
     // over the destination and read as the old page flashing on the new one.
     // 快速反向导航不得截取正在离开的页面：该快照会在目的页上淡入，被看成旧页在新页上闪一下。
-    if (!active && !isQuickReversal(lastRouteChange, to.fullPath)) {
+    // Keep the mobile shell live on entry to About; a cold fetch can outlive the route capture.
+    // 移动端切到关于页时保持外壳实时绘制，避免冷加载超出路由截取窗口。
+    const keepMobileShellLive =
+      from.path === SITE.routes.home &&
+      to.path === SITE.routes.about &&
+      document.querySelector(".site-navigation--dock") !== null;
+    if (!active && !keepMobileShellLive && !isQuickReversal(lastRouteChange, to.fullPath)) {
       captureHeaderMorphing = headerIsFloating() || headerIsMorphing();
       captureNeedsGlass = captureHeaderMorphing || headerIsResizing();
       return;

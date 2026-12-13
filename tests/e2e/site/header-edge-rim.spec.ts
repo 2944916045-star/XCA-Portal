@@ -65,6 +65,26 @@ test("the desktop header detaches into a compact capsule without changing its he
   expect((await header.boundingBox())?.height).toBe(attached.height);
 });
 
+test("the mobile header becomes a compact capsule without replacing the bottom Dock", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/about");
+  const header = page.locator(".site-header");
+  const dock = page.locator(".site-navigation--dock");
+  await expect(dock).toBeVisible();
+
+  const attached = await header.boundingBox();
+  if (!attached) throw new Error("The mobile header must be visible");
+  expect(attached.height).toBeLessThanOrEqual(64);
+
+  await page.evaluate(() => window.scrollTo({ top: 240, behavior: "instant" }));
+  await expect(page.locator(".site-header-wrap")).toHaveClass(/floating/);
+  await expect.poll(() => headerRadius(page)).toBe(`${attached.height / 2}px`);
+  await expect(dock).toBeVisible();
+  expect((await header.boundingBox())?.height).toBe(attached.height);
+});
+
 test("the header takes the shared painted stroke instead of its own edge", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/about");

@@ -24,6 +24,19 @@
   }
 }
 
+/* Before hydration the desktop tabs are centred over the header, then join its grid.
+   水合前桌面标签居中叠在页头上，水合后进入页头网格。 */
+@media (width > 38rem) {
+  .site-header-wrap > .site-navigation {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0;
+    inline-size: max-content;
+    block-size: var(--xca-header-min-height);
+    margin-inline: auto;
+  }
+}
+
 /* A dock uses the same tab list and optical surface as the header.
    Dock 与顶栏使用同一组标签及光学表面。 */
 @media (max-width: 38rem) {
@@ -52,11 +65,7 @@
     grid-column: 2;
   }
 
-  .site-header > .site-navigation {
-    display: none;
-  }
-
-  .site-navigation.site-navigation--dock {
+  .site-header-wrap > .site-navigation {
     position: fixed;
     z-index: var(--neoverse-layout-layer-sticky);
     inset-inline: 0;
@@ -70,7 +79,9 @@
 
   /* Leave the live Dock below the route snapshot, just as the header stays above it.
      路由快照只覆盖正文，给上下两侧的实时导航让出空间。 */
-  :root[data-neoverse-view-transitioning]:not([data-neoverse-appearance-motion])::view-transition {
+  :root:is([data-neoverse-view-transitioning], :active-view-transition):not(
+    [data-neoverse-appearance-motion]
+  )::view-transition {
     clip-path: inset(
       var(--xca-site-header-height, var(--neoverse-space-22)) 0 var(--xca-dock-clearance)
     );
@@ -79,7 +90,8 @@
   /* The context-menu top layer must not cover the live Dock during its glass transition.
      上下文菜单的顶层玻璃动效不覆盖实时 Dock。 */
   @supports selector(:popover-open) {
-    :root:has(.site-navigation--dock) :is(.xca-context-menu, .ui-context-menu__submenu)[popover] {
+    :root:has(.site-header-wrap > .site-navigation)
+      :is(.xca-context-menu, .ui-context-menu__submenu)[popover] {
       max-block-size: min(
         var(--neoverse-overlay-max-block-size),
         calc(100dvh - var(--xca-dock-clearance) - var(--neoverse-space-2))
@@ -90,7 +102,7 @@
     }
   }
 
-  .site-navigation--dock .ui-tabs__list {
+  .site-header-wrap > .site-navigation .ui-tabs__list {
     display: flex;
     overflow: clip;
     /* Let the shared horizontal drag own touch input without blocking scroll or zoom.
@@ -100,7 +112,7 @@
     --neoverse-material-glass-subtle-transparency: 55%;
   }
 
-  .site-navigation--dock .ui-tabs__tab {
+  .site-header-wrap > .site-navigation .ui-tabs__tab {
     flex: none;
     flex-direction: column-reverse;
     gap: var(--neoverse-space-1);
@@ -112,7 +124,7 @@
     user-select: none;
   }
 
-  .site-navigation--dock .ui-tabs__tab::after {
+  .site-header-wrap > .site-navigation .ui-tabs__tab::after {
     content: "";
     inline-size: var(--neoverse-space-5);
     block-size: var(--neoverse-space-5);
@@ -123,15 +135,15 @@
 
   /* UiTabs has no icon slot; the ordered routes provide three decorative glyphs.
      UiTabs 暂无图标插槽；三枚装饰图标与路由顺序对应。 */
-  .site-navigation--dock .ui-tabs__tab:nth-of-type(1) {
+  .site-header-wrap > .site-navigation .ui-tabs__tab:nth-of-type(1) {
     --xca-dock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 10.5 12 3l9 7.5M5.5 9v11h4v-6h5v6h4V9'/%3E%3C/svg%3E");
   }
 
-  .site-navigation--dock .ui-tabs__tab:nth-of-type(2) {
+  .site-header-wrap > .site-navigation .ui-tabs__tab:nth-of-type(2) {
     --xca-dock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 11.5v4m0-7h.01'/%3E%3C/svg%3E");
   }
 
-  .site-navigation--dock .ui-tabs__tab:nth-of-type(3) {
+  .site-header-wrap > .site-navigation .ui-tabs__tab:nth-of-type(3) {
     --xca-dock-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='3.25'/%3E%3Cpath d='M5 20v-1a7 6 0 0 1 14 0v1Z'/%3E%3C/svg%3E");
   }
 
@@ -140,7 +152,8 @@
       [data-xca-intro="running"],
       :has(.xca-terminal-hero--intro, .xca-terminal-hero--focused)
     )
-    .site-navigation--dock {
+    .site-header-wrap
+    > .site-navigation {
     display: none;
   }
 }

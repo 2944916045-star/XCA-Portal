@@ -16,6 +16,7 @@ const nuxtApp = useNuxtApp();
 const { locale, t } = useSiteLocale();
 const { authenticated } = useAuthStatus();
 const compactHeader = ref(false);
+const mounted = ref(false);
 const { docked, keyboardOpen } = useMobileDock();
 let headerQuery: MediaQueryList | undefined;
 function updateResponsiveLayout() {
@@ -34,7 +35,7 @@ watch(
     stopControlMotion = root
       ? attachLayoutSizeMotion(root, {
           targets:
-            ".site-header__brand, .site-navigation [data-neoverse-size-motion], .site-preference-group:first-child [data-neoverse-size-motion]",
+            ".site-header__brand, .site-header .site-navigation [data-neoverse-size-motion], .site-preference-group:first-child [data-neoverse-size-motion]",
           // The account attribute lets the navigation tabs resize when the account tab joins
           // or leaves the list, so the surviving tabs slide instead of jumping.
           // 账号属性让导航标签在个人中心标签加入或离开时改变尺寸，使既有标签滑动而不是跳变。
@@ -98,6 +99,7 @@ function enableHeaderMotion() {
 onMounted(() => {
   headerQuery = window.matchMedia("(max-width: 70rem)");
   updateResponsiveLayout();
+  mounted.value = true;
   headerQuery.addEventListener("change", updateResponsiveLayout);
   if (headerWrap.value) {
     headerObserver = new ResizeObserver(() => {
@@ -182,6 +184,7 @@ onBeforeUnmount(() => {
       as="header"
       surface="auto"
       content-overflow="visible"
+      id="xca-header-surface"
       class="site-header"
       data-neoverse-glass-edge-stroke
     >
@@ -192,14 +195,6 @@ onBeforeUnmount(() => {
         </UiBadge>
       </div>
 
-      <Teleport to="body" :disabled="!docked">
-        <SiteHeaderNavigation
-          :account="authenticated"
-          :docked="docked"
-          :keyboard-open="keyboardOpen"
-          @navigate="mobileMenuOpen = false"
-        />
-      </Teleport>
       <UiPopover
         v-if="compactHeader"
         v-model:open="mobileMenuOpen"
@@ -220,5 +215,15 @@ onBeforeUnmount(() => {
       </UiPopover>
       <SiteHeaderPreferences v-else />
     </UiSurface>
+    <!-- The mobile Dock stays outside the glass containing block from the first paint.
+         移动端 Dock 从首帧起就留在玻璃定位容器之外。 -->
+    <Teleport to="#xca-header-surface" :disabled="!mounted || docked">
+      <SiteHeaderNavigation
+        :account="authenticated"
+        :docked="docked"
+        :keyboard-open="keyboardOpen"
+        @navigate="mobileMenuOpen = false"
+      />
+    </Teleport>
   </div>
 </template>
