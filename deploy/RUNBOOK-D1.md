@@ -240,4 +240,4 @@ nginx -t && nginx -s reload
    - 验证刷新保持登录与退出登录后会话失效。
 6. **备份与恢复核验**：执行一次 `deploy.mjs backup` 确认备份校验通过，留存初始部署审计记录与当前运行镜像 Digest。
 7. **正式 HTTPS Passkey**：使用获授权的测试账户与真实平台或硬件认证器，检查关闭时验证页返回 `404`，开启时验证页按开关显示注册、登录或管理。检查 WebAuthn Origin 为 `https://portal.xcac.net`、RP ID 为 `portal.xcac.net`；完成 OTP 后注册，退出后通过可发现凭据登录，刷新确认会话、重新 OTP 后撤销凭据并退出。核对挑战失效、近期 OTP、Host-only Secure Cookie 与禁用缓存。使用同一正式 RP 测试复用凭据，不将 localhost 虚拟认证器视为此步证据。
-8. **域名切换**：正式 HTTPS 验收通过后，在旧门户的接入层仅匹配主机 `xca.shenshijun.space`，将路径和查询参数原样永久 `301` 至 `https://portal.xcac.net`，保留旧主机的 HTTPS 证书。核对首页及深链并避免循环；不重定向 `api.xcac.net`。旧域名的会话与凭据不跨域，用户须重新认证。
+8. **域名切换**：正式 HTTPS 验收通过后，在旧门户的接入层仅匹配主机 `xca.shenshijun.space`，将普通公开页面永久 `301` 至 `https://portal.xcac.net`，保留旧主机的 HTTPS 证书。核对首页及深链并避免循环。不重定向 `api.xcac.net`、协议端点、确认页或带授权参数的请求。旧域名的会话与凭据不跨域，用户须重新认证。启用统一身份前另按 [OIDC 部署交接](README.md#6-oidc-部署交接) 核验。

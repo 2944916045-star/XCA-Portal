@@ -274,7 +274,7 @@ function handleComposeCommand(command, envFiles, options, passthrough) {
       return executeRollback(envFiles, options);
     case "xcactl":
       if (passthrough.length === 0) throw new Error("Pass xcactl arguments after --");
-      loadAndValidate(envFiles, true, options);
+      loadAndValidate(envFiles, true, { ...options, oidcOperator: passthrough[0] === "oidc" });
       return runDocker([...composeBaseArgs(envFiles), "run", "--rm", "xcactl", ...passthrough]);
     default:
       printUsage();

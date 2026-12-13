@@ -45,7 +45,7 @@ func (p *Passkeys) VerifyBoundStepUp(ctx context.Context, token, purpose, target
 	if !validBoundIntent(purpose, target) {
 		return auth.ErrInvalidRequest
 	}
-	return p.verifyStepUp(ctx, token, purpose, flowID, credential, &target)
+	return p.verifyStepUp(ctx, token, purpose, flowID, credential, &target, nil)
 }
 
 // BoundOTPProof issues an explicit, one-use proof from the existing recent OTP policy.

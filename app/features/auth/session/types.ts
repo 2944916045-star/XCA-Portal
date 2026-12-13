@@ -32,7 +32,8 @@ export interface AuthClient {
     signal?: AbortSignal,
   ): Promise<PasskeyAuthResult<AuthIdentity>>;
   coordinateSensitive<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<AuthResult<T>>;
-  logout(signal?: AbortSignal): Promise<AuthResult<null>>;
+  notifySessionChange(): void;
+  logout(signal?: AbortSignal, expectedUser?: string): Promise<AuthResult<null>>;
 }
 
 export interface AuthClientOptions {

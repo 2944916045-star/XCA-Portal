@@ -11,6 +11,7 @@ const icons = {
   profile: "M16 7.5a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21a8 7 0 0 1 16 0",
   organization: "M3 9l9-6 9 6H3Zm3 3v6m4-6v6m4-6v6m4-6v6M3 21h18",
   security: "M12 2l8 4v5q0 7-8 11-8-4-8-11V6l8-4ZM9 12l2 2 4-5",
+  applications: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 18l2.5 2.5L22 14",
   metrics: "M4 20V11m8 9V4m8 16v-6",
   invitations: "M3 5h18v14H3z M3 6l9 7 9-7",
   members: "M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 20q0-6 7-6t7 6M17 5q5 3 0 6m2 3q3 2 3 6",

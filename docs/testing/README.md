@@ -4,6 +4,8 @@ Status: adopted
 
 本文件是测试层级、执行器与执行参数的唯一依据。`tests/`、`app/` 与 `scripts/` 中的测试文件是实际内容，[注册表检查](../../scripts/gates/check-test-registry.ts) 双向核对表格与仓库：表格声明的范围必须存在，仓库中的测试文件也必须登记。测试命令由 [执行计划](../../scripts/tests/test-plan.ts) 读取本表后生成，CI 调用同一入口。
 
+[OIDC](../architecture/oidc.md) 使用 `backend/tools/oidcclient/` 独立客户端，不随正式镜像发布。Go 单测验证凭据、签名、客户端校验与退出重放防护；真实数据库集成覆盖 v7 与 v8 迁移、重新认证用途隔离、授权码并发消费、过期退出提示、密钥轮换、暂停恢复、下线和后通道租约竞争与补偿。`tests/e2e/passkey/oidc*.spec.ts` 随 `bun --cwd=backend run test:browser:passkey` 启动独立的 Go 客户端（回环端口 `4114`）与两个临时登记，验证双应用、多设备、跨标签页的 Passkey 和主动 OTP 重新认证与退出隔离，不加入普通分片。使用 `--artifacts` 时仍需 Go 编译测试客户端。不得对凭据和回调录制 Trace、视频或截图。专项通过不代表获得 OpenID 认证。
+
 ## 层级
 
 | 层级 | 范围 | 执行器 |

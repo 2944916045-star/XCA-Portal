@@ -26,6 +26,10 @@ hostssl all             __ADMIN_ROLE__      ::1/128                 scram-sha-25
 hostssl __DB_NAME__     __MIGRATOR_ROLE__   __XCA_NET_SUBNET__      scram-sha-256
 hostssl __DB_NAME__     __APP_ROLE__        __XCA_NET_SUBNET__      scram-sha-256
 
+# Enable only for a dedicated OIDC operator after reviewing the actual role and network.
+# 仅在启用 OIDC 并核对实际专用角色与网络后放行该运维连接。
+# hostssl __DB_NAME__   <oidc_operator>     __XCA_NET_SUBNET__      scram-sha-256
+
 # 正式环境上线后按相同模式追加独立规则（不共用数据库或角色）：
 # hostssl xca_production  xca_prod_migrator   __XCA_NET_SUBNET__      scram-sha-256
 # hostssl xca_production  xca_prod_app        __XCA_NET_SUBNET__      scram-sha-256

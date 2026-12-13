@@ -1,6 +1,8 @@
 # 统一身份与应用会话
 
-Status: adopted
+Status: historical
+
+统一身份与应用隔离原则沿用，协议决策见 [OIDC 身份提供方](0003-oidc-provider.md)。
 
 ## 背景
 

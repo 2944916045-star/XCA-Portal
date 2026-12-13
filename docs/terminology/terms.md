@@ -93,6 +93,10 @@
 | OIDC | OpenID Connect（基于 OAuth 2.0 的身份认证协议） | 正文只写 OIDC |
 | PKCE | Proof Key for Code Exchange（授权码交换证明） | 授权码流程使用 S256 |
 | JWKS | JSON Web Key Set（JSON 公钥集合） | 用于发布和轮换签名公钥 |
+| JWT | JSON Web Token，承载声明的令牌格式 | 验证签名和声明后才能使用 |
+| Issuer | 身份提供方的稳定签发者标识 | 与 `sub` 一起标识主体 |
+| 应用授权 | 账户允许某个客户端读取指定范围的数据 | 不授予门户角色或应用准入资格 |
+| 后通道退出 | Back-Channel Logout，服务端向客户端发送签名退出通知 | 通知送达不证明所有设备退出 |
 | DOM | Document Object Model（文档对象模型） | 正文只写 DOM |
 | SSR | Server-Side Rendering（服务端渲染） | 正文只写 SSR |
 | UTF-8 / LF / CRLF | Unicode Transformation Format 8 / Line Feed / Carriage Return + Line Feed（编码与行尾符） | 保留标准写法 |

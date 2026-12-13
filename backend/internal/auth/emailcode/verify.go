@@ -16,6 +16,17 @@ const maxAttempts = 5
 // WithVerifiedChallenge runs the caller's session operation in the activation transaction.
 // WithVerifiedChallenge 在账户激活事务中执行调用方的会话操作。
 func (s *Service) WithVerifiedChallenge(ctx context.Context, flow, code string, finish func(context.Context, pgx.Tx, auth.Identity) error) error {
+	return s.verify(ctx, flow, code, nil, finish)
+}
+
+func (s *Service) VerifyReauthentication(ctx context.Context, flow, code string, request []byte, finish func(context.Context, pgx.Tx, auth.Identity) error) error {
+	if len(request) != 32 {
+		return auth.ErrInvalidRequest
+	}
+	return s.verify(ctx, flow, code, request, finish)
+}
+
+func (s *Service) verify(ctx context.Context, flow, code string, request []byte, finish func(context.Context, pgx.Tx, auth.Identity) error) error {
 	if s == nil {
 		return auth.ErrUnavailable
 	}
@@ -36,7 +47,7 @@ func (s *Service) WithVerifiedChallenge(ctx context.Context, flow, code string, 
 	err = tx.QueryRow(ctx, `
 		SELECT email, otp_digest, key_version, invitation_id::text, user_id::text,
 		       expires_at, attempts, used_at, delivered_at
-		FROM email_challenges WHERE flow_id = $1 FOR UPDATE`, flow).
+		FROM email_challenges WHERE flow_id = $1 AND reauth_request IS NOT DISTINCT FROM $2 FOR UPDATE`, flow, request).
 		Scan(&email, &digest, &version, &invitationID, &userID, &expires, &attempts, &used, &delivered)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_ = equalDigest(signOTP(s.keys[s.keyVersion], flow, code), make([]byte, 32))
@@ -49,7 +60,7 @@ func (s *Service) WithVerifiedChallenge(ctx context.Context, flow, code string, 
 	if !exists {
 		return auth.ErrUnavailable
 	}
-	matches := equalDigest(digest, signOTP(key, flow, code))
+	matches := equalDigest(digest, challengeDigest(key, flow, code, request))
 	var now time.Time
 	if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 		return auth.ErrUnavailable
@@ -81,7 +92,7 @@ func (s *Service) WithVerifiedChallenge(ctx context.Context, flow, code string, 
 		return ErrInvalidCode
 	}
 	if err := finish(ctx, tx, identity); err != nil {
-		if errors.Is(err, auth.ErrOperationAbandoned) {
+		if request != nil || errors.Is(err, auth.ErrOperationAbandoned) {
 			return err
 		}
 		return auth.ErrUnavailable

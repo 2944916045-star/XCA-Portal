@@ -8,6 +8,21 @@ function deferred<T>() {
   return Promise.withResolvers<T>();
 }
 
+it("does not log out the new subject when reauthentication was prepared for another account", async () => {
+  const current = { user_id: crypto.randomUUID(), user: "member", label: "Member" };
+  let posts = 0;
+  const auth = createAuthClient({
+    fetch: async (url) => {
+      if (url.endsWith("/session")) return json({ identity: current });
+      posts++;
+      return new Response(null, { status: 204 });
+    },
+  });
+  expect((await auth.logout(undefined, crypto.randomUUID())).ok).toBe(false);
+  expect(posts).toBe(0);
+  expect(auth.getSnapshot().identity?.user_id).toBe(current.user_id);
+});
+
 it("blocks later writes until a durable cancel barrier succeeds across a client restart", async () => {
   const values = new Map<string, string>();
   const storage = {

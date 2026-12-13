@@ -3,6 +3,7 @@ import { UiAction, UiButton, UiCard, UiDialog, UiNotice, UiSpinner } from "@neov
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { NuxtLink } from "#components";
+import AccountApplications from "~/components/account/AccountApplications.vue";
 import AccountIdentity from "~/components/account/AccountIdentity.vue";
 import AccountMembership from "~/components/account/AccountMembership.vue";
 import AccountOverview from "~/components/account/AccountOverview.vue";
@@ -133,6 +134,12 @@ onBeforeUnmount(() => {
         @reset="discard"
       />
       <AccountMembership v-else-if="selected === 'organization'" :membership="info.membership" />
+      <AccountApplications
+        v-else-if="selected === 'applications'"
+        :user-id="info.account.id"
+        :writes-ready="account.writesReady"
+        @busy="securityBusy = $event"
+      />
       <div v-else data-testid="account-security">
         <AuthPanel
           embedded

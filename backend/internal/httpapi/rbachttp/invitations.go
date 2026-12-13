@@ -7,6 +7,7 @@ import (
 
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/passkey"
 	az "github.com/XAUFE-CA/XCA-Portal/backend/internal/authorization"
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/internal/transport"
 )
 
 const InvitationsPath = "/api/v1/admin/invitations"
@@ -33,11 +34,11 @@ func draftFields(d *az.InvitationDraft) map[string]any {
 
 func invitationTarget(raw json.RawMessage) az.InvitationTarget {
 	var draft az.InvitationDraft
-	if exactObject(raw, draftFields(&draft)) {
+	if transport.ExactObject(raw, draftFields(&draft)) {
 		return draft
 	}
 	var revoke az.InvitationRevocation
-	if exactObject(raw, map[string]any{"invitation_id": &revoke.ID, "reason": &revoke.Reason}) {
+	if transport.ExactObject(raw, map[string]any{"invitation_id": &revoke.ID, "reason": &revoke.Reason}) {
 		return revoke
 	}
 	return nil
@@ -79,7 +80,7 @@ func (h *handler) invitation(w http.ResponseWriter, r *http.Request, token, id, 
 		fields = draftFields(&draft)
 	}
 	fields["step_up_id"] = &proof
-	if !decode(w, r, h.maxBody, fields) {
+	if !transport.DecodeObject(w, r, h.maxBody, fields) {
 		return
 	}
 	if !passkey.ValidStepUpID(proof) {

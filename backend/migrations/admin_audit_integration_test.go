@@ -103,12 +103,11 @@ func legacySnapshot(t *testing.T, c *pgx.Conn) string {
 	return data
 }
 
-func TestAuditRuntimeLoginCannotMutateAuditEvents(t *testing.T) {
-	dsn := testdb.New(t)
-	owner := connect(t, dsn)
+func isolatedLogin(t *testing.T, owner *pgx.Conn, suffix string) (*pgx.Conn, string) {
+	t.Helper()
 	ctx := t.Context()
 	cfg := owner.Config()
-	cfg.User = cfg.Database + "_app"
+	cfg.User = cfg.Database + suffix
 	cfg.Password = rand.Text()
 	role := pgx.Identifier{cfg.User}.Sanitize()
 	if _, err := owner.Exec(ctx, `CREATE ROLE `+role+` LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD '`+cfg.Password+`'`); err != nil {
@@ -119,24 +118,41 @@ func TestAuditRuntimeLoginCannotMutateAuditEvents(t *testing.T) {
 			t.Errorf("cannot remove isolated runtime login: %v", err)
 		}
 	})
-	if _, err := owner.Exec(ctx, `GRANT USAGE ON SCHEMA public TO `+role+`;
-		ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO `+role+`;
+	if _, err := owner.Exec(ctx, `GRANT USAGE ON SCHEMA public TO `+role); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal("cannot connect as the isolated runtime login")
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn, role
+}
+
+func migrateWithRuntimeLogin(t *testing.T, owner *pgx.Conn, dsn string) *pgx.Conn {
+	t.Helper()
+	runtime, role := isolatedLogin(t, owner, "_app")
+	if _, err := owner.Exec(t.Context(), `ALTER DEFAULT PRIVILEGES IN SCHEMA public
+		GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO `+role+`;
 		ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE,SELECT ON SEQUENCES TO `+role); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrations.Up(dsn); err != nil {
 		t.Fatal(err)
 	}
-	runtime, err := pgx.ConnectConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal("cannot connect as the isolated runtime login")
-	}
-	t.Cleanup(func() { _ = runtime.Close(context.Background()) })
+	return runtime
+}
+
+func TestAuditRuntimeLoginCannotMutateAuditEvents(t *testing.T) {
+	dsn := testdb.New(t)
+	owner := connect(t, dsn)
+	runtime := migrateWithRuntimeLogin(t, owner, dsn)
+	ctx := t.Context()
 	var restricted bool
-	err = runtime.QueryRow(ctx, `SELECT current_user = $1 AND session_user = current_user AND NOT rolsuper AND NOT rolbypassrls
+	err := runtime.QueryRow(ctx, `SELECT current_user = $1 AND session_user = current_user AND NOT rolsuper AND NOT rolbypassrls
 		AND NOT pg_has_role(current_user, c.relowner, 'MEMBER') AND has_table_privilege('audit_events','SELECT')
 		AND NOT has_table_privilege('audit_events','INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER')
-		FROM pg_roles, pg_class c WHERE rolname = current_user AND c.oid = 'audit_events'::regclass`, cfg.User).Scan(&restricted)
+		FROM pg_roles, pg_class c WHERE rolname = current_user AND c.oid = 'audit_events'::regclass`, runtime.Config().User).Scan(&restricted)
 	if err != nil || !restricted {
 		t.Fatalf("runtime login has unexpected audit privileges: %v", err)
 	}

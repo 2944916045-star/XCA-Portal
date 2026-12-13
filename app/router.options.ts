@@ -1,5 +1,14 @@
 import type { RouterConfig } from "@nuxt/schema";
 import { START_LOCATION } from "vue-router";
+import { TERMINAL_ANCHOR } from "~/config/site";
+
+// Interaction handles are not element IDs and must not appear in selector warnings.
+// 交互请求标识不是元素 ID，不能出现在选择器警告中。
+function scrollAnchor(path: string, hash: string): string {
+  if (/^\/auth\/(?:consent|logout)\/?$/i.test(path)) return "";
+  if (!hash.startsWith("#oidc=")) return hash;
+  return path === "/" ? `#${TERMINAL_ANCHOR}` : "";
+}
 
 function hashScrollOffset(hash: string): number {
   const target = document.getElementById(hash.slice(1));
@@ -16,23 +25,24 @@ function hashScrollOffset(hash: string): number {
 export default {
   scrollBehavior(to, from, savedPosition) {
     const initial = from === START_LOCATION;
+    const hash = scrollAnchor(to.path, to.hash);
     // A reload restores the browser's reading position, even if the URL still names a chapter.
     // 刷新由浏览器恢复阅读位置，即使地址仍带有章节锚点也不重新定位。
     if (initial && !savedPosition) {
-      if (!to.hash) return false;
+      if (!hash) return false;
       const [navigation] = performance.getEntriesByType(
         "navigation",
       ) as PerformanceNavigationTiming[];
       if (navigation?.type === "reload") return false;
     }
     if (to.path.replace(/\/$/, "") === from.path.replace(/\/$/, "")) {
-      if (!to.hash && !from.hash) return false;
-      if (!to.hash && savedPosition) return { ...savedPosition, behavior: "instant" };
+      if (!hash && !from.hash) return false;
+      if (!hash && savedPosition) return { ...savedPosition, behavior: "instant" };
       const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
         ? "instant"
         : "smooth";
-      return to.hash
-        ? { el: to.hash, top: hashScrollOffset(to.hash), behavior }
+      return hash
+        ? { el: hash, top: hashScrollOffset(hash), behavior }
         : { left: 0, top: 0, behavior };
     }
     const scrollToTop =
@@ -43,8 +53,8 @@ export default {
 
     const destination = () => {
       if (savedPosition) return { ...savedPosition, behavior: "instant" as const };
-      if (to.hash) {
-        return { el: to.hash, top: hashScrollOffset(to.hash), behavior: "instant" as const };
+      if (hash) {
+        return { el: hash, top: hashScrollOffset(hash), behavior: "instant" as const };
       }
       return { left: 0, top: 0, behavior: "instant" as const };
     };

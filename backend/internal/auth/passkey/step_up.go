@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"time"
@@ -15,8 +16,9 @@ import (
 )
 
 const (
-	StepUpRegister = "register"
-	StepUpRevoke   = "revoke"
+	StepUpRegister   = "register"
+	StepUpRevoke     = "revoke"
+	reauthentication = "oidc_reauth"
 )
 
 var (
@@ -51,7 +53,7 @@ func (p *Passkeys) stepUpOptions(ctx context.Context, token, purpose string, tar
 	if err := p.reserveStepUp(ctx, token, purpose, "", nil); err != nil {
 		return nil, err
 	}
-	tx, digest, err := p.begin(ctx, token)
+	tx, digest, err := p.beginFor(ctx, token, purpose)
 	if err != nil {
 		return nil, err
 	}
@@ -103,10 +105,26 @@ func (p *Passkeys) VerifyStepUp(ctx context.Context, token, purpose, flowID stri
 	if !validStepUpPurpose(purpose) {
 		return auth.ErrInvalidRequest
 	}
-	return p.verifyStepUp(ctx, token, purpose, flowID, response, nil)
+	return p.verifyStepUp(ctx, token, purpose, flowID, response, nil, nil)
 }
 
-func (p *Passkeys) verifyStepUp(ctx context.Context, token, purpose, flowID string, response *protocol.CredentialAssertionResponse, target *string) error {
+func (p *Passkeys) ReauthenticationOptions(ctx context.Context, token string, request []byte) (*PasskeyAuthenticationOptions, error) {
+	if len(request) != 32 {
+		return nil, auth.ErrInvalidRequest
+	}
+	target := hex.EncodeToString(request)
+	return p.stepUpOptions(ctx, token, reauthentication, &target)
+}
+
+func (p *Passkeys) VerifyReauthentication(ctx context.Context, token, flowID string, request []byte, response *protocol.CredentialAssertionResponse, finish func(pgx.Tx, string) error) error {
+	if len(request) != 32 || finish == nil {
+		return auth.ErrInvalidRequest
+	}
+	target := hex.EncodeToString(request)
+	return p.verifyStepUp(ctx, token, reauthentication, flowID, response, &target, finish)
+}
+
+func (p *Passkeys) verifyStepUp(ctx context.Context, token, purpose, flowID string, response *protocol.CredentialAssertionResponse, target *string, finish func(pgx.Tx, string) error) error {
 	flow, err := decodeStepUpID(flowID)
 	if err != nil {
 		return auth.ErrInvalidRequest
@@ -114,7 +132,7 @@ func (p *Passkeys) verifyStepUp(ctx context.Context, token, purpose, flowID stri
 	if err := p.reserveStepUp(ctx, token, purpose, flowID, flow); err != nil {
 		return err
 	}
-	tx, digest, err := p.begin(ctx, token)
+	tx, digest, err := p.beginFor(ctx, token, purpose)
 	if err != nil {
 		return err
 	}
@@ -153,6 +171,21 @@ func (p *Passkeys) verifyStepUp(ctx context.Context, token, purpose, flowID stri
 	if _, err := tx.Exec(ctx, `UPDATE passkey_credentials SET sign_count = $2, backup_state = $3,
 		last_used_at = clock_timestamp() WHERE id = $1`, user.recordID, int64(credential.Authenticator.SignCount), credential.Flags.BackupState); err != nil {
 		return auth.ErrUnavailable
+	}
+	if finish != nil {
+		// A fresh authentication is consumed here, never converted to a management proof.
+		// 重新认证在本事务中消费，不生成管理操作证明。
+		tag, err := tx.Exec(ctx, `DELETE FROM passkey_step_up WHERE flow_id=$1 AND expires_at>clock_timestamp()`, flow)
+		if err != nil {
+			return auth.ErrUnavailable
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrPasskeyInvalidStepUp
+		}
+		if err := finish(tx, actor.userID); err != nil {
+			return err
+		}
+		return p.commitAuthorized(ctx, tx, actor, nil)
 	}
 	result, err := tx.Exec(ctx, `UPDATE passkey_step_up SET credential_id = $2,
 		expires_at = clock_timestamp() + make_interval(secs => $3)

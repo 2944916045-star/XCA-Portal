@@ -15,7 +15,7 @@ import {
 } from "./http";
 import { startTabSync, type TabSync } from "./tab-sync";
 import type { AuthClient, AuthClientOptions, AuthSnapshot } from "./types";
-import { WriteCoordinator } from "./write-coordination";
+import { pendingOperation, WriteCoordinator } from "./write-coordination";
 
 export type { AuthIdentity, AuthResult, PasskeyAuthResult } from "./http";
 export type { AuthClient, AuthClientOptions, AuthSnapshot } from "./types";
@@ -50,7 +50,7 @@ class BrowserAuthClient implements AuthClient {
   private readonly timeoutMs: number;
   private readonly browserWindow: AuthClientOptions["window"];
   private readonly browserDocument: AuthClientOptions["document"];
-  private readonly createChannel: (() => BroadcastChannel) | undefined;
+  private readonly createChannel: AuthClientOptions["createChannel"];
 
   constructor(options: AuthClientOptions) {
     this.fetcher = options.fetch ?? ((input, init) => fetch(input, init));
@@ -58,24 +58,10 @@ class BrowserAuthClient implements AuthClient {
     this.browserWindow = options.window ?? (typeof window === "undefined" ? undefined : window);
     this.browserDocument =
       options.document ?? (typeof document === "undefined" ? undefined : document);
-    // Only a cancellation correlation ID is shared across tabs, never session credentials.
-    // 跨标签仅共享取消操作 ID，不存放任何认证凭证。
-    try {
-      this.storage =
-        options.storage ?? (typeof window === "undefined" ? undefined : window.localStorage);
-    } catch {
-      this.storage = undefined;
-    }
-    try {
-      const pending = this.storage?.getItem("xca-auth-operation-v1");
-      if (pending && /^[0-9a-f-]{36}$/.test(pending)) {
-        this.uncertainOperationId = pending;
-        this.uncertainWrite = true;
-        this.snapshot.needsReconciliation = true;
-      }
-    } catch {
-      // Storage is optional; the in-memory barrier still protects the active tab.
-    }
+    const pending = pendingOperation(options.storage);
+    this.storage = pending.store;
+    this.uncertainOperationId = pending.id;
+    this.uncertainWrite = this.snapshot.needsReconciliation = pending.id !== undefined;
     this.createChannel =
       options.createChannel ??
       (this.browserWindow && typeof BroadcastChannel !== "undefined"
@@ -457,10 +443,20 @@ class BrowserAuthClient implements AuthClient {
     );
   }
 
-  async logout(signal?: AbortSignal): Promise<AuthResult<null>> {
+  notifySessionChange(): void {
+    this.tabSync?.notify(false);
+    this.reconcileTab(false);
+  }
+
+  async logout(signal?: AbortSignal, expectedUser?: string): Promise<AuthResult<null>> {
     return this.serializeWrite(async () => {
       const result = await this.settlePreviousWrite(signal);
       if (!result.ok) return result;
+      if (expectedUser !== undefined) {
+        const session = await this.getSession(signal);
+        if (!session.ok) return session;
+        if (session.value?.user_id !== expectedUser) return { ok: false, code: "invalid_request" };
+      }
       const operation = this.beginWrite(signal);
       if (!operation) return { ok: false, code: "service_unavailable" };
       try {
@@ -470,7 +466,10 @@ class BrowserAuthClient implements AuthClient {
           {},
           signal,
           this.timeoutMs,
-          { "X-XCA-Auth-Operation": operation },
+          {
+            "X-XCA-Auth-Operation": operation,
+            ...(expectedUser ? { "X-XCA-Expected-User": expectedUser } : {}),
+          },
         );
         if (response?.response.status === 204) {
           this.finishWrite(false, operation, null);

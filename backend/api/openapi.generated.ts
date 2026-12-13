@@ -747,7 +747,7 @@ export interface paths {
     put?: never;
     /**
      * Revoke the current session
-     * @description Idempotent for a missing or expired session. Interrupted writes require the durable operation-abandon barrier before a newer identity write.
+     * @description Idempotent for a missing or expired session. Interrupted writes require the durable operation-abandon barrier before a newer identity write. An expected user requires a matching active session.
      */
     post: operations["logout"];
     delete?: never;
@@ -3405,6 +3405,8 @@ export interface operations {
         Origin: components["parameters"]["Origin"];
         /** @description Fresh random UUID per verification, logout, or Passkey revocation; orders interrupted writes. */
         "X-XCA-Auth-Operation": components["parameters"]["OperationID"];
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
       };
       path?: never;
       cookie?: never;
@@ -3425,6 +3427,7 @@ export interface operations {
         content?: never;
       };
       400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["InvalidOrigin"];
       413: components["responses"]["TooLarge"];
       415: components["responses"]["InvalidRequest"];

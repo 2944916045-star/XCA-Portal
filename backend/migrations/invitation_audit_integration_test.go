@@ -25,7 +25,7 @@ func TestD3UpgradeGrantsOnlyTheTwelveGlobalPermissions(t *testing.T) {
 	if err := migrations.Up(dsn); err != nil {
 		t.Fatal(err)
 	}
-	assertMigrationVersion(t, c, 7)
+	assertMigrationVersion(t, c, 8)
 	var access, member string
 	var exact bool
 	err := c.QueryRow(ctx, `SELECT
@@ -43,7 +43,7 @@ func TestD3UpgradeGrantsOnlyTheTwelveGlobalPermissions(t *testing.T) {
 			WHEN 'access_admin' THEN 'membership_admin' ELSE 'access_admin' END WHERE permission_id=$1`, permission)
 	}
 	assertPostgresCode(t, c, "23514", `INSERT INTO permissions VALUES ('invitation.delete')`)
-	for _, version := range []int{6, 5} {
+	for _, version := range []int{7, 6, 5} {
 		if err := migrations.Down(dsn); err != nil {
 			t.Fatal(err)
 		}
@@ -78,7 +78,7 @@ func TestInvitationAuditUpgradeAndDowngradeWithLiveData(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := invitationSnapshot(t, c)
-	if err = migrations.Up(dsn); err != nil {
+	if err = migrations.MigrateTo(dsn, 7); err != nil {
 		t.Fatal(err)
 	}
 	assertMigrationVersion(t, c, 7)

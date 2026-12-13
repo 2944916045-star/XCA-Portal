@@ -12,6 +12,7 @@
 | --- | --- | --- |
 | `/etc/xca/api-staging.env` | 预览环境运行与部署变量 | `0600`，仅部署用户可读 |
 | `/etc/xca/api-staging.migrate.env` | 可选：拆分存放的 `MIGRATE_DATABASE_URL` | `0600`，仅发布阶段传入 |
+| `/etc/xca/api-staging.oidc-ops.env` | OIDC 运维专用 `XCACTL_DATABASE_URL` | `0600`，仅运行 `xcactl oidc` 时传入 |
 | `/etc/xca/api-staging.proxy.env` | EdgeOne Nitro 与 Nginx 共享的 `NUXT_BACKEND_PROXY_SECRET` | `0600`，不传入 Go 容器 |
 | `/etc/xca/api-production.env` | 正式环境预留配置 | `0600`，暂不启动 |
 | `/etc/xca/pki/ca-private/ca.key` | 私有 CA 私钥（离线保存） | `0600`，**严禁挂载到容器** |
@@ -119,11 +120,46 @@ node deploy/scripts/deploy.mjs rollback --config-file /etc/xca/api-staging.env -
 
 ## 5. 宝塔 Nginx 与 EdgeOne Makers 配置
 
-- 宝塔 Nginx：使用 [正式 API 模板](nginx/api.xcac.net.conf.template)，过渡实例使用 [预览 API 模板](nginx/api.xca.shenshijun.space.conf.template)。站点仅开放 `/api/v1/`、拒绝 `/healthz` 与 `/readyz`、禁用缓存、校验并剥离共享代理密钥。
+- 宝塔 Nginx：使用 [正式 API 模板](nginx/api.xcac.net.conf.template)，过渡实例使用 [预览 API 模板](nginx/api.xca.shenshijun.space.conf.template)。站点仅通过 HTTPS 开放 `/api/v1/`，拒绝明文请求与健康探针，禁用缓存，校验并剥离共享代理密钥。`log_format` 与 `map` 放在 `http` 上下文。`__ERROR_LOG__` 只记录脱敏后的 4xx 和 5xx 请求，站点不写可能含完整请求的原始错误日志。使用状态码与 Go 安全日志排障。
 - EdgeOne Makers：从仓库根选择 Nuxt SSR 构建，使用 [edgeone.json](../edgeone.json)：`nodeVersion` 固定 24.18.0（平台预装版本），`installCommand` 用锁定版本 Bun 执行 `--frozen-lockfile --linker hoisted`，`buildCommand` 为 `npm run build`（只调用已安装的 `nuxt build`，不使用 npm 安装依赖）。不要使用 `nuxt generate`、纯静态预设，或仅上传 `.output/public`；由 Makers 的 Nuxt 适配流程接收服务端构建及静态资源。本地与 CI 的标准入口是 `node .output/server/index.mjs`。
 - 构建时只需 Node、Bun、锁文件与源码；有 Git 提交信息时可输出公开页脚版本，无 Git 时可选 `GITHUB_SHA`。浏览器认证无需 `NUXT_PUBLIC_*`，浏览器只访问当前门户的 `/api/v1/`。
 - 服务端运行时配置见 [门户环境变量示例](../.env.example)。在 Makers 正式环境私有配置中设置 `NUXT_BACKEND_API=https://api.xcac.net`、`NUXT_BACKEND_PROXY_SECRET`（与正式 Nginx 一致）、`NUXT_SITE_NOINDEX=false`。只有确认平台覆盖访客提供的 `eo-connecting-ip` 后才设置 `NUXT_TRUST_EDGEONE_IP=true`；上线前验证真实来源与限流分桶。运行时变量不写入构建命令、客户端或构建产物。
 - Passkey 验证：Go 保持 `APP_ENV=production` 与原有 HTTPS、SMTP、数据库 TLS 及代理限制。使用 [正式 Go 模板](.env.production.example)，设置 `PUBLIC_ORIGIN=https://portal.xcac.net`、`WEBAUTHN_RP_ID=portal.xcac.net`、`WEBAUTHN_RP_NAME=XCA`；管理与登录按验收范围各自设为 `true`，并在 Nitro 私有运行时设置 `NUXT_PASSKEY_QA=true`。结束后可关闭验证入口；如需停止 Passkey 认证或管理，同时关闭对应 Go 开关。两边未显式启用时默认关闭；旧域名、预览和 localhost 的凭据不会迁移至正式 RP。
+
+## 6. OIDC 部署交接
+
+默认将 `OIDC_ISSUER`、`OIDC_KEY_ENCRYPTION_KEY` 同时留空。启用前须获授权，在隔离副本演练备份、迁移至 v8 和恢复。预览与正式环境分别使用独立的客户端、密钥、数据库和回调地址。暂停与永久下线遵循[运维规程](../docs/architecture/oidc-operations.md)，不能直接清空运行配置。
+
+- 在受控运行配置中将 `OIDC_ISSUER` 设为与 `PUBLIC_ORIGIN` 完全相同的 HTTPS 门户来源，不含路径、尾斜杠或默认端口。不得改为回源 API 地址。不要跨环境重定向协议、确认页或带授权参数的请求。
+- `OIDC_KEY_ENCRYPTION_KEY` 使用密钥管理系统独立生成的 32 字节随机数，按标准 Base64 编码。不得复用任何当前或历史 HMAC 密钥。仅 `api` 与 `xcactl` 接收此配置。加密密钥与数据库分开备份，恢复时须匹配原 Issuer 和密钥。`rotate-key` 轮换签名密钥，不更换加密密钥。
+- 由数据库管理员为每个环境单独创建无成员关系、无建库建表和角色管理权限的登录角色。按 [HBA 模板](postgres/pg_hba.tls.conf.example) 在拒绝规则前仅放行对应数据库、运维角色和实际容器子网的 `hostssl` 连接。迁移完成后在目标库执行以下预览环境授权示例。恢复不导入原授权，恢复后须重新审核并授予运维权限。
+
+```sql
+GRANT CONNECT ON DATABASE xca_staging TO xca_staging_oidc_ops;
+GRANT USAGE ON SCHEMA public TO xca_staging_oidc_ops;
+GRANT SELECT, INSERT, UPDATE ON public.oidc_clients, public.oidc_keys TO xca_staging_oidc_ops;
+GRANT SELECT, UPDATE (state) ON public.oidc_provider TO xca_staging_oidc_ops;
+GRANT SELECT (created_at, failed_at, delivered_at) ON public.oidc_outbox TO xca_staging_oidc_ops;
+```
+
+将运维角色的 `XCACTL_DATABASE_URL` 写到独立受控文件，仅在执行 `xcactl oidc` 时最后传入。与 API 使用相同数据库主机、端口和库名，连接参数仅含 `sslmode=verify-full` 与容器内 `sslrootcert` 路径。禁止借用迁移角色，禁止将运维凭据写入运行配置。
+
+首次启用时先执行 `migrate`，再通过受控终端创建签名密钥，之后才启动 API。两个环境均按 `APP_ENV=production` 校验。以下为预览环境初始化示例，操作者和原因按实际审批填写：
+
+```sh
+node deploy/scripts/deploy.mjs xcactl \
+  --config-file /etc/xca/api-staging.env \
+  --migrate-file /etc/xca/api-staging.migrate.env \
+  --config-file /etc/xca/api-staging.oidc-ops.env \
+  -- oidc rotate-key --operator shift-a --reason "Approved issuer initialization" \
+  --confirm rotate-key --allow-production
+```
+
+上线与恢复前核对以下条件：
+
+- 停止应用和运维连接，直至恢复及权限修复成功。运行角色对 `audit_events` 只读，对 `oidc_audit` 无权限。对客户端和签名密钥表只允许读取及为行锁所需的不可变标识列更新权限，不得新增、删除或修改配置。只有触发器能写入新的退出通知。使用实际角色验证这些限制与审计追加，不用数据库属主代验。
+- 将门户的 `/.well-known/openid-configuration` 和 `/.well-known/oauth-authorization-server` 交给 Nitro，分别转至 `/api/v1/oidc/` 下的同名资源。仅 `token`、`userinfo`、`revoke` 传递 `Authorization`，三者均不传 Cookie。核实代理原样返回重定向状态与 `Location`，不跟随跳转。确认 `/auth/consent` 与 `/auth/logout` 禁止缓存、发送来源地址和被嵌入。
+- 在 EdgeOne、宝塔及所有日志采集处禁用协议与确认页缓存，不记录完整请求、查询参数、正文、凭据头、`Referer` 或 `Location`。核实错误页、调试、链路追踪和安全防护日志也遵守该限制。核对后通道退出目标的 HTTPS、证书、出站访问与失败重试，按 [OIDC 运维说明](../docs/architecture/oidc-operations.md) 演练恢复和应急撤销。
 
 ## GHCR 后端镜像保留
 

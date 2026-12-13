@@ -31,6 +31,7 @@ function client(): AuthClient {
   return {
     canCoordinateWrites: async () => true,
     refreshIdentityAfterProfileUpdate: async () => undefined,
+    notifySessionChange: () => undefined,
     getSnapshot: () => ({ status: "guest", identity: null, needsReconciliation: false }),
     codeRetryAfter: () => 0,
     subscribe: () => () => undefined,

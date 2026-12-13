@@ -20,11 +20,13 @@ export default defineEventHandler(async (event) => {
   const capabilities = target
     ? await $fetch<Capabilities>(target.href, {
         headers: buildForwardHeaders({
-          getHeader: (name) => getRequestHeader(event, name),
+          pathname: target.pathname,
+          getHeader: (name) => event.headers.get(name) ?? undefined,
           peerAddress: event.node?.req?.socket?.remoteAddress,
           proxySecret: String(config.backendProxySecret ?? ""),
           trustEdgeOneIp: String(config.trustEdgeoneIp) === "true",
         }),
+        redirect: "error",
         retry: 0,
         timeout: 5_000,
       }).catch(() => undefined)

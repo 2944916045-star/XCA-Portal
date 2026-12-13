@@ -5,6 +5,7 @@ XCA Portal 是 [XAUFE-CA](https://github.com/XAUFE-CA) 官方门户。改代码�
 - [工程质量规则](docs/architecture/engineering-quality.md)：门禁、规模阈值与分级。
 - [测试注册表](docs/testing/README.md)：测试层级、执行计划与注册表核对。
 - [Go 后端](docs/architecture/backend.md)：配置、健康检查、接口定义与本地依赖。
+- [OIDC 接入](docs/architecture/oidc.md)、[密钥与退出运维](docs/architecture/oidc-operations.md)：固定同源 Issuer、协议边界和独立客户端验收。
 - [授权体系](docs/architecture/authorization.md)、[管理后台与操作审计](docs/architecture/admin.md)：事务授权、管理边界与私有数据。
 - [终端扩展接口](docs/architecture/terminal-extending.md)：修改 `app/features/terminal/` 前必读。
 - [首页入场](docs/architecture/home-intro.md)、[入场场景](docs/architecture/intro-scene.md) 与 [站点框架](docs/architecture/site-shell/README.md)：首页动画、场景绘制与站点框架。
@@ -29,6 +30,7 @@ app/                    门户应用（Nuxt 4 srcDir）
     authorization/      当前账号权限读取、状态与展示控制
     context-menu/       上下文菜单
     intro/              首页入场
+    oidc/               身份提供方的授权与退出交互
     tagline-flame/      页脚标语火焰
     terminal/           浏览器终端
   i18n/                 翻译入口与双语资源
@@ -37,7 +39,7 @@ app/                    门户应用（Nuxt 4 srcDir）
     account/admin/      个人中心内的 /admin 路由，共用侧栏、窄屏抽屉与移动端 Dock
   plugins/              客户端插件
   utils/                共享工具函数
-server/                 Nitro 服务端路由：`/api/v1/` 代理与构建期正文只读接口
+server/                 Nitro 服务端路由：`/api/v1/`、两个标准发现地址的代理与构建期正文只读接口
   api/v1/               /api/v1/ 到 Go 上游的代理
   api/documents/        构建期解析的正文只读接口
   middleware/           个人中心与管理路由的缓存、来源和索引策略
@@ -59,7 +61,7 @@ public/                 静态资产
 
 根目录配置、依赖与命令以清单和配置文件为准。环境准备、端口与共享依赖见 [工程质量规则](docs/architecture/engineering-quality.md)。
 
-扩展去向：新路由进 `app/pages/`，只做组合。新展示组件按场景进 `app/components/<场景>/`。新交互特性进 `app/features/<特性>/`，按职责分层。Nuxt 服务端路由进 `server/`：`/api/v1/` 只转发门户 API，构建期正文只读返回。Go API、认证能力与镜像构建进 `backend/`。生产与预览环境容器部署配置进 `deploy/`。新检查脚本进 `scripts/gates/` 并接入门禁。静态资产进 `public/`，结构化正文进 `content/`。Agent 过程材料进 `.agents/notes/`，可复用能力进 `.agents/skills/`。
+扩展去向：新路由进 `app/pages/`，只做组合。新展示组件按场景进 `app/components/<场景>/`。新交互特性进 `app/features/<特性>/`，按职责分层。Nuxt 服务端路由进 `server/`：`/api/v1/` 与两个标准发现地址只转发到 Go，构建期正文只读返回。OIDC 不替代门户会话，不放开跨域 Cookie 或传递应用凭据。独立测试客户端只放在 `backend/tools/oidcclient/`，不随应用发布。Go API、认证能力与镜像构建进 `backend/`。生产与预览环境容器部署配置进 `deploy/`。新检查脚本进 `scripts/gates/` 并接入门禁。静态资产进 `public/`，结构化正文进 `content/`。Agent 过程材料进 `.agents/notes/`，可复用能力进 `.agents/skills/`。
 
 子文件职责不在本文件展开，按修改范围读取目录级说明。改 `scripts/` 先读 [scripts/AGENTS.md](scripts/AGENTS.md)，改 `deploy/` 先读 [deploy/AGENTS.md](deploy/AGENTS.md)，改 `.agents/` 先读 [.agents/AGENTS.md](.agents/AGENTS.md)。测试相关改动读 [测试注册表](docs/testing/README.md)。入场、终端与站点框架改动读对应架构文档。
 

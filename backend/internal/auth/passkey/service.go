@@ -211,11 +211,19 @@ func (p *Passkeys) withMutation(ctx context.Context, token, operationID, stepUpI
 }
 
 func (p *Passkeys) begin(ctx context.Context, token string) (pgx.Tx, []byte, error) {
+	return p.beginFor(ctx, token, "")
+}
+
+func (p *Passkeys) beginFor(ctx context.Context, token, purpose string) (pgx.Tx, []byte, error) {
 	digest, ok := session.Digest(token)
 	if !ok {
 		return nil, nil, ErrPasskeyUnauthenticated
 	}
-	if !p.ManagementEnabled() || p.pool == nil {
+	enabled := p.ManagementEnabled()
+	if purpose == reauthentication {
+		enabled = p.AuthenticationEnabled()
+	}
+	if !enabled || p.pool == nil {
 		return nil, nil, auth.ErrUnavailable
 	}
 	tx, err := p.pool.Begin(ctx)

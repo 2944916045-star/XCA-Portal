@@ -1,7 +1,8 @@
 -- XCA Portal PostgreSQL 18.4 幂等安全初始化模板。
 -- 该模板创建独立目标库（如 xca_staging）以及分离的迁移角色和运行角色，不触碰现有 xca 数据库。
 -- 由 deploy/scripts/deploy.mjs pg-init 以标准输入注入占位符执行，禁止将真实密码写入命令行参数或版本库。
--- 占位符：__DB_NAME__、__MIGRATOR_ROLE__、__MIGRATOR_PASSWORD__、__APP_ROLE__、__APP_PASSWORD__
+-- The deployment tool supplies role credentials and the shared runtime privilege policy.
+-- 部署工具统一填入角色凭据与运行权限规则。
 
 \set ON_ERROR_STOP on
 
@@ -50,13 +51,9 @@ BEGIN;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "__APP_ROLE__";
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "__APP_ROLE__";
 REVOKE ALL ON TABLE public.schema_migrations FROM PUBLIC, "__APP_ROLE__";
-DO $$
-BEGIN
-  IF to_regclass('public.audit_events') IS NOT NULL THEN
-    REVOKE ALL ON TABLE public.audit_events FROM PUBLIC, "__APP_ROLE__";
-    GRANT SELECT ON TABLE public.audit_events TO "__APP_ROLE__";
-  END IF;
-END $$;
+-- Apply the same audit and OIDC restrictions as a restore before committing any grants.
+-- 提交授权前，按恢复流程相同的规则收紧审计与 OIDC 权限。
+__RUNTIME_RESTRICTIONS__
 COMMIT;
 
 -- 确保后续由迁移角色新建的业务表与序列自动向运行角色授予最小 DML 权限，无需授予 DDL。

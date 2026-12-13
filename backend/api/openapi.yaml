@@ -9,7 +9,10 @@ info:
     Contract for portal authentication, accounts, membership and administration. Private
     responses, including errors, use Cache-Control: no-store. Administration uses the current
     session; a GET body, an unsupported query parameter, or any query on a write is invalid.
-    Network errors are failures, never a successful guest session. OIDC is not implemented.
+    Network errors are failures, never a successful guest session. OIDC endpoints and
+    browser interactions (including request-bound reauthentication) are specified
+    separately in docs/architecture/oidc.md. Login OTP and management proofs cannot
+    be substituted for an OIDC reauthentication challenge.
 servers:
   - url: /
 paths:
@@ -1759,12 +1762,14 @@ paths:
       description: >-
         Idempotent for a missing or expired session. Interrupted writes require
         the durable operation-abandon barrier before a newer identity write.
+        An expected user requires a matching active session.
       security:
         - sessionCookie: []
         - {}
       parameters:
         - $ref: "#/components/parameters/Origin"
         - $ref: "#/components/parameters/OperationID"
+        - $ref: "#/components/parameters/ExpectedUser"
       requestBody:
         required: true
         content:
@@ -1782,6 +1787,8 @@ paths:
               $ref: "#/components/headers/ClearedCookie"
         "400":
           $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/AccountAuthenticationRequired"
         "403":
           $ref: "#/components/responses/InvalidOrigin"
         "413":

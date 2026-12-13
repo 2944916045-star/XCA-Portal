@@ -22,7 +22,7 @@ const (
 // reserveStepUp commits accepted charges independently of the ceremony transaction.
 // reserveStepUp 将已受理请求的额度独立于凭据验证事务提交。
 func (p *Passkeys) reserveStepUp(ctx context.Context, token, purpose, flowID string, flow []byte) error {
-	tx, digest, err := p.begin(ctx, token)
+	tx, digest, err := p.beginFor(ctx, token, purpose)
 	if err != nil {
 		return err
 	}

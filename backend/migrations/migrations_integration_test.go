@@ -63,9 +63,9 @@ func TestMigrationUpDown(t *testing.T) {
 		}
 	}
 	conn := connect(t, dsn)
-	assertMigrationVersion(t, conn, 7)
+	assertMigrationVersion(t, conn, 8)
 	assertAuthTables(t, conn, 6, 4)
-	for version := 6; version >= 2; version-- {
+	for version := 7; version >= 2; version-- {
 		if err := migrations.Down(dsn); err != nil {
 			t.Fatalf("down to %d: %v", version, err)
 		}
@@ -84,7 +84,7 @@ func TestMigrationUpDown(t *testing.T) {
 	if err := migrations.Up(dsn); err != nil {
 		t.Fatalf("up after down: %v", err)
 	}
-	assertMigrationVersion(t, conn, 7)
+	assertMigrationVersion(t, conn, 8)
 	assertAuthTables(t, conn, 6, 4)
 }
 
@@ -204,7 +204,7 @@ func TestConcurrentMigration(t *testing.T) {
 		}
 	}
 	conn := connect(t, dsn)
-	assertMigrationVersion(t, conn, 7)
+	assertMigrationVersion(t, conn, 8)
 }
 
 func TestPasskeyMigrationPreservesLegacySessionsAndFences(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/passkey"
 	az "github.com/XAUFE-CA/XCA-Portal/backend/internal/authorization"
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/internal/transport"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/passkeyhttp"
 )
 
@@ -91,7 +92,7 @@ func (h *handler) member(w http.ResponseWriter, r *http.Request, token, id, rout
 	case "options", "verify":
 		h.adminStepUp(w, r, token, route == "verify", func(raw json.RawMessage) (string, string, error) {
 			var input az.MembershipChange
-			if !exactObject(raw, memberChangeFields(&input)) {
+			if !transport.ExactObject(raw, memberChangeFields(&input)) {
 				return "", "", az.ErrInvalid
 			}
 			binding, err := h.service.MembershipBinding(ctx, token, id, input)
@@ -102,7 +103,7 @@ func (h *handler) member(w http.ResponseWriter, r *http.Request, token, id, rout
 		var proof string
 		fields := memberChangeFields(&input)
 		fields["step_up_id"] = &proof
-		if !decode(w, r, h.maxBody, fields) {
+		if !transport.DecodeObject(w, r, h.maxBody, fields) {
 			return
 		}
 		if !passkey.ValidStepUpID(proof) {
@@ -113,7 +114,7 @@ func (h *handler) member(w http.ResponseWriter, r *http.Request, token, id, rout
 		respond(w, 204, nil, err)
 	case "departments":
 		var input az.DepartmentChange
-		if !decode(w, r, h.maxBody, map[string]any{"version": &input.Version, "departments": &input.Departments, "reason": &input.Reason}) {
+		if !transport.DecodeObject(w, r, h.maxBody, map[string]any{"version": &input.Version, "departments": &input.Departments, "reason": &input.Reason}) {
 			return
 		}
 		_, err := az.WithAuthorizedWrite(ctx, h.service, token, az.DepartmentManage, az.Global(), []string{id}, func(tx az.WriteTx) (struct{}, error) { return struct{}{}, tx.ChangeDepartments(id, input) })
@@ -134,7 +135,7 @@ func (h *handler) adminStepUp(w http.ResponseWriter, r *http.Request, token stri
 	} else {
 		fields["method"] = &method
 	}
-	if !decode(w, r, h.maxBody, fields) {
+	if !transport.DecodeObject(w, r, h.maxBody, fields) {
 		return
 	}
 	if !verify && method != "email_otp" && method != "passkey" {

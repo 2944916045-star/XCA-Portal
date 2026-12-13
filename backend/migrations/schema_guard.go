@@ -26,7 +26,7 @@ func (g schemaGuard) Version() (int, bool, error) {
 	}
 	switch version {
 	case database.NilVersion, 1, 2, 3:
-	case 4, 5, 6, 7:
+	case 4, 5, 6, 7, 8:
 		err = g.checkAccountProfileVersion()
 		if err == nil && version >= 5 {
 			err = g.checkRBACSchema(version)
@@ -42,9 +42,11 @@ func (g schemaGuard) Version() (int, bool, error) {
 func (g schemaGuard) checkRBACSchema(version int) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	audit, invitations := version >= 6, version >= 7
+	audit, invitations, oidc := version >= 6, version >= 7, version >= 8
 	stage := "D3 RBAC"
-	if invitations {
+	if oidc {
+		stage = "D5 OIDC"
+	} else if invitations {
 		stage = "D4 invitation audit"
 	} else if audit {
 		stage = "D4 admin audit"
@@ -72,7 +74,10 @@ func (g schemaGuard) checkRBACSchema(version int) error {
 			return err
 		}
 	}
-	return verify(invitationStructureFingerprint, g.schema, invitations)
+	if err := verify(invitationStructureFingerprint, g.schema, invitations); err != nil {
+		return err
+	}
+	return verify(oidcStructureFingerprint, g.schema, oidc)
 }
 
 func (g schemaGuard) checkAccountProfileVersion() error {

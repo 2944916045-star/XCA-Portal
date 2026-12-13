@@ -346,6 +346,7 @@ defineExpose({
       }}</span>
     </template>
     <template #actions>
+      <slot v-if="!intro" name="actions" />
       <UiButton
         v-if="skipVisible"
         variant="ghost"

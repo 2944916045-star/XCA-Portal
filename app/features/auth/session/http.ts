@@ -47,6 +47,7 @@ export async function send(
       const response = await fetcher(path, {
         method: body === undefined ? "GET" : "POST",
         credentials: "same-origin",
+        referrerPolicy: "origin",
         cache: "no-store",
         signal: controller.signal,
         ...(body === undefined

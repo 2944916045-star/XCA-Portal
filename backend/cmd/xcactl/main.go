@@ -30,7 +30,7 @@ type options struct {
 func parseArgs(args []string) (options, error) {
 	var opts options
 	if len(args) == 0 || (args[0] != "create" && args[0] != "show" && args[0] != "revoke") {
-		return opts, errors.New("usage: xcactl create|show|revoke|rbac [options]")
+		return opts, errors.New("usage: xcactl create|show|revoke|rbac|oidc [options]")
 	}
 	opts.action = args[0]
 	flags := flag.NewFlagSet(opts.action, flag.ContinueOnError)
@@ -54,8 +54,7 @@ func parseArgs(args []string) (options, error) {
 	if opts.action != "show" {
 		opts.operator = strings.TrimSpace(opts.operator)
 		opts.reason = strings.TrimSpace(opts.reason)
-		if opts.operator == "" || opts.reason == "" || utf8.RuneCountInString(opts.operator) > 120 ||
-			utf8.RuneCountInString(opts.reason) > 240 || !audit.SafeText(opts.operator) || !audit.SafeText(opts.reason) {
+		if !validAttribution(opts.operator, opts.reason) {
 			return options{}, errors.New("valid --operator and --reason are required")
 		}
 	}
@@ -69,6 +68,11 @@ func parseArgs(args []string) (options, error) {
 	return opts, nil
 }
 
+func validAttribution(operator, reason string) bool {
+	return operator != "" && reason != "" && utf8.RuneCountInString(operator) <= 120 &&
+		utf8.RuneCountInString(reason) <= 240 && audit.SafeText(operator) && audit.SafeText(reason)
+}
+
 func main() {
 	if err := run(context.Background(), os.Args[1:], os.LookupEnv, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -77,8 +81,13 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, lookup func(string) (string, bool), out, diagnostics io.Writer) error {
-	if len(args) > 0 && args[0] == "rbac" {
-		return runRBAC(ctx, args[1:], lookup, out, diagnostics)
+	if len(args) > 0 {
+		switch args[0] {
+		case "rbac":
+			return runRBAC(ctx, args[1:], lookup, out, diagnostics)
+		case "oidc":
+			return runOIDC(ctx, args[1:], lookup, out, diagnostics)
+		}
 	}
 	opts, err := parseArgs(args)
 	if err != nil {

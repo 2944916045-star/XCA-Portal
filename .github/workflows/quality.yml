@@ -590,6 +590,11 @@ jobs:
           tar -xzf backend.tar.gz -C backend
       - name: Install Chromium and system dependencies
         run: bunx --no-install playwright install --with-deps chromium
+      - uses: actions/setup-go@v7
+        if: matrix.suite == 'browser:passkey'
+        with:
+          go-version-file: XCA-Portal/backend/go.mod
+          cache-dependency-path: XCA-Portal/backend/go.sum
       - name: Isolated auth browser suite
         env:
           AUTH_SUITE: ${{ matrix.suite }}

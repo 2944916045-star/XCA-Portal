@@ -39,7 +39,22 @@ func TestSquashedAccountMigrationRejectsIncompatibleRecordedSchemas(t *testing.T
 		{"disabled invitation trigger", "ALTER TABLE invitations DISABLE TRIGGER audit_invitation_transition", "without the expected D4 invitation audit schema", 7, 7, true},
 		{"unprotected function", "ALTER FUNCTION audit_invitation_change() RESET search_path", "without the expected D4 invitation audit schema", 7, 7, true},
 		{"audit write policy", "CREATE POLICY insert_event ON audit_events FOR INSERT WITH CHECK (true)", "without the expected D4 invitation audit schema", 7, 7, true},
-		{"future 000008", "UPDATE schema_migrations SET version = 8", "no migration found for version 8", 7, 8, true},
+		{"partial provider upgrade", "CREATE TABLE oidc_clients(id text)", "without the expected D4 invitation audit schema", 7, 7, true},
+		{"mislabelled 000008", "UPDATE schema_migrations SET version = 8", "without the expected D5 OIDC schema", 7, 8, true},
+		{"downgraded number only", "UPDATE schema_migrations SET version = 7", "without the expected D4 invitation audit schema", 8, 7, true},
+		{"missing browser binding", "ALTER TABLE oidc_logouts DROP COLUMN browser_digest", "without the expected D5 OIDC schema", 8, 8, true},
+		{"missing active signer uniqueness", "DROP INDEX oidc_keys_active", "without the expected D5 OIDC schema", 8, 8, true},
+		{"missing provider session binding", "ALTER TABLE oidc_sessions DROP CONSTRAINT oidc_sessions_session_id_user_id_fkey", "without the expected D5 OIDC schema", 8, 8, true},
+		{"disabled session revocation", "ALTER TABLE sessions DISABLE TRIGGER oidc_revoke_session", "without the expected D5 OIDC schema", 8, 8, true},
+		{"missing provider privacy check", "ALTER TABLE oidc_audit DROP CONSTRAINT oidc_audit_safe_text", "without the expected D5 OIDC schema", 8, 8, true},
+		{"readable provider audit", "GRANT SELECT ON oidc_audit TO PUBLIC", "without the expected D5 OIDC schema", 8, 8, true},
+		{"unprotected provider recorder", "GRANT EXECUTE ON FUNCTION oidc_audit_change() TO PUBLIC", "without the expected D5 OIDC schema", 8, 8, true},
+		{"provider revocation path", "ALTER FUNCTION oidc_revoke() RESET search_path", "without the expected D5 OIDC schema", 8, 8, true},
+		{"unprotected provider lifecycle", "ALTER TABLE oidc_provider DISABLE TRIGGER oidc_provider_transition", "without the expected D5 OIDC schema", 8, 8, true},
+		{"missing OTP isolation", "ALTER TABLE email_challenges DROP COLUMN reauth_request", "without the expected D5 OIDC schema", 8, 8, true},
+		{"missing authentication time", "ALTER TABLE oidc_codes DROP COLUMN reauthenticated_at", "without the expected D5 OIDC schema", 8, 8, true},
+		{"obsolete D5 layout", "DROP TABLE oidc_provider", "without the expected D5 OIDC schema", 8, 8, true},
+		{"future 000009", "UPDATE schema_migrations SET version = 9", "no migration found for version 9", 8, 9, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

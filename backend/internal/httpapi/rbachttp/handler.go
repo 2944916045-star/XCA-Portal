@@ -211,7 +211,7 @@ func (h *handler) write(w http.ResponseWriter, r *http.Request, token string) {
 		return
 	default:
 		var proof, reason string
-		if !decode(w, r, h.maxBody, map[string]any{"step_up_id": &proof, "reason": &reason}) {
+		if !transport.DecodeObject(w, r, h.maxBody, map[string]any{"step_up_id": &proof, "reason": &reason}) {
 			return
 		}
 		intent := authorization.Intent{Purpose: "rbac_revoke", AssignmentID: strings.TrimPrefix(r.URL.Path, AssignmentsPath+"/")}
@@ -222,7 +222,7 @@ func (h *handler) write(w http.ResponseWriter, r *http.Request, token string) {
 func (h *handler) grant(w http.ResponseWriter, r *http.Request, token string) {
 	var proof, reason, scope string
 	intent := authorization.Intent{Purpose: "rbac_grant"}
-	if !decode(w, r, h.maxBody, map[string]any{"user_id": &intent.UserID, "role": &intent.Role, "scope": &scope,
+	if !transport.DecodeObject(w, r, h.maxBody, map[string]any{"user_id": &intent.UserID, "role": &intent.Role, "scope": &scope,
 		"step_up_id": &proof, "reason": &reason}) {
 		return
 	}
@@ -249,7 +249,7 @@ func (h *handler) stepUp(w http.ResponseWriter, r *http.Request, token string) {
 	} else {
 		fields["method"] = &method
 	}
-	if !decode(w, r, h.maxBody, fields) {
+	if !transport.DecodeObject(w, r, h.maxBody, fields) {
 		return
 	}
 	intent := authorization.Intent{Purpose: purpose}

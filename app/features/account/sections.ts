@@ -1,6 +1,12 @@
 import { ACCOUNT_ROUTE } from "~/config/site";
 
-export const accountSections = ["overview", "profile", "organization", "security"] as const;
+export const accountSections = [
+  "overview",
+  "profile",
+  "organization",
+  "security",
+  "applications",
+] as const;
 export type AccountSection = (typeof accountSections)[number];
 
 export function accountSection(value: unknown): AccountSection {

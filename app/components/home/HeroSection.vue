@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { UiButton, UiToast } from "@neoverse-ui/vue";
 import type { VNodeRef } from "vue";
 import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
@@ -24,6 +25,7 @@ import TerminalHost from "~/features/terminal/components/TerminalHost.vue";
 import type { TerminalServices } from "~/features/terminal/core/types";
 import HeroTitle from "./HeroTitle.vue";
 import { useHeroSubtitle } from "./useHeroSubtitle";
+import { useOidcLogin } from "./useOidcLogin";
 
 const { locale, setLocale, t } = useSiteLocale();
 const route = useRoute();
@@ -170,11 +172,12 @@ const services: TerminalServices = {
   },
 };
 const session = markRaw(useTerminalSession(services));
+const { arrival, cancel, cancelFailed, resumeAfterLogin } = useOidcLogin(session);
 let terminalArrival = false;
 let terminalFocusFrame = 0;
 
 function targetsTerminal() {
-  return route.hash === `#${TERMINAL_ANCHOR}` || $invitationLink?.value?.pending;
+  return route.hash === `#${TERMINAL_ANCHOR}` || $invitationLink?.value?.pending || !!arrival.value;
 }
 
 function focusTerminalArrival() {
@@ -185,13 +188,13 @@ function focusTerminalArrival() {
 }
 
 watch(
-  [() => route.hash, phase, terminalRef, () => $invitationLink?.value],
-  ([, stage, host, link], [, , , previousLink]) => {
+  [() => route.hash, phase, terminalRef, () => $invitationLink?.value, arrival],
+  ([, stage, host, link, flow], [, , , previousLink, previousFlow]) => {
     if (!targetsTerminal()) {
       terminalArrival = false;
       return;
     }
-    if (link !== previousLink) terminalArrival = false;
+    if (link !== previousLink || flow !== previousFlow) terminalArrival = false;
     if (stage !== "ready" || !host || terminalArrival) return;
     terminalArrival = true;
     terminalFocusFrame = window.requestAnimationFrame(() => {
@@ -208,7 +211,7 @@ let unsubscribeAuth: (() => void) | undefined;
 onMounted(() => {
   restoreTerminalOnMount(session);
   const auth = getAuthClient();
-  services.auth = createTerminalAuth(auth, () => $invitationLink.value);
+  services.auth = resumeAfterLogin(createTerminalAuth(auth, () => $invitationLink.value));
   const syncAuth = (snapshot: AuthSnapshot) => {
     $invitationLink.value?.sync(snapshot);
     if (snapshot.status === "authenticated" || snapshot.status === "guest")
@@ -218,8 +221,8 @@ onMounted(() => {
   syncAuth(auth.getSnapshot());
   stopAuth = auth.start();
   watch(
-    $invitationLink,
-    (link) => {
+    [$invitationLink, arrival],
+    ([link]) => {
       link?.sync(auth.getSnapshot());
       if (targetsTerminal() && phase.value !== "ready") skipIntro();
     },
@@ -321,6 +324,13 @@ onBeforeUnmount(() => {
     </div>
     <ContextMenuHost :menu="terminalMenu" />
     <ContextMenuHost :menu="titleMenu" />
+    <UiToast
+      v-if="cancelFailed"
+      v-model:open="cancelFailed"
+      :message="t('oidc.cancelFailed')"
+      :dismiss-label="t('contextMenu.dismiss')"
+      :duration="0"
+    />
     <section
       :id="TERMINAL_ANCHOR"
       :aria-label="t('terminal.label')"
@@ -344,7 +354,22 @@ onBeforeUnmount(() => {
         :engaged="terminalEngaged"
         @skip="skipIntro"
         @expand="toggleExpanded"
-      />
+      >
+        <template #actions>
+          <UiButton
+            v-if="arrival"
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-testid="oidc-cancel"
+            :disabled="arrival.cancelling"
+            @click.stop.prevent="cancel"
+            >{{
+              t("oidc.cancel")
+            }}</UiButton
+          >
+        </template>
+      </TerminalHost>
     </section>
   </section>
 </template>

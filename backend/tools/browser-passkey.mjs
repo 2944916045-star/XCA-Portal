@@ -22,6 +22,12 @@ const label = randomBytes(5).toString("hex");
 const apiPort = 18080;
 const previewPort = 4112;
 const probePort = 4113;
+const clientPort = 4114;
+const clientOrigin = `http://127.0.0.1:${clientPort}`;
+const clientBinary = join(
+  directory,
+  process.platform === "win32" ? "oidcclient.exe" : "oidcclient",
+);
 const origin = `http://localhost:${previewPort}`;
 const env = {
   ...process.env,
@@ -39,6 +45,8 @@ const env = {
   OTP_HMAC_KEY: encodeKey(),
   RATE_LIMIT_HMAC_KEY: encodeKey(),
   PUBLIC_ORIGIN: origin,
+  OIDC_ISSUER: origin,
+  OIDC_KEY_ENCRYPTION_KEY: encodeKey(),
   TRUSTED_PROXY_CIDRS: "127.0.0.1/32,::1/128",
   PASSKEY_MANAGEMENT_ENABLED: "true",
   PASSKEY_AUTHENTICATION_ENABLED: "true",
@@ -55,6 +63,7 @@ for (const key of ["COMPOSE_FILE", "COMPOSE_PROFILES", "COMPOSE_ENV_FILES"]) del
 const compose = ["compose", "-p", project, "-f", resolve(backend, "compose.test.yaml")];
 let api;
 let preview;
+let client;
 let started = false;
 let interrupted = false;
 let cleaning = false;
@@ -85,7 +94,7 @@ function run(command, args, cwd = backend, capture = false, timeout = 180_000, c
 }
 
 async function preflight() {
-  for (const port of [15432, 12526, 18026, apiPort, previewPort, probePort]) {
+  for (const port of [15432, 12526, 18026, apiPort, previewPort, probePort, clientPort]) {
     try {
       await checkPort(port);
     } catch (error) {
@@ -158,6 +167,60 @@ function invitation(email, login) {
   return match[1].trim();
 }
 
+function oidcOperation(action, args = []) {
+  return JSON.parse(
+    run(
+      binary("xcactl"),
+      [
+        "oidc",
+        action,
+        "--operator",
+        "browser",
+        "--confirm",
+        action,
+        "--reason",
+        "Isolated browser fixture",
+        ...args,
+      ],
+      backend,
+      true,
+    ),
+  );
+}
+
+function registerClient(id, name, scopes) {
+  const result = oidcOperation("create", [
+    "--id",
+    id,
+    "--name",
+    name,
+    "--scopes",
+    scopes,
+    "--redirect-uri",
+    `${clientOrigin}/callback`,
+    "--post-logout-uri",
+    `${clientOrigin}/signed-out`,
+    "--backchannel-uri",
+    `${clientOrigin}/backchannel`,
+  ]);
+  if (result.client_id !== id || !result.client_secret) throw new Error("OIDC registration failed");
+  return result.client_secret;
+}
+
+function startClient() {
+  return spawn(clientBinary, [], {
+    cwd: directory,
+    env: {
+      APP_ENV: "test",
+      XCA_OIDC_TEST_ISSUER: origin,
+      XCA_OIDC_TEST_SECRET: registerClient("qa-client", "QA Client", "openid profile email"),
+      XCA_OIDC_TEST_ALT_SECRET: registerClient("qa-alt", "QA Alternate", "openid"),
+    },
+    stdio: "inherit",
+    windowsHide: true,
+  });
+}
+
 async function postgresContainer() {
   const id = run(
     "docker",
@@ -181,6 +244,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
     interrupted = true;
     if (api && api.exitCode === null) api.kill();
     if (preview && preview.exitCode === null) preview.kill();
+    if (client && client.exitCode === null) client.kill();
   });
 }
 
@@ -191,9 +255,11 @@ try {
     run("go", ["build", "-mod=readonly", "-trimpath", "-o", `${binDir}/`, "./cmd/..."]);
     run("bun", ["run", "build"], root);
   }
+  run("go", ["build", "-mod=readonly", "-trimpath", "-o", clientBinary, "./tools/oidcclient"]);
   started = true;
   run("docker", [...compose, "up", "-d", "--wait", "--wait-timeout", "90"]);
   run(binary("migrate"), ["up"]);
+  oidcOperation("rotate-key");
   const email = `passkey-${label}@example.invalid`;
   const alternateEmail = `passkey-alt-${label}@example.invalid`;
   const thirdEmail = `passkey-third-${label}@example.invalid`;
@@ -226,6 +292,11 @@ try {
 
   preview = startPreview(previewPort, true);
   await awaitURL(origin);
+  client = startClient();
+  client.on("error", () => {
+    interrupted = true;
+  });
+  await awaitURL(`${clientOrigin}/ready`);
   run("bun", ["scripts/tests/test-plan.ts", "run", "system", "--passkey"], root, false, 900_000, {
     ...env,
     XCA_PASSKEY_INVITATION: invitation(email, env.XCA_PASSKEY_LOGIN),
@@ -238,6 +309,7 @@ try {
   console.error(error instanceof Error ? error.message : "Unknown Passkey browser failure");
 } finally {
   cleaning = true;
+  await stopProcess(client);
   await stopProcess(preview);
   await stopProcess(api);
   if (started) {
