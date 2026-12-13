@@ -40,7 +40,9 @@ async function makeScrollable(page: Page) {
     .toBeGreaterThan(200);
 }
 
-test("the page-top header keeps the shared card radius on its bottom edge", async ({ page }) => {
+test("the desktop header detaches into a compact capsule without changing its height", async ({
+  page,
+}) => {
   await page.goto("/about");
   await expect(page.locator(".site-header")).toBeVisible();
   await makeScrollable(page);
@@ -52,9 +54,15 @@ test("the page-top header keeps the shared card radius on its bottom edge", asyn
   // 顶栏尚未收拢时，底部就已经是卡片边缘。
   await expect.poll(() => headerRadius(page)).toBe(`0px 0px ${card} ${card}`);
 
+  const header = page.locator(".site-header");
+  const attached = await header.boundingBox();
+  if (!attached) throw new Error("The page-top header must be visible");
+  expect(attached.height).toBeLessThanOrEqual(64);
+
   await page.evaluate(() => window.scrollTo({ top: 240, behavior: "instant" }));
   await expect(page.locator(".site-header-wrap")).toHaveClass(/floating/);
-  await expect.poll(() => headerRadius(page)).toBe(card);
+  await expect.poll(() => headerRadius(page)).toBe(`${attached.height / 2}px`);
+  expect((await header.boundingBox())?.height).toBe(attached.height);
 });
 
 test("the header takes the shared painted stroke instead of its own edge", async ({ page }) => {
