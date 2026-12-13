@@ -35,7 +35,9 @@ float roomFootprint = max(length(dFdx(roomUv)), length(dFdy(roomUv)));
 float roomGrain = introNoise(roomAnchor * 0.035);
 if (introSelector == 10.0 || introSelector == 17.0) {
   float weaveScale = introSelector == 10.0 ? 1.8 : 1.1;
-  float weaveFilter = 1.0 - smoothstep(0.7, 2.0, roomFootprint * weaveScale);
+  // Fade the weave before a full thread cycle fits into fewer than two pixels.
+  // 织纹的一个周期不足两个像素前逐渐滤除细节。
+  float weaveFilter = 1.0 - smoothstep(0.25, 0.5, roomFootprint * weaveScale);
   vec2 yarn = sin(roomUv * weaveScale * 6.283185);
   float weave = yarn.x * yarn.y * weaveFilter;
   roomFinish = weave * 0.055 + (roomGrain - 0.5) * 0.09;
@@ -99,15 +101,38 @@ if (introSelector > 8.5) {
     float seed = introGrain(cell);
     vec2 offset = vec2(introGrain(cell + 0.72), introGrain(cell + 0.21));
     vec2 p = fract(cells) - 0.12 - 0.76 * offset;
-    float radius = 0.036 + 0.35 * length(fwidth(cells));
-    float star = (1.0 - smoothstep(0.0, radius, length(p))) * seed * step(0.48, seed);
+    // Measure the star in screen pixels to keep its footprint round at grazing angles.
+    // 按屏幕像素计算星点距离，避免斜视顶棚时星点拉长。
+    vec2 u = dFdx(cells);
+    vec2 v = dFdy(cells);
+    float area = max(abs(u.x * v.y - u.y * v.x), 1e-7);
+    vec2 delta = vec2(p.x * v.y - p.y * v.x, p.y * u.x - p.x * u.y) / area;
+    float energy = min(0.65, 0.006 / area);
+    float star = exp(-2.25 * dot(delta, delta)) * energy * seed * step(0.48, seed);
     totalEmissiveRadiance += vec3(star * 1.45);
     float wash = length(vec2(x / 1560.0, (z - (${(AUDITORIUM.screen.z + 1380).toFixed(1)})) / 1060.0));
     bounce = vec3(0.18 * exp(-abs(wash - 1.0) * 6.0));
-  } else if (introSelector == 12.0 || introSelector == 16.0) {
+  } else if (introSelector == 12.0 || introSelector == ${SURFACE.wallBand.toFixed(1)}) {
     float graze = 1.0 - smoothstep(0.0, 2200.0, above - 650.0);
     float bevel = abs(vIntroNormal.z);
     bounce = tint * (0.1 + 0.9 * bevel * graze + 0.23 * spill);
+    if (introSelector == ${SURFACE.wallBand.toFixed(1)}) {
+      // Project both faces onto the same front plane so the strip stays continuous at the bevel.
+      // 将两面投影到同一个前缘平面，让灯带在倒角两侧保持连续。
+      float first = ${AUDITORIUM.wings.firstInner.toFixed(1)};
+      float pitch = ${AUDITORIUM.wings.pitch.toFixed(1)};
+      float wing = floor((span - first) / pitch + 0.5);
+      float front = ${AUDITORIUM.wings.firstFront.toFixed(1)} + wing * ${AUDITORIUM.wings.stagger.toFixed(1)};
+      float depth = uIntroEye.z - uIntroTravel - front;
+      vec2 ray = (vIntroWorld.xy - uIntroEye.xy) / max(uIntroEye.z - vIntroWorld.z, 1.0);
+      vec2 hit = uIntroEye.xy + ray * depth;
+      vec2 pixel = max(fwidth(ray) * depth, vec2(0.001));
+      float dx = abs(hit.x - ${JOURNEY.roadX.toFixed(1)}) - first - wing * pitch;
+      float dy = hit.y - ${(AUDITORIUM.ceiling + 612).toFixed(1)} - wing * 150.0;
+      float strip = smoothstep(-pixel.x, pixel.x, dx + 2.5) - smoothstep(-pixel.x, pixel.x, dx - 2.5);
+      float ends = smoothstep(-pixel.y, pixel.y, dy) - smoothstep(-pixel.y, pixel.y, dy - 2580.0 + wing * 280.0);
+      totalEmissiveRadiance += mix(vec3(1.0), uRoomLight, 0.58) * strip * ends * mix(0.14, 1.23, strip);
+    }
   } else if (introSelector == 13.0 || introSelector == 10.0) {
     float rim = pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 2.0);
     bounce = tint * (0.036 + 0.17 * rim + 0.12 * max(vIntroNormal.y, 0.0));

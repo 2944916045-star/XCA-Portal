@@ -12,6 +12,7 @@ import {
   type WebGLRenderer,
   WebGLRenderTarget,
 } from "three";
+import { computeCitySamples } from "../intro-renderer-sync";
 
 export interface CityLayer {
   target: WebGLRenderTarget;
@@ -145,9 +146,12 @@ function initializeTargets(renderer: WebGLRenderer, targets: readonly WebGLRende
 function createTargets(renderer: WebGLRenderer, width: number, height: number) {
   const gl = renderer.getContext();
   if (!(gl instanceof WebGL2RenderingContext)) throw new Error("Intro city requires WebGL2");
-  const supported: unknown = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
-  const samples =
-    supported instanceof Int32Array ? (supported.find((count) => count > 0 && count <= 2) ?? 0) : 0;
+  const samples = computeCitySamples(
+    gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES),
+    gl.getInternalformatParameter(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, gl.SAMPLES),
+    width,
+    height,
+  );
   const target = createTarget(1, 1, true, samples);
   target.texture.name = "intro.city";
   const targets = [

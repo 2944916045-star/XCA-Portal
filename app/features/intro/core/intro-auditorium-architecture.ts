@@ -15,6 +15,12 @@ export const AUDITORIUM = {
   stageFront: SCREEN_Z + 1100,
   stageHalfWidth: 2750,
   stageY: STAGE_Y,
+  wings: {
+    firstInner: 2197,
+    pitch: 202,
+    firstFront: SCREEN_Z - 145,
+    stagger: 345,
+  },
   screen: {
     x: JOURNEY.roadX,
     y: -180 - SCREEN_HEIGHT / 2,
@@ -163,7 +169,7 @@ function seatingBays(add: AddObject, side: number) {
 }
 
 function stageWing(add: AddObject, side: number) {
-  const { back, ceiling, stageY, stageFront, floorY } = AUDITORIUM;
+  const { wings, ceiling, stageY, stageFront, floorY } = AUDITORIUM;
   const x = JOURNEY.roadX;
   add(
     `stage-spot-aperture.${side}`,
@@ -173,22 +179,17 @@ function stageWing(add: AddObject, side: number) {
     { axis: "y", radius: 31, bevel: 8 },
   );
   for (let i = 0; i < 5; i++) {
-    const center = x + side * (2300 + i * 202);
-    const z = back + 455 + i * 345;
+    const inner = wings.firstInner + i * wings.pitch;
+    const width = 206;
+    const left = x + side * inner - (side < 0 ? width : 0);
+    const z = wings.firstFront + i * wings.stagger;
     const top = ceiling + 86;
     const bottom = i < 2 ? stageY : floorY;
-    add(`stage-wing.${side}.${i}`, [center - 103, top, z], [206, bottom - top, 390], "wallBand", {
+    add(`stage-wing.${side}.${i}`, [left, top, z], [width, bottom - top, 390], "wallBand", {
       axis: "z",
       radius: 16,
       bevel: 6,
     });
-    add(
-      `wing-light.${side}.${i}`,
-      [center - side * 101 - 3.5, ceiling + 612 + i * 150, z - 10],
-      [7, 2580 - i * 280, 10],
-      "cove",
-      { axis: "y", radius: 3.5, bevel: 1 },
-    );
   }
 }
 

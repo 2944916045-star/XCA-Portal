@@ -12,7 +12,11 @@ import { AUDITORIUM, AUDITORIUM_MATERIAL } from "../../core/intro-auditorium";
 import { JOURNEY } from "../../core/intro-geometry";
 import { AUDITORIUM_MESH } from "../auditorium/intro-auditorium-mesh";
 import { createRoomLight } from "../environment/intro-scene-lighting";
-import { classifyIntroRenderer, computeIntroPixelRatio } from "../intro-renderer-sync";
+import {
+  classifyIntroRenderer,
+  computeCitySamples,
+  computeIntroPixelRatio,
+} from "../intro-renderer-sync";
 import { createIntroCamera, createIntroScene } from "./intro-scene";
 
 function cssMatrix(matrix: Matrix4): DOMMatrixReadOnly {
@@ -247,4 +251,16 @@ test("later shots bound buffer size by tier and texture limit", () => {
 
   expect(computeIntroPixelRatio(4096, 1024, 2, 4096, "discrete", "scene")).toBe(1);
   expect(computeIntroPixelRatio(8192, 1024, 2, 4096, "discrete", "scene")).toBe(0.5);
+});
+
+test("city edges use matching HDR and depth samples within the scene budget", () => {
+  const counts = new Int32Array([8, 4, 2, 1]);
+  const fourOnly = new Int32Array([4]);
+  expect(computeCitySamples(fourOnly, fourOnly, 1177, 662)).toBe(4);
+  expect(computeCitySamples(counts, counts, 1920, 1080)).toBe(4);
+  expect(computeCitySamples(counts, counts, 3200, 2000)).toBe(2);
+  expect(computeCitySamples(fourOnly, fourOnly, 3200, 2000)).toBe(0);
+  expect(computeCitySamples(counts, new Int32Array([2]), 1440, 900)).toBe(2);
+  expect(computeCitySamples(fourOnly, new Int32Array([2]), 1440, 900)).toBe(0);
+  expect(computeCitySamples(null, counts, 1440, 900)).toBe(0);
 });

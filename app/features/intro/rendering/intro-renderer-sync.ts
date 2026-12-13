@@ -44,6 +44,18 @@ export function computeIntroPixelRatio(
   return Math.min(nativeRatio, discrete ? 2 : 1, Math.sqrt(maxPixels / (safeWidth * safeHeight)));
 }
 
+// Keep the peak allocation of two samples per pixel at the largest scene size.
+// 沿用最大场景每像素两次采样的总预算。
+export function computeCitySamples(color: unknown, depth: unknown, width: number, height: number) {
+  if (!(color instanceof Int32Array) || !(depth instanceof Int32Array)) return 0;
+  const pixels = Math.floor(width) * Math.floor(height);
+  for (const count of [4, 2]) {
+    if (pixels * count > DISCRETE_MAX_PIXELS * 2) continue;
+    if (color.includes(count) && depth.includes(count)) return count;
+  }
+  return 0;
+}
+
 /**
  * Size the main canvas for the mark and return the budget for the city and later shots.
  * 按标识设置主画布尺寸，并返回城市离屏层与后续分镜的像素预算。

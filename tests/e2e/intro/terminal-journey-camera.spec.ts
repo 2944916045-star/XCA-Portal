@@ -1,6 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
+import { AUDITORIUM } from "../../../app/features/intro/core/intro-auditorium";
 import {
   advanceToScreen,
+  approachPositions,
   expectCenteredTerminal,
   expectStageGlass,
   freezeApproach,
@@ -51,6 +53,61 @@ async function expectAuditoriumFrame(page: Page, fraction: number, previousWidth
   expect(width).toBeGreaterThan(previousWidth);
   return width;
 }
+
+test("stage wing lights stay lit during subpixel camera motion @cinematic", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await setThemePreference(page, "dark");
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".xca-ca-intro")).toHaveAttribute("data-journey", "approach", {
+    timeout: SCENE_TIMEOUT,
+  });
+  const [start] = await approachPositions(page, [AUDITORIUM.entrance - 440]);
+  if (start === undefined) throw new Error("Missing auditorium camera position");
+  const canvas = page.locator("canvas.xca-ca-intro__mesh");
+  const rows: number[][] = [];
+  for (let step = 0; step < 16; step++) {
+    await freezeApproach(page, start + step / 8000);
+    rows.push(
+      await canvas.evaluate(async (element: HTMLCanvasElement) => {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        const gl = element.getContext("webgl2");
+        if (!gl || gl.isContextLost()) throw new Error("Journey WebGL context required");
+        const width = gl.drawingBufferWidth;
+        const pixels = new Uint8Array(width * 4);
+        gl.readPixels(
+          0,
+          Math.floor(gl.drawingBufferHeight * 0.68),
+          width,
+          1,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          pixels,
+        );
+        return Array.from(pixels.filter((_, index) => index % 4 === 1));
+      }),
+    );
+  }
+  // A moving edge may brighten or darken a pixel, but should not flash and immediately reverse.
+  // 移动的边缘可以逐渐变亮或变暗，同一像素不应在一帧内闪亮又熄灭。
+  const width = rows[0]?.length ?? 0;
+  for (const side of [0, 1]) {
+    let reversal = 0;
+    let peak = 0;
+    for (let x = Math.floor(width * 0.12); x < width * 0.29; x++) {
+      const column = side ? width - 1 - x : x;
+      for (let i = 1; i < rows.length - 1; i++) {
+        const value = rows[i]?.[column] ?? 0;
+        const before = value - (rows[i - 1]?.[column] ?? 0);
+        const after = value - (rows[i + 1]?.[column] ?? 0);
+        peak = Math.max(peak, value);
+        if (before * after > 0)
+          reversal = Math.max(reversal, Math.min(Math.abs(before), Math.abs(after)));
+      }
+    }
+    expect(peak).toBeGreaterThan(125);
+    expect(reversal).toBeLessThan(24);
+  }
+});
 
 for (const mode of [
   { width: 1440, height: 900, theme: "dark", dpr: 1 },
