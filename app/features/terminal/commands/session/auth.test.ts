@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { AuthClient } from "../../../auth/session/client";
+import { InvitationLink } from "../../../auth/session/invitation-link";
 import { createTerminalAuth } from "../../client-auth";
 import { TerminalSession } from "../../core/session";
 import type { AuthGateway, TerminalServices } from "../../core/types";
@@ -19,18 +20,24 @@ function sessionWith(auth: AuthGateway): TerminalSession {
   return session;
 }
 
-const identity = { user: "member", label: "Member" };
+const identity = {
+  user_id: "4ebd5cc3-83e4-437f-92ab-505adaee1148",
+  user: "member",
+  label: "Member",
+};
 const failure = { ok: false, code: "service_unavailable" } as const;
 
 function client(): AuthClient {
   return {
     canCoordinateWrites: async () => true,
     refreshIdentityAfterProfileUpdate: async () => undefined,
+    notifySessionChange: () => undefined,
     getSnapshot: () => ({ status: "guest", identity: null, needsReconciliation: false }),
     codeRetryAfter: () => 0,
     subscribe: () => () => undefined,
     start: () => () => undefined,
     getSession: async () => ({ ok: true, value: null }),
+    revalidateSession: async () => ({ ok: true, value: null }),
     requestCode: async () => ({
       ok: true,
       value: { flow_id: "flow", expires_at: "2030-01-01T00:00:00Z" },
@@ -60,7 +67,7 @@ function menu(session: TerminalSession) {
   return interaction;
 }
 
-test("login keeps invitation and OTP out of transcript, history and completion", async () => {
+test("login keeps invitation and OTP out of transcript, history, draft and completion", async () => {
   const api = client();
   let sentInvitation = "";
   let sentCode = "";
@@ -93,7 +100,103 @@ test("login keeps invitation and OTP out of transcript, history and completion",
   expect(visible).not.toContain("123456");
   expect(visible).not.toContain("member@example.test");
   expect(session.history).toEqual(["login"]);
+  expect(session.draft).toBe("");
   expect(session.complete("log")).not.toContain("login");
+});
+
+test("linked activation requires the invitation choice and email confirmation before OTP", async () => {
+  const api = client();
+  const token = "a".repeat(43);
+  const link = new InvitationLink(token);
+  const requests: unknown[] = [];
+  const request = api.requestCode;
+  api.requestCode = (input, signal) => {
+    requests.push(input);
+    return request(input, signal);
+  };
+  const session = sessionWith(createTerminalAuth(api, () => link));
+  const login = session.execute("login");
+  await tick();
+  const methods = menu(session);
+  expect(methods.items.find((item) => item.id === "invitation")?.label).toContain("link");
+  expect(requests).toEqual([]);
+  methods.select("invitation");
+  await tick();
+  expect(prompt(session).kind).toBe("text");
+  expect(requests).toEqual([]);
+  prompt(session).submit("member@example.test");
+  await tick();
+  expect(requests).toEqual([{ email: "member@example.test", invitation: token }]);
+  expect(link.pending).toBe(false);
+  expect(prompt(session).kind).toBe("otp");
+  prompt(session).submit("123456");
+  await login;
+  expect(session.identity().user).toBe("member");
+  expect(JSON.stringify([session.draft, session.history, session.entries])).not.toContain(token);
+  expect(session.history).toEqual(["login"]);
+});
+
+test("cancelling linked activation or choosing another method restores manual invitation entry", async () => {
+  for (const method of ["invitation", "existing"]) {
+    const api = client();
+    const link = new InvitationLink("a".repeat(43));
+    const session = sessionWith(createTerminalAuth(api, () => link));
+    const login = session.execute("login");
+    await tick();
+    menu(session).select(method);
+    await tick();
+    expect(link.pending).toBe(method === "invitation");
+    session.cancel();
+    await login;
+    expect(link.pending).toBe(false);
+    const retry = session.execute("login");
+    await tick();
+    menu(session).select("invitation");
+    await tick();
+    prompt(session).submit("member@example.test");
+    await tick();
+    expect(prompt(session).kind).toBe("secret");
+    session.cancel();
+    await retry;
+  }
+});
+
+test("cancellation clears a link even before the session check settles", async () => {
+  const api = client();
+  const pending = Promise.withResolvers<{ ok: true; value: null }>();
+  api.getSession = () => pending.promise;
+  const link = new InvitationLink("a".repeat(43));
+  const session = sessionWith(createTerminalAuth(api, () => link));
+  const login = session.execute("login");
+  session.cancel();
+  expect(link.take()).toBeUndefined();
+  pending.resolve({ ok: true, value: null });
+  await login;
+  expect(session.interaction).toBeNull();
+});
+
+test("invalidating a link at the email prompt never sends OTP or takes a replacement", async () => {
+  const api = client();
+  let requests = 0;
+  api.requestCode = async () => {
+    requests++;
+    return failure;
+  };
+  let current = new InvitationLink("a".repeat(43));
+  const session = sessionWith(createTerminalAuth(api, () => current));
+  const login = session.execute("login");
+  await tick();
+  menu(session).select("invitation");
+  await tick();
+  current.clear();
+  current = new InvitationLink("b".repeat(43));
+  prompt(session).submit("member@example.test");
+  await login;
+  expect(requests).toBe(0);
+  expect(current.pending).toBe(true);
+  api.logout = async () => failure;
+  await session.execute("logout");
+  expect(current.pending).toBe(false);
 });
 
 test("login records only its canonical name, never supplied arguments", async () => {

@@ -1,3 +1,20 @@
+import type { AuthClientOptions } from "./types";
+
+// Only a cancellation correlation ID is shared across tabs, never session credentials.
+// 跨标签仅共享取消操作 ID，不存放任何认证凭证。
+export function pendingOperation(storage: AuthClientOptions["storage"]) {
+  let store = storage;
+  try {
+    store ??= typeof window === "undefined" ? undefined : window.localStorage;
+    const id = store?.getItem("xca-auth-operation-v1");
+    if (id && /^[0-9a-f-]{36}$/.test(id)) return { store, id };
+  } catch {
+    // Storage is optional; the in-memory barrier still protects the active tab.
+    // 存储不可用时仍由内存中的记录保护当前标签页。
+  }
+  return { store, id: undefined };
+}
+
 const WRITE_LOCK = "xca-auth-identity-write-v1";
 const PROBE_LOCK = "xca-auth-coordination-probe-v1";
 

@@ -1,4 +1,5 @@
 import type { components } from "../../../backend/api/openapi.generated";
+import { isUUID } from "../../utils/uuid";
 import { avatarStyle, type ProfileInput } from "./profile";
 
 export type AccountProfile = components["schemas"]["AccountProfile"];
@@ -71,7 +72,7 @@ function accountFrom(value: unknown): AccountOverview | undefined {
   const profile = profileFrom(value.profile);
   const membership = membershipFrom(value.membership);
   if (
-    typeof id !== "string" ||
+    !isUUID(id) ||
     typeof login_name !== "string" ||
     (status !== "active" && status !== "disabled") ||
     (authentication_method !== "email_otp" &&

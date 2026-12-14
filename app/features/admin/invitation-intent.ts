@@ -1,0 +1,122 @@
+import type { components } from "../../../backend/api/openapi.generated";
+import { isUUID } from "../../utils/uuid";
+import { validAdminReason } from "../authorization/reason";
+import type { Invitation } from "./invitation-records";
+
+type Schema = components["schemas"];
+export interface InvitationDraft {
+  email: string;
+  login: string;
+  display: string;
+  ttl: string;
+  unit: string;
+  reason: string;
+}
+
+type Creation = Readonly<{
+  kind: "create";
+  actor: string;
+  target: Readonly<Schema["InvitationCreateTarget"]>;
+  duration: string;
+  unit: LifetimeUnit;
+}>;
+type Revocation = Readonly<{
+  kind: "revoke";
+  actor: string;
+  target: Readonly<Schema["InvitationRevokeTarget"]>;
+  login: string;
+  masked: string;
+}>;
+export type InvitationIntent = Creation | Revocation;
+
+const reserved = [
+  "guest",
+  "anonymous",
+  "admin",
+  "administrator",
+  "root",
+  "system",
+  "support",
+  "null",
+];
+const factors = {
+  hours: 3600000000,
+  days: 86400000000,
+  minutes: 60000000,
+  seconds: 1000000,
+  microseconds: 1,
+};
+type LifetimeUnit = keyof typeof factors;
+export const lifetimeUnits = Object.keys(factors) as LifetimeUnit[];
+
+function lifetime(duration: string, unit: string) {
+  const key = lifetimeUnits.find((k) => k === unit);
+  if (!key || !/^\d{1,14}$/.test(duration)) return;
+  const us = Number(duration) * factors[key];
+  if (us >= 1 && us <= 31536000000000) return { us, unit: key };
+}
+
+// D1 remains authoritative for address parsing and uniqueness; reject invalid dot atoms before the prompt.
+// 邮箱解析和唯一性以 D1 为准，确认前先拒绝明显不合法的点分地址。
+function validEmail(email: string) {
+  if (email.length > 254 || !/^[!-~]+$/.test(email)) return false;
+  const parts = email.split("@");
+  const [local, domain] = parts;
+  if (parts.length !== 2 || !local || !domain) return false;
+  const atom = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+$/;
+  return (
+    local.split(".").every((part) => atom.test(part)) &&
+    (domain.split(".").every((part) => atom.test(part)) || /^\[[0-9a-f:.]+\]$/.test(domain))
+  );
+}
+
+export function invitationFields(draft: InvitationDraft) {
+  const email = draft.email.trim().toLowerCase();
+  const login = draft.login.trim().toLowerCase();
+  const display = draft.display.trim();
+  return {
+    email: validEmail(email) ? email : undefined,
+    login:
+      /^[a-z0-9][a-z0-9_-]{0,127}$/.test(login) && !reserved.includes(login) ? login : undefined,
+    display: /^[^\p{Cc}\p{Cf}\p{Cs}]{1,128}$/u.test(display) ? display : undefined,
+    ttl: lifetime(draft.ttl.trim(), draft.unit),
+    reason: validAdminReason(draft.reason) ? draft.reason.trim() : undefined,
+  };
+}
+
+export function captureCreation(actor: string, draft: InvitationDraft): Creation | undefined {
+  const { email, login, display, ttl, reason } = invitationFields(draft);
+  if (!isUUID(actor) || !email || !login || !display || !ttl || !reason) return;
+  const target = Object.freeze({
+    email,
+    login_name: login,
+    display_name: display,
+    ttl_us: ttl.us,
+    reason,
+    request_id: crypto.randomUUID(),
+  });
+  return Object.freeze({
+    kind: "create",
+    actor,
+    target,
+    duration: draft.ttl.trim(),
+    unit: ttl.unit,
+  });
+}
+
+export function captureRevocation(
+  actor: string,
+  row: Invitation,
+  input: string,
+): Revocation | undefined {
+  if (!isUUID(actor) || !isUUID(row.id) || row.status !== "active" || !validAdminReason(input))
+    return;
+  const target = Object.freeze({ invitation_id: row.id, reason: input.trim() });
+  return Object.freeze({
+    kind: "revoke",
+    actor,
+    target,
+    login: row.login_name,
+    masked: row.masked_email,
+  });
+}

@@ -29,6 +29,13 @@ export default defineConfig({
   use: {
     baseURL,
     browserName: "chromium",
+    launchOptions: process.env.XCA_AUTH_LIVE
+      ? {
+          args: [
+            "--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND",
+          ],
+        }
+      : undefined,
     // Verification runs headless Chromium on every platform, including Windows.
     // 验证统一使用无头 Chromium，Windows 也不例外。
     headless: true,

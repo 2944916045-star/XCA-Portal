@@ -2,7 +2,15 @@ import type { Page } from "@playwright/test";
 import { AUDITORIUM, AUDITORIUM_MATERIAL } from "../../../app/features/intro/core/intro-auditorium";
 import { ARRIVAL_ENTRY, JOURNEY } from "../../../app/features/intro/core/intro-geometry";
 
-type ProbeRect = readonly [left: number, top: number, right: number, bottom: number];
+interface PortalMask {
+  halfWidth: number;
+  top: number;
+  bottom: number;
+  centerY: number;
+  innerX: number;
+  innerY: number;
+  radius: number;
+}
 export interface RoomPortalProbe {
   eyeZ: number;
   roadX: number;
@@ -11,7 +19,7 @@ export interface RoomPortalProbe {
   vertices: number[];
   levels: number[];
   growth: number;
-  masks: ProbeRect[];
+  masks: PortalMask[];
   expected: number[];
   tolerance: number[];
 }
@@ -34,6 +42,18 @@ declare global {
   }
 }
 
+// Intersect each circular chord with the wall and viewport at the pixel centre.
+// 按像素中心逐行求圆弦与墙面、视口的交集。
+function coveredPixels(mask: PortalMask) {
+  let count = 0;
+  for (let y = Math.ceil(mask.top - 0.5) + 0.5; y <= mask.bottom; y++) {
+    const dy = Math.max(0, Math.abs(y - mask.centerY) - mask.innerY);
+    const chord = mask.innerX + Math.sqrt(Math.max(0, mask.radius ** 2 - dy ** 2));
+    count += 2 * Math.floor(Math.min(mask.halfWidth, chord) + 0.5);
+  }
+  return count;
+}
+
 export function roomPortalProbe(
   eyeZ: number,
   levels: number[],
@@ -41,35 +61,28 @@ export function roomPortalProbe(
   planeZ: number = AUDITORIUM.back,
 ): RoomPortalProbe {
   const { floorY, roadX, perspective } = JOURNEY;
-  const { front, width, height } = ARRIVAL_ENTRY;
+  const { front, width, height, radius } = ARRIVAL_ENTRY;
   const scale = perspective / (eyeZ - planeZ);
-  const wall: ProbeRect = [
-    256 - AUDITORIUM.halfWidth * scale,
-    256 + AUDITORIUM.ceiling * scale,
-    256 + AUDITORIUM.halfWidth * scale,
-    256 + floorY * scale,
-  ];
   const outside = eyeZ > front;
   const gateScale = outside ? perspective / (eyeZ - front) : 0;
-  const masks = levels.map((level): ProbeRect => {
-    if (outside && (level === 0 || planeZ > front)) return [0, 0, 0, 0];
-    const halfWidth = outside ? (width * level * gateScale) / 2 : Infinity;
-    const halfHeight = outside ? (height * level * gateScale) / 2 : Infinity;
-    const y = outside ? (floorY - height / 2) * gateScale : 0;
-    return [
-      Math.max(0, wall[0], 256 - halfWidth),
-      Math.max(0, wall[1], 256 + y - halfHeight),
-      Math.min(512, wall[2], 256 + halfWidth),
-      Math.min(512, wall[3], 256 + y + halfHeight),
-    ];
+  const centerY = 256 + (floorY - height / 2) * gateScale;
+  const masks = levels.map((level): PortalMask => {
+    const opening = planeZ > front ? 0 : level * gateScale;
+    const halfWidth = outside ? (width / 2) * opening : 256;
+    const halfHeight = outside ? (height / 2) * opening : 256;
+    return {
+      halfWidth: Math.min(256, AUDITORIUM.halfWidth * scale, halfWidth),
+      top: Math.max(0, 256 + AUDITORIUM.ceiling * scale, centerY - halfHeight),
+      bottom: Math.min(512, 256 + floorY * scale, centerY + halfHeight),
+      centerY,
+      innerX: halfWidth - radius * opening,
+      innerY: halfHeight - radius * opening,
+      radius: radius * opening,
+    };
   });
-  const expected = masks.map(
-    ([left, top, right, bottom]) =>
-      Math.max(0, Math.floor(right - 0.5) - Math.ceil(left - 0.5) + 1) *
-      Math.max(0, Math.floor(bottom - 0.5) - Math.ceil(top - 0.5) + 1),
-  );
+  const expected = masks.map(coveredPixels);
   const tolerance = masks.map(
-    ([left, top, right, bottom]) => 2 * (Math.max(0, right - left) + Math.max(0, bottom - top)) + 4,
+    ({ halfWidth, top, bottom }) => 2 * (2 * halfWidth + Math.max(0, bottom - top)) + 4,
   );
   const vertices = [
     [roadX - AUDITORIUM.halfWidth, AUDITORIUM.ceiling, planeZ],
@@ -329,7 +342,15 @@ function drawRoomPortal(probe: RoomPortalProbe) {
       const pixel = (index - 3) / 4,
         x = (pixel % 512) + 0.5;
       const y = 512 - Math.floor(pixel / 512) - 0.5;
-      if (x < mask[0] - 1 || x > mask[2] + 1 || y < mask[1] - 1 || y > mask[3] + 1) outside++;
+      const dx = Math.max(0, Math.abs(x - 256) - mask.innerX);
+      const dy = Math.max(0, Math.abs(y - mask.centerY) - mask.innerY);
+      if (
+        Math.abs(x - 256) > mask.halfWidth + 1 ||
+        y < mask.top - 1 ||
+        y > mask.bottom + 1 ||
+        dx * dx + dy * dy > (mask.radius + 1) ** 2
+      )
+        outside++;
     }
     return { covered, partial, outside };
   });

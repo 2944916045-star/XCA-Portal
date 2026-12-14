@@ -20,6 +20,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+const latestMigration = 11
+
 func connect(t *testing.T, dsn string) *pgx.Conn {
 	t.Helper()
 	conn, err := pgx.Connect(context.Background(), dsn)
@@ -51,6 +53,10 @@ func assertAuthTables(t *testing.T, conn *pgx.Conn, wantLegacy, wantPasskey int)
 	}
 }
 
+func migrateToD2(dsn string) error {
+	return migrations.MigrateTo(dsn, 4)
+}
+
 func TestMigrationUpDown(t *testing.T) {
 	dsn := testdb.New(t)
 	for i := range 2 {
@@ -59,20 +65,14 @@ func TestMigrationUpDown(t *testing.T) {
 		}
 	}
 	conn := connect(t, dsn)
-	assertMigrationVersion(t, conn, 6)
+	assertMigrationVersion(t, conn, latestMigration)
 	assertAuthTables(t, conn, 6, 4)
-	if err := migrations.Down(dsn); err != nil {
-		t.Fatalf("down gallery: %v", err)
+	for version := latestMigration - 1; version >= 2; version-- {
+		if err := migrations.Down(dsn); err != nil {
+			t.Fatalf("down to %d: %v", version, err)
+		}
+		assertMigrationVersion(t, conn, version)
 	}
-	assertMigrationVersion(t, conn, 4)
-	if err := migrations.Down(dsn); err != nil {
-		t.Fatalf("down account: %v", err)
-	}
-	assertMigrationVersion(t, conn, 3)
-	if err := migrations.Down(dsn); err != nil {
-		t.Fatal(err)
-	}
-	assertMigrationVersion(t, conn, 2)
 	assertAuthTables(t, conn, 6, 3)
 	if err := migrations.Down(dsn); err != nil {
 		t.Fatalf("down to legacy schema: %v", err)
@@ -86,7 +86,7 @@ func TestMigrationUpDown(t *testing.T) {
 	if err := migrations.Up(dsn); err != nil {
 		t.Fatalf("up after down: %v", err)
 	}
-	assertMigrationVersion(t, conn, 6)
+	assertMigrationVersion(t, conn, latestMigration)
 	assertAuthTables(t, conn, 6, 4)
 }
 
@@ -206,18 +206,16 @@ func TestConcurrentMigration(t *testing.T) {
 		}
 	}
 	conn := connect(t, dsn)
-	assertMigrationVersion(t, conn, 6)
+	assertMigrationVersion(t, conn, latestMigration)
 }
 
 func TestPasskeyMigrationPreservesLegacySessionsAndFences(t *testing.T) {
 	dsn := testdb.New(t)
-	if err := migrations.Up(dsn); err != nil {
+	if err := migrateToD2(dsn); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		if err := migrations.Down(dsn); err != nil {
-			t.Fatal(err)
-		}
+	if err := migrations.Down(dsn); err != nil {
+		t.Fatal(err)
 	}
 	conn := connect(t, dsn)
 	assertMigrationVersion(t, conn, 3)
@@ -249,10 +247,10 @@ func TestPasskeyMigrationPreservesLegacySessionsAndFences(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := migrations.Up(dsn); err != nil {
+	if err := migrateToD2(dsn); err != nil {
 		t.Fatal(err)
 	}
-	assertMigrationVersion(t, conn, 6)
+	assertMigrationVersion(t, conn, 4)
 	var otpVerifiedAt *time.Time
 	if err := conn.QueryRow(ctx, `SELECT otp_verified_at FROM sessions WHERE id = $1`, sessionID).
 		Scan(&otpVerifiedAt); err != nil || otpVerifiedAt != nil {
@@ -271,10 +269,8 @@ func TestPasskeyMigrationPreservesLegacySessionsAndFences(t *testing.T) {
 	SELECT operation.id, $2, credential.id, 'registration' FROM operation CROSS JOIN credential`, manageID, digest[:], sessionID); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		if err := migrations.Down(dsn); err != nil {
-			t.Fatal(err)
-		}
+	if err := migrations.Down(dsn); err != nil {
+		t.Fatal(err)
 	}
 	assertMigrationVersion(t, conn, 3)
 	if err := migrations.Down(dsn); err != nil {

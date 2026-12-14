@@ -1,12 +1,18 @@
 <script setup lang="ts">
-import { UiBadge, UiButton, UiCard } from "@neoverse-ui/vue";
+import { UiBadge, UiCard, UiTag } from "@neoverse-ui/vue";
 import { onMounted, watch } from "vue";
-import AccountAvatar from "~/components/account/AccountAvatar.vue";
+import AccountPermissions from "~/components/account/AccountPermissions.vue";
+import SiteIcon from "~/components/site/SiteIcon.vue";
 import { usePasskeyInventory } from "~/composables/usePasskeyInventory";
 import type { AccountOverview } from "~/features/account/client";
+import type { PermissionController } from "~/features/authorization/controller";
 
-const props = defineProps<{ info: AccountOverview; management?: boolean }>();
-const emit = defineEmits<{ open: [section: "profile" | "organization" | "security"] }>();
+const props = defineProps<{
+  info: AccountOverview;
+  management?: boolean;
+  checkingCapabilities: boolean;
+  permissions: PermissionController;
+}>();
 const inventory = usePasskeyInventory(
   () => props.info.account.id,
   () => props.management === true,
@@ -29,89 +35,93 @@ function format(value: string) {
 </script>
 
 <template>
-  <UiCard as="section" surface="auto" class="account-content" data-testid="account-overview">
-    <div class="account-content__lead">
-      <AccountAvatar :name="info.profile.display_name" :style-key="info.profile.avatar_style" />
-      <h2 class="account-content__break">{{ info.profile.display_name }}</h2>
-    </div>
-    <dl class="account-content__facts">
-      <div>
-        <dt>{{ t("accountCenter.accountName") }}</dt>
-        <dd>{{ info.account.login_name }}</dd>
-      </div>
-      <div>
-        <dt>{{ t("accountCenter.accountStatus") }}</dt>
-        <dd>
-          <UiBadge :variant="info.account.status === 'active' ? 'success' : 'warning'">
-            {{ t(`accountCenter.${info.account.status}`) }}
-          </UiBadge>
-        </dd>
-      </div>
-      <div>
-        <dt>{{ t("accountCenter.authenticationMethod") }}</dt>
-        <dd>{{ t(`accountCenter.${info.account.authentication_method}`) }}</dd>
-      </div>
-      <div>
-        <dt>{{ t("accountCenter.created") }}</dt>
-        <dd>
-          <time :datetime="info.account.created_at">{{ format(info.account.created_at) }}</time>
-        </dd>
-      </div>
-      <div>
-        <dt>{{ t("accountCenter.membershipStatus") }}</dt>
-        <dd v-if="info.membership">
-          <UiBadge :variant="info.membership.status === 'active' ? 'success' : 'warning'">
-            {{ t(`accountCenter.${info.membership.status}`) }}
-          </UiBadge>
-        </dd>
-        <dd v-else>{{ t("accountCenter.organizationNone") }}</dd>
-      </div>
-      <div>
-        <dt>{{ t("accountCenter.departments") }}</dt>
-        <dd v-if="info.membership?.departments.length">
-          <ul class="account-content__departments">
-            <li v-for="department in info.membership.departments" :key="department.slug">
-              {{ locale === "zh-CN" ? department.name_zh : department.name_en }}
-            </li>
-          </ul>
-        </dd>
-        <dd v-else>{{ t("accountCenter.departmentsNone") }}</dd>
-      </div>
-      <div>
-        <dt>{{ t("accountCenter.passkeyInventory") }}</dt>
-        <dd role="status" data-testid="account-passkey-status" :data-state="state">
-          <template v-if="state === 'ready' && credentials">
-            {{ t("accountCenter.passkeyCount", { count: credentials.length }) }}
-          </template>
-          <template v-else-if="state === 'loading'">{{
-            t("accountCenter.checkingPasskeys")
-          }}</template>
-          <template v-else>{{ t("accountCenter.passkeysUnavailable") }}</template>
-        </dd>
-      </div>
-    </dl>
-    <div class="account-content__actions">
-      <UiButton
-        variant="secondary"
-        data-testid="account-open-profile"
-        @click="emit('open', 'profile')"
-      >
-        {{ t("accountCenter.profile") }}
-      </UiButton>
-      <UiButton
-        variant="ghost"
-        data-testid="account-open-organization"
-        @click="emit('open', 'organization')"
-      >
-        {{ t("accountCenter.organization") }}
-      </UiButton>
-      <UiButton
-        variant="ghost"
-        data-testid="account-open-security"
-        @click="emit('open', 'security')"
-      >
-        {{ t("accountCenter.security") }}
-      </UiButton>
-    </div>
-  </UiCard>
+  <!-- Each subject owns one panel, so the overview reads as a board instead of one long list.
+       每个主题各占一块面板，概览因此读作看板而不是一长串条目。 -->
+  <div class="account-overview" data-testid="account-overview">
+    <UiCard as="section" surface="auto" class="account-panel">
+      <h2 class="account-panel__title">
+        <SiteIcon name="profile" />{{ t("accountCenter.accountSection") }}
+      </h2>
+      <dl class="account-facts">
+        <div>
+          <dt>{{ t("accountCenter.accountName") }}</dt>
+          <dd>{{ info.account.login_name }}</dd>
+        </div>
+        <div>
+          <dt>{{ t("accountCenter.authenticationMethod") }}</dt>
+          <dd>{{ t(`accountCenter.${info.account.authentication_method}`) }}</dd>
+        </div>
+        <div>
+          <dt>{{ t("accountCenter.created") }}</dt>
+          <dd>
+            <time :datetime="info.account.created_at">{{ format(info.account.created_at) }}</time>
+          </dd>
+        </div>
+      </dl>
+    </UiCard>
+
+    <UiCard as="section" surface="auto" class="account-panel">
+      <h2 class="account-panel__title">
+        <SiteIcon name="organization" />{{ t("accountCenter.organization") }}
+      </h2>
+      <template v-if="info.membership">
+        <dl class="account-facts">
+          <div>
+            <dt>{{ t("accountCenter.membershipStatus") }}</dt>
+            <dd>
+              <UiBadge :variant="info.membership.status === 'active' ? 'success' : 'warning'">
+                {{ t(`accountCenter.${info.membership.status}`) }}
+              </UiBadge>
+            </dd>
+          </div>
+          <div v-if="info.membership.joined_at">
+            <dt>{{ t("accountCenter.joined") }}</dt>
+            <dd>
+              <time :datetime="info.membership.joined_at">{{
+                format(info.membership.joined_at)
+              }}</time>
+            </dd>
+          </div>
+          <div>
+            <dt>{{ t("accountCenter.departments") }}</dt>
+            <dd>
+              <ul v-if="info.membership.departments.length" class="account-tags">
+                <li v-for="department in info.membership.departments" :key="department.slug">
+                  <UiTag variant="info" size="sm">
+                    {{ locale === "zh-CN" ? department.name_zh : department.name_en }}
+                  </UiTag>
+                </li>
+              </ul>
+              <span v-else>{{ t("accountCenter.departmentsNone") }}</span>
+            </dd>
+          </div>
+        </dl>
+      </template>
+      <p v-else class="account-panel__hint">{{ t("accountCenter.organizationNone") }}</p>
+    </UiCard>
+
+    <UiCard as="section" surface="auto" class="account-panel account-panel--wide">
+      <h2 class="account-panel__title">
+        <SiteIcon name="security" />{{ t("accountCenter.security") }}
+      </h2>
+      <dl class="account-facts">
+        <div>
+          <dt>{{ t("accountCenter.passkeyInventory") }}</dt>
+          <dd role="status" data-testid="account-passkey-status" :data-state="state">
+            <template v-if="state === 'ready' && credentials">
+              {{ t("accountCenter.passkeyCount", { count: credentials.length }) }}
+            </template>
+            <template v-else-if="checkingCapabilities || state === 'loading'">
+              {{ t("accountCenter.checkingPasskeys") }}
+            </template>
+            <template v-else-if="management === false">
+              {{ t("accountCenter.passkeyManagementOff") }}
+            </template>
+            <template v-else>{{ t("accountCenter.passkeysUnavailable") }}</template>
+          </dd>
+        </div>
+        <AccountPermissions :controller="permissions" />
+      </dl>
+    </UiCard>
+  </div>
 </template>

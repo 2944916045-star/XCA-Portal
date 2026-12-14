@@ -1,7 +1,11 @@
 import { expect, it } from "bun:test";
 import { createAuthClient } from "./client";
 
-const identity = { user: "member", label: "Member" };
+const identity = {
+  user_id: "4ebd5cc3-83e4-437f-92ab-505adaee1148",
+  user: "member",
+  label: "Member",
+};
 
 async function usingWindow(value: object, check: () => Promise<void>) {
   const original = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -83,4 +87,36 @@ it("fails closed when an initially operational lock manager later rejects acquis
       expect(await client.canCoordinateWrites()).toBe(false);
     },
   );
+});
+
+it("cancels a queued sensitive action before the shared identity lock is acquired", async () => {
+  const queued = Promise.withResolvers<void>();
+  const locks = {
+    request: async (
+      _name: string,
+      options: LockOptions | (() => unknown),
+      callback?: () => unknown,
+    ) => {
+      if (typeof options === "object" && options.ifAvailable) return callback?.();
+      queued.resolve();
+      if (typeof options === "function") return options();
+      const blocked = Promise.withResolvers<never>();
+      options.signal?.addEventListener("abort", () => blocked.reject(options.signal?.reason), {
+        once: true,
+      });
+      return blocked.promise;
+    },
+  };
+  await usingWindow({ navigator: { locks } }, async () => {
+    const client = createAuthClient();
+    const abort = new AbortController();
+    let submitted = false;
+    const work = client.coordinateSensitive(async () => {
+      submitted = true;
+    }, abort.signal);
+    await queued.promise;
+    abort.abort();
+    await expect(work).rejects.toMatchObject({ name: "AbortError" });
+    expect(submitted).toBe(false);
+  });
 });

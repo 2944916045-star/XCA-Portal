@@ -45,6 +45,15 @@ test("the about footer carries the copyright, licenses, credits and the build co
     "href",
     "https://creativecommons.org/licenses/by-nc-sa/4.0/",
   );
+  const legal = footer.locator(".site-footer__legal");
+  await expect(legal.getByRole("link", { name: zh["footer.legalPrivacy"] })).toHaveAttribute(
+    "href",
+    "/privacy",
+  );
+  await expect(legal.getByRole("link", { name: zh["footer.legalTerms"] })).toHaveAttribute(
+    "href",
+    "/terms",
+  );
   const lockup = footer.getByRole("img", { name: zh["footer.coBrandLabel"] });
   await expect(lockup.locator("img")).toHaveCount(2);
   // A Git-less build hides the row instead of inventing a commit.
@@ -62,9 +71,9 @@ test("the about footer carries the copyright, licenses, credits and the build co
     /^https:\/\/github\.com\/XAUFE-CA\/XCA-Portal\/commit\/[0-9a-f]{40}$/,
   );
   await expect(commit).toHaveText(/^\([0-9a-f]{7,}( @ \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})?\)$/);
-  // Organization, author, two licenses, repository, shared UI, commit and the ICP filing.
-  // 组织、作者、两项许可、项目仓库、共享库、提交与备案号。
-  await expect(footer.locator("a")).toHaveCount(8);
+  // Organization, author, two licenses, two legal links, repository, shared UI, commit and the ICP filing.
+  // 组织、作者、两项许可、两项法律文本、项目仓库、共享库、提交与备案号。
+  await expect(footer.locator("a")).toHaveCount(10);
   // The filing number closes the footer on its own line, led by its visible label.
   // 备案号在末尾独占一行，行首是可读的文字标签。
   const filing = footer.locator(".site-footer__filing");
@@ -78,8 +87,10 @@ test("the about footer carries the copyright, licenses, credits and the build co
     licenses.boundingBox(),
     filing.boundingBox(),
   ]);
+  expect(licensesBox?.y ?? 0).toBeGreaterThan(
+    (copyrightBox?.y ?? 0) + (copyrightBox?.height ?? 0) - 1,
+  );
   expect(filingBox?.y ?? 0).toBeGreaterThan((licensesBox?.y ?? 0) + (licensesBox?.height ?? 0) - 1);
-  expect(copyrightBox?.y ?? 0).toBeLessThan(licensesBox?.y ?? 0);
   for (const link of await footer.locator("a[target='_blank']").all()) {
     await expect(link).toHaveAttribute("rel", "noopener noreferrer");
   }
@@ -132,6 +143,40 @@ test("the tagline flame paints embers above the quote without taking input", asy
   // The embers are pixels only: the quote stays one plain text run for readers and search.
   // 余烬只是像素：引文对阅读器与检索仍是一段纯文本。
   await expect(tagline).toHaveText(TAGLINE_EN);
+});
+
+test.describe("fractional tagline canvas", () => {
+  test.use({ deviceScaleFactor: 1.5, viewport: { width: 391, height: 844 } });
+
+  test("the flame clears the rounded bitmap edge between frames", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
+    await page.goto("/about", { waitUntil: "domcontentloaded" });
+    const flame = page.locator(".site-footer__tagline .xca-tagline-flame__canvas");
+    await flame.scrollIntoViewIfNeeded();
+    await page.evaluate(() => document.fonts.ready);
+
+    const edgeAlpha = await flame.evaluate((node) => {
+      const canvas = node as HTMLCanvasElement;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("The tagline flame needs a 2D context");
+      const { promise, resolve } = Promise.withResolvers<number | undefined>();
+      const clearRect = context.clearRect;
+      context.clearRect = (x, y, width, height) => {
+        context.clearRect = clearRect;
+        // Seed the bottom-right pixel before clearing, without relying on a random ember.
+        // 清屏前写入右下角像素，不依赖随机粒子恰好经过边缘。
+        const right = canvas.width - 1;
+        const bottom = canvas.height - 1;
+        const marker = new ImageData(1, 1);
+        marker.data[3] = 255;
+        context.putImageData(marker, right, bottom);
+        clearRect.call(context, x, y, width, height);
+        resolve(context.getImageData(right, bottom, 1, 1).data[3]);
+      };
+      return promise;
+    });
+    expect(edgeAlpha).toBe(0);
+  });
 });
 
 test("the tagline opens in English and its own click hands it to Chinese", async ({ page }) => {

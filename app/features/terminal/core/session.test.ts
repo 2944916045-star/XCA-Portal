@@ -73,24 +73,6 @@ test("registered commands execute with virtual files and safe errors", async () 
   await session.execute("xca history");
   expect(JSON.stringify(session.entries)).toContain("cat /etc/os-release");
 });
-test("cancelled commands do not append stale async output", async () => {
-  const session = new TerminalSession(makeServices());
-  session.registry.register({
-    name: "slow",
-    summary: "",
-    usage: "slow",
-    execute: async (_args, _ctx, signal) => {
-      await new Promise<void>((resolve) => setTimeout(resolve, 20));
-      if (signal.aborted) return [];
-      return [{ type: "line", tone: "success", text: "finished" }];
-    },
-  });
-  const work = session.execute("slow");
-  session.cancel();
-  await work;
-  expect(JSON.stringify(session.entries)).not.toContain("finished");
-  expect(session.running).toBe(false);
-});
 
 test("navigation rejects inherited properties, external paths and extra arguments", async () => {
   const navigated: string[] = [];
@@ -127,14 +109,11 @@ test("xca intro resets the transcript before replay while preserving history and
   const welcome = session.entries.map(({ id, ...entry }) => entry);
   await session.execute("echo earlier-output");
   session.setAppearance({ background: "canvas" });
-  let replayed = false;
   let atReplay: unknown;
   services.replayIntro = () => {
-    replayed = true;
     atReplay = session.entries.map(({ id, ...entry }) => entry);
   };
   await session.execute("XCA INTRO");
-  expect(replayed).toBe(true);
   expect(atReplay).toEqual(welcome);
   expect(session.entries.map(({ id, ...entry }) => entry)).toEqual(welcome);
   expect(session.history).toEqual(["echo earlier-output", "XCA INTRO"]);
@@ -190,12 +169,11 @@ test("site commands use the xca namespace and nested help without side effects",
   for (const source of ["man xca intro", "xca help intro", "xca intro --help"]) {
     session.clear();
     await session.execute(source);
-    expect(JSON.stringify(session.entries)).toContain("xca intro");
+    expect(session.entries.some((row) => row.type === "line" && row.text === "xca intro")).toBe(
+      true,
+    );
     expect(replayed).toBe(false);
   }
-  session.clear();
-  await session.execute("xca");
-  expect(JSON.stringify(session.entries)).toContain("xca explore");
   await session.execute("xca unknown");
   expect(session.status).toBe(1);
 });

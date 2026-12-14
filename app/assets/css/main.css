@@ -7,6 +7,11 @@
   font-synthesis: none;
   view-transition-name: none;
 }
+:root:lang(zh) {
+  /* Centre the visible strokes of Noto Sans SC without changing the badge's line box.
+     按 Noto Sans SC 中文字形的可见笔画居中，保留徽章原有行高。 */
+  --neoverse-badge-label-optical-offset: -0.015em;
+}
 /* A wider, slower feather turns the palette reveal into a soft wash instead of a drawn circle.
    Snapshot capture, masking and reduced-motion fallbacks stay owned by shared motion.
    更宽、更缓的羽化把配色揭示变成柔光铺开，而不是画出圆形边界；截取、遮罩与降级仍归共享动效。 */
@@ -178,7 +183,8 @@ body {
   position: sticky;
   top: 0;
   z-index: var(--neoverse-layout-layer-sticky);
-  min-height: var(--neoverse-space-22);
+  --xca-header-min-height: var(--neoverse-space-15);
+  min-height: calc(var(--xca-header-min-height) + var(--neoverse-space-4));
   padding-bottom: var(--neoverse-space-4);
 }
 .site-header {
@@ -188,10 +194,13 @@ body {
   );
   --xca-header-floating-offset: var(--neoverse-space-4);
   --xca-header-floating-padding: var(--neoverse-space-5);
+  /* Match the end radius to the bar height so the corners round at the pace of the morph.
+     端部半径取顶栏高度的一半，让收拢时的圆角跟随形变。 */
+  --xca-header-floating-radius: calc(var(--xca-header-min-height) / 2);
   width: 100%;
   margin-inline: auto;
-  min-height: var(--neoverse-space-18);
-  padding: var(--neoverse-space-2) var(--neoverse-layout-gutter-inline);
+  min-height: var(--xca-header-min-height);
+  padding: var(--neoverse-space-1) var(--neoverse-layout-gutter-inline);
   display: grid;
   /* Equal side tracks keep the middle track on the bar's midline, so the navigation stays
      centred even while the brand and settings animate to another language's width. */
@@ -235,7 +244,7 @@ body {
   to {
     width: var(--xca-header-floating-width);
     transform: translateY(var(--xca-header-floating-offset));
-    border-radius: var(--neoverse-radius-card);
+    border-radius: var(--xca-header-floating-radius);
     padding-inline: var(--xca-header-floating-padding);
   }
 }
@@ -251,7 +260,7 @@ body {
 .site-header-wrap--floating .site-header {
   width: var(--xca-header-floating-width);
   transform: translateY(var(--xca-header-floating-offset));
-  border-radius: var(--neoverse-radius-card);
+  border-radius: var(--xca-header-floating-radius);
   padding-inline: var(--xca-header-floating-padding);
 }
 .site-header__brand {
@@ -308,9 +317,8 @@ body {
    measured brand width, and the status copy stays separate from the home link's accessible name.
    测试徽章落在联合标识右上角；绝对定位使它不参与标识宽度测量，状态文案也不并入首页链接的辅助名称。 */
 .site-brand-tag {
-  /* The shared badge nudges labels down for CJK optics; this Latin-only mark needs its optical
-     centre lifted to sit level inside the compact pill.
-     共享徽章为中日韩字形把标签下移；纯拉丁的标记需要抬高光学中心，才能在紧凑胶囊内垂直居中。 */
+  /* The Latin-only Beta label keeps the same baseline in both locales.
+     两种语言下的 Beta 标记使用相同的基线。 */
   --neoverse-badge-label-optical-offset: -0.12em;
   position: absolute;
   left: calc(100% - var(--neoverse-space-1));
@@ -327,37 +335,6 @@ body {
   font-size: var(--neoverse-font-size-md);
   font-weight: var(--neoverse-font-weight-semibold);
   letter-spacing: var(--neoverse-letter-spacing-wide);
-}
-.site-navigation {
-  /* The routed page is the tabpanel, so the shared tabs shell keeps its tablist but collapses
-     the empty in-header panel instead of reserving row padding for content rendered elsewhere.
-     路由页面本身即面板，因此共享 tabs 保留标签列表，并收起标题栏内的空面板而不预留行内边距。 */
-  --neoverse-tabs-panel-padding-block: var(--neoverse-space-0);
-  display: flex;
-  grid-column: 2;
-  grid-row: 1;
-  justify-content: center;
-  align-items: center;
-  gap: var(--neoverse-space-2);
-}
-/* Header tabs stay content-sized above the phone breakpoint. Below it, the shared group may
-   scroll inside its column so the title bar never pushes page content sideways.
-   页头标签在手机断点以上保持内容宽度；手机断点以下允许共享分组在列内滚动，顶栏不会把页面撑宽。 */
-.site-navigation .ui-tabs__list {
-  max-width: none;
-  overflow: visible;
-}
-/* The shared coarse-pointer hit area reaches past the tab by a full list inset. Inside the
-   phone scroll strip that overhang counts as scrollable content and paints a scrollbar even
-   when the labels fit. Keep the expansion within the strip's own inset and hide the bar when
-   the labels genuinely overflow, while the strip stays swipeable.
-   共享粗指针点按区会越过标签一个列表内边距；在手机滚动条内会被算作可滚动内容，
-   即使文案放得下也画出滚动条。把扩展限制在列表内边距内，并在文案确实超出时隐藏滚动条，
-   同时保留横向滑动。 */
-@media (pointer: coarse) {
-  .site-navigation .ui-tabs__tab::before {
-    inset-inline: calc(-1 * var(--neoverse-tabs-list-padding));
-  }
 }
 .site-menu {
   display: flex;
@@ -530,6 +507,7 @@ body {
    词间距保持单倍空格，使中英混排不会读成双倍行距。 */
 .site-footer__copyright,
 .site-footer__licenses,
+.site-footer__legal,
 .site-footer__license,
 .site-footer__shared-ui,
 .site-footer__build {
@@ -548,7 +526,8 @@ body {
 /* Centered rows keep their own line breaks centered when the copy wraps.
    居中行在换行时仍保持居中。 */
 .site-footer__copyright,
-.site-footer__licenses {
+.site-footer__licenses,
+.site-footer__legal {
   justify-content: center;
 }
 /* The filing number closes the footer on its own line, led by its label instead of an icon.
@@ -588,18 +567,17 @@ body {
   }
   .site-header {
     gap: var(--neoverse-space-3);
-    padding: var(--neoverse-space-3);
+    padding-inline: var(--neoverse-space-3);
     --xca-header-floating-width: calc(100% - 2 * var(--neoverse-space-3));
     --xca-header-floating-offset: var(--neoverse-space-2);
     --xca-header-floating-padding: var(--neoverse-space-3);
   }
 }
-@media (max-width: 38rem) {
-  .site-header {
-    grid-template-columns:
-      minmax(var(--neoverse-space-12), 1fr) minmax(0, auto)
-      minmax(var(--neoverse-space-12), 1fr);
-  }
+@media (max-width: 24rem) {
+  /* Below 24rem the icon alone carries the trigger, so the right column can shrink inside the
+     viewport without pushing the bar's edge out. The label stays in the accessibility tree.
+     24rem 以下由图标单独承担触发器，右列因此能在视口内收窄而不把顶栏边缘推出屏幕。
+     标签保留在无障碍树中。 */
   .site-menu-label {
     position: absolute;
     inline-size: 1px;
@@ -608,27 +586,8 @@ body {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-
-  /* Title tabs stay in the bar on phones instead of moving into the preferences menu. They keep
-     the shared track and scroll inside the middle grid column only if their content needs it.
-     手机宽度下标题标签留在顶栏，不再移入偏好菜单；内容超出时只在中间网格列内滚动。 */
-  .site-navigation {
-    min-inline-size: 0;
-  }
-  .site-navigation .ui-tabs {
-    min-inline-size: 0;
-    max-inline-size: 100%;
-  }
-  .site-navigation .ui-tabs__list {
-    max-inline-size: 100%;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-  }
-  .site-navigation .ui-tabs__list::-webkit-scrollbar {
-    display: none;
-  }
-
+}
+@media (max-width: 38rem) {
   /* A phone is too narrow for the authored lines, so the quotation flows as one paragraph;
      only the closing lines are rebalanced, which keeps the copy at the footer's full width.
      手机宽度容不下自带断行，引语改为整段自然排列；仅对末行做平衡，使文案保持页脚整宽。 */

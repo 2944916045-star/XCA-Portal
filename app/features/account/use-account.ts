@@ -17,7 +17,7 @@ type Notice =
   | "saveFailed"
   | "saveUncertain"
   | "writeCoordinationUnavailable";
-type Owner = { user: string; life: AbortController };
+type Owner = { id: string; life: AbortController };
 type Read = { cancellation: AbortController; settled: Promise<void> };
 type SavedReply = AccountReply<AccountProfile>;
 
@@ -134,14 +134,10 @@ export class AccountController {
       else this.status.value = "unavailable";
       return;
     }
-    if (result.value.account.login_name !== owner.user) {
+    if (result.value.account.id !== owner.id) {
       this.clear();
       this.status.value = "unavailable";
       return;
-    }
-    if (this.info.value && this.info.value.account.id !== result.value.account.id) {
-      this.clear();
-      this.owner = { user: owner.user, life: new AbortController() };
     }
     this.acceptAccount(result.value);
   }
@@ -172,9 +168,15 @@ export class AccountController {
       this.status.value = "checking";
       return;
     }
-    if (this.owner?.user !== next.identity.user) {
+    if (
+      next.needsReconciliation &&
+      this.status.value === "ready" &&
+      this.owner?.id === next.identity.user_id
+    )
+      return;
+    if (this.owner?.id !== next.identity.user_id) {
       this.clear();
-      this.owner = { user: next.identity.user, life: new AbortController() };
+      this.owner = { id: next.identity.user_id, life: new AbortController() };
     }
     const revision = next.profileRevision ?? 0;
     const profileChanged = revision !== this.profileRevision;
@@ -195,7 +197,7 @@ export class AccountController {
     try {
       const result = await this.auth.getSession(this.life.signal);
       if (this.life.signal.aborted) return;
-      if (result.ok && result.value?.user === this.owner?.user && this.owner)
+      if (result.ok && result.value?.user_id === this.owner?.id && this.owner)
         await this.load(this.owner);
       else if (!result.ok && !this.read && this.auth.getSnapshot().status === "error")
         this.status.value = "unavailable";
@@ -241,7 +243,7 @@ export class AccountController {
     try {
       const outcome = await this.auth.coordinateSensitive(async () => {
         const session = await this.auth.getSession(signal);
-        if (!session.ok || session.value?.user !== owner.user) return;
+        if (!session.ok || session.value?.user_id !== owner.id) return;
         sent = true;
         return this.putProfile({ ...attempt.prepared, version: attempt.version }, signal);
       }, signal);

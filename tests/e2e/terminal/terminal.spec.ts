@@ -84,7 +84,7 @@ test("entrance can be skipped, home navigation preserves history, and refresh us
   await page.locator("#xca-command-input").fill("whoami");
   await page.locator("#xca-command-input").press("Enter");
   await expect(page.getByText("guest  /  访客模式")).toBeVisible();
-  await page.getByRole("tab", { name: "首页", exact: true }).click();
+  await page.getByRole("tab", { name: "门户首页", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByText("guest  /  访客模式")).toBeVisible();
   await page.reload({ waitUntil: "domcontentloaded" });
@@ -326,12 +326,10 @@ test("expanding and collapsing terminal morphs smoothly, including rapid reversa
     element.dataset.persistentWindow = "yes";
   });
   const compact = await term.boundingBox();
-  expect(compact).not.toBeNull();
   if (!compact) throw new Error("Compact terminal bounding box is missing");
   await page.getByRole("button", { name: "展开终端" }).click();
   await expect(page.locator(".xca-terminal-hero--focused")).toHaveCount(1);
   const intermediate = await term.boundingBox();
-  expect(intermediate).not.toBeNull();
   if (!intermediate) throw new Error("Expanding terminal bounding box is missing");
   expect(intermediate.width).toBeGreaterThan(compact.width - 1);
   await page.waitForTimeout(130);

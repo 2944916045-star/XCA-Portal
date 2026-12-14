@@ -30,6 +30,8 @@ type Config struct {
 	RateLimitHMACKey  []byte
 	OTPLimits         OTPLimits
 	PublicOrigin      string
+	OIDCIssuer        string
+	OIDCKey           []byte
 	Passkeys          PasskeyConfig
 	TrustedProxies    []netip.Prefix
 	SessionTTL        time.Duration
@@ -86,6 +88,9 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 	}
 	c.PublicOrigin = value(lookup, "PUBLIC_ORIGIN", "http://127.0.0.1:4100")
 	if err := validateOrigin(c.PublicOrigin, c.Environment == "production"); err != nil {
+		return c, err
+	}
+	if err := loadOIDC(&c, lookup); err != nil {
 		return c, err
 	}
 	if err := loadPasskeys(&c, lookup); err != nil {

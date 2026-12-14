@@ -38,6 +38,8 @@ export const COMPOSE_MANAGED_KEYS = [
   "OTP_MONTHLY_MAIL_BUDGET",
   "OTP_PREVIOUS_HMAC_KEYS",
   "SESSION_TTL",
+  "OIDC_ISSUER",
+  "OIDC_KEY_ENCRYPTION_KEY",
   "PASSKEY_MANAGEMENT_ENABLED",
   "PASSKEY_AUTHENTICATION_ENABLED",
   "WEBAUTHN_RP_ID",
@@ -330,6 +332,25 @@ function decodeBase64Secret(raw) {
   return buf;
 }
 
+function validateOidcSettings(values, errors) {
+  const issuer = values.OIDC_ISSUER;
+  const raw = values.OIDC_KEY_ENCRYPTION_KEY;
+  if (!issuer && !raw) return;
+  if (!issuer || issuer !== values.PUBLIC_ORIGIN || URL.parse(issuer)?.origin !== issuer) {
+    errors.push("OIDC_ISSUER must exactly match the canonical PUBLIC_ORIGIN");
+  }
+  const key = decodeBase64Secret(raw);
+  if (key?.length !== 32 || key.toString("base64") !== raw) {
+    errors.push("OIDC_KEY_ENCRYPTION_KEY must be standard Base64 encoding 32 non-constant bytes");
+    return;
+  }
+  const previous = (values.OTP_PREVIOUS_HMAC_KEYS || "").split(",").map((v) => v.split(":")[1]);
+  const hmacKeys = [values.OTP_HMAC_KEY, values.RATE_LIMIT_HMAC_KEY, ...previous];
+  if (hmacKeys.some((value) => value && Buffer.from(value, "base64").equals(key))) {
+    errors.push("OIDC_KEY_ENCRYPTION_KEY must differ from all HMAC keys");
+  }
+}
+
 function validateSmtp(values, errors) {
   const transport = values.MAIL_TRANSPORT || "smtp";
   if (transport !== "smtp") errors.push("MAIL_TRANSPORT must be smtp in deployment environments");
@@ -450,9 +471,26 @@ export function validateEnv(values, checkCertFile, options = {}) {
       errors.push("MIGRATE_DATABASE_URL and API_DATABASE_URL must use distinct database roles");
     }
   }
-  if (values.XCACTL_DATABASE_URL) {
+  if (options.oidcOperator && !values.OIDC_ISSUER) {
+    errors.push("xcactl oidc requires OIDC_ISSUER");
+  }
+  if (values.XCACTL_DATABASE_URL || options.oidcOperator) {
     try {
-      parsePostgresURL(values.XCACTL_DATABASE_URL, "XCACTL_DATABASE_URL", true);
+      const url = values.XCACTL_DATABASE_URL;
+      const cli = parsePostgresURL(url, "XCACTL_DATABASE_URL", true);
+      if (options.oidcOperator && apiParsed && migParsed) {
+        const params = new URL(url).searchParams;
+        if (
+          cli.role === apiParsed.role ||
+          cli.role === migParsed.role ||
+          cli.host !== apiParsed.host ||
+          cli.port !== apiParsed.port ||
+          cli.dbName !== apiParsed.dbName ||
+          [...params.keys()].some((key) => key !== "sslmode" && key !== "sslrootcert")
+        ) {
+          errors.push("OIDC XCACTL_DATABASE_URL requires a distinct role on the API database");
+        }
+      }
     } catch (error) {
       errors.push(error instanceof Error ? error.message : String(error));
     }
@@ -460,6 +498,7 @@ export function validateEnv(values, checkCertFile, options = {}) {
 
   if (values.PUBLIC_ORIGIN) validateOrigin(values.PUBLIC_ORIGIN, errors);
   validatePasskeySettings(values, errors);
+  validateOidcSettings(values, errors);
   if (values.TRUSTED_PROXY_CIDRS && !values.TRUSTED_PROXY_CIDRS.includes("CHANGE_ME")) {
     errors.push(...validateCidrList(values.TRUSTED_PROXY_CIDRS));
   }

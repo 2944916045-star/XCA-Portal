@@ -33,6 +33,12 @@ func (b requestBucket) consume(now time.Time, rate, burst float64) (requestBucke
 	return requestBucket{at: now, credits: credits - 1}, 0
 }
 
+// SessionBudget shares the bounded HTTP budget policy without sharing counters.
+// SessionBudget 复用有上限的 HTTP 限流策略而不共用计数。
+type SessionBudget struct{ limit sessionLimit }
+
+func (b *SessionBudget) Admit(ip netip.Addr, now time.Time) int { return b.limit.admit(ip, now) }
+
 type sessionLimit struct {
 	mu        sync.Mutex
 	sources   map[netip.Prefix]requestBucket

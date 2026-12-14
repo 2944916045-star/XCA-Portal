@@ -123,6 +123,17 @@ func (s *Service) Close() {
 // Request creates an opaque flow without revealing whether the account or invitation is eligible or waiting for SMTP.
 // Request 创建不暴露账户与邀请是否可用的流程，并且不等待 SMTP。
 func (s *Service) Request(ctx context.Context, email, invitationToken string, ip netip.Addr) (Challenge, error) {
+	return s.request(ctx, email, invitationToken, ip, nil)
+}
+
+func (s *Service) RequestReauthentication(ctx context.Context, email string, ip netip.Addr, request []byte) (Challenge, error) {
+	if len(request) != sha256.Size {
+		return Challenge{}, auth.ErrInvalidRequest
+	}
+	return s.request(ctx, email, "", ip, request)
+}
+
+func (s *Service) request(ctx context.Context, email, invitationToken string, ip netip.Addr, request []byte) (Challenge, error) {
 	email, err := invitation.NormalizeEmail(email)
 	if err != nil || !ip.IsValid() || len(invitationToken) > 512 {
 		return Challenge{}, auth.ErrInvalidRequest
@@ -177,14 +188,18 @@ func (s *Service) Request(ctx context.Context, email, invitationToken string, ip
 	if err != nil {
 		return Challenge{}, auth.ErrUnavailable
 	}
-	if _, err := tx.Exec(ctx, `UPDATE email_challenges SET used_at = $2 WHERE email = $1 AND used_at IS NULL`, email, now); err != nil {
+	if request != nil && userID == nil {
+		return Challenge{}, auth.ErrInvalidRequest
+	}
+	if _, err := tx.Exec(ctx, `UPDATE email_challenges SET used_at = $2 WHERE email = $1 AND used_at IS NULL
+		AND (reauth_request IS NULL) = ($3::bytea IS NULL)`, email, now, request); err != nil {
 		return Challenge{}, auth.ErrUnavailable
 	}
 	expires := now.Add(challengeTTL)
 	_, err = tx.Exec(ctx, `
-		INSERT INTO email_challenges (flow_id, email, otp_digest, key_version, invitation_id, user_id, expires_at, created_at)
-		VALUES ($1, $2, $3, $4, $5::uuid, $6::uuid, $7, $8)`,
-		flow, email, signOTP(s.keys[s.keyVersion], flow, code), s.keyVersion, invitationID, userID, expires, now)
+		INSERT INTO email_challenges (flow_id, email, otp_digest, key_version, invitation_id, user_id, expires_at, created_at, reauth_request)
+		VALUES ($1, $2, $3, $4, $5::uuid, $6::uuid, $7, $8, $9)`,
+		flow, email, challengeDigest(s.keys[s.keyVersion], flow, code, request), s.keyVersion, invitationID, userID, expires, now, request)
 	if err != nil || tx.Commit(ctx) != nil {
 		return Challenge{}, auth.ErrUnavailable
 	}

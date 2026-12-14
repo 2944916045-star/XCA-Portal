@@ -110,6 +110,18 @@ func TestSessionTransactionAndDevices(t *testing.T) {
 		Scan(&afterRead, &lastUsed); err != nil || !afterRead.Equal(otpVerifiedAt) || lastUsed.Before(otpVerifiedAt) {
 		t.Fatalf("session lookup must refresh usage without extending OTP freshness: %v", err)
 	}
+	if _, err := env.pool.Exec(ctx, `UPDATE sessions SET expires_at=created_at + interval '1 microsecond'`); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := sessions.Get(ctx, second); err != nil || id != nil {
+		t.Fatal("expired session remained active")
+	}
+	if _, err := env.pool.Exec(ctx, `UPDATE sessions SET expires_at=clock_timestamp()+interval '1 hour' WHERE session_digest=$1`, secondDigest[:]); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := sessions.Get(ctx, second); err != nil || id == nil {
+		t.Fatal("disable test requires an active session")
+	}
 	if _, err := env.pool.Exec(ctx, `UPDATE users SET status='disabled' WHERE email=$1`, email); err != nil {
 		t.Fatal(err)
 	}
@@ -119,11 +131,8 @@ func TestSessionTransactionAndDevices(t *testing.T) {
 	if _, err := env.pool.Exec(ctx, `UPDATE users SET status='active' WHERE email=$1`, email); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.pool.Exec(ctx, `UPDATE sessions SET expires_at=created_at + interval '1 microsecond'`); err != nil {
-		t.Fatal(err)
-	}
 	if id, err := sessions.Get(ctx, second); err != nil || id != nil {
-		t.Fatal("expired session remained active")
+		t.Fatal("reactivation restored a previously disabled session")
 	}
 	env.pool.Close()
 	if _, err := sessions.Get(ctx, second); !errors.Is(err, auth.ErrUnavailable) {

@@ -1,0 +1,149 @@
+package migrations
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// activityStructureFingerprint verifies the D6 activity tables, projection token lifecycle columns, constraints, and audit protections.
+// activityStructureFingerprint 核对 D6 活动数据表、投影令牌生命周期字段、约束与审计保护。
+const activityStructureFingerprint = `WITH objects AS (
+	SELECT c.* FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+	WHERE n.nspname = $1
+), tables_found AS (
+	SELECT relname FROM objects WHERE relkind = 'r' AND relname IN (
+		'activities', 'activity_organizers', 'activity_registrations', 'activity_checkpoints',
+		'activity_checkin_sessions', 'activity_checkin_challenges', 'activity_attendance',
+		'activity_projection_tokens', 'activity_exports', 'activity_audit_events')
+), checks AS (
+	SELECT o.relname, k.conname, pg_catalog.pg_get_constraintdef(k.oid) AS definition
+	FROM objects o JOIN pg_catalog.pg_constraint k ON k.conrelid = o.oid
+	WHERE o.relkind = 'r' AND k.contype = 'c' AND k.convalidated
+), recorder AS (
+	SELECT f.* FROM pg_catalog.pg_proc f JOIN pg_catalog.pg_namespace n ON n.oid = f.pronamespace
+	WHERE n.nspname = $1 AND f.proname = 'activity_audit_record_change' AND f.pronargs = 0
+)
+SELECT CASE WHEN NOT $2 THEN
+	NOT EXISTS (SELECT FROM tables_found)
+	AND NOT EXISTS (SELECT FROM recorder)
+ELSE
+	(SELECT count(*) = 10 FROM tables_found)
+	AND EXISTS (SELECT FROM objects o JOIN pg_catalog.pg_attribute a ON a.attrelid = o.oid
+		WHERE o.relname = 'activity_projection_tokens' AND a.attname = 'expires_at'
+		AND a.attnum > 0 AND NOT a.attisdropped AND a.attnotnull
+		AND a.atttypid = 'pg_catalog.timestamptz'::pg_catalog.regtype)
+	AND EXISTS (SELECT FROM objects o JOIN pg_catalog.pg_attribute a ON a.attrelid = o.oid
+		WHERE o.relname = 'activity_projection_tokens' AND a.attname = 'revoke_source'
+		AND a.attnum > 0 AND NOT a.attisdropped
+		AND a.atttypid = 'pg_catalog.text'::pg_catalog.regtype)
+	AND (SELECT count(*) = 4 FROM objects idx JOIN pg_catalog.pg_index i ON i.indexrelid = idx.oid
+		JOIN objects o ON o.oid = i.indrelid WHERE i.indisvalid AND i.indisunique AND i.indpred IS NOT NULL
+		AND (o.relname, idx.relname) IN (
+			('activity_organizers', 'activity_organizers_active'),
+			('activity_checkin_sessions', 'activity_checkin_sessions_live'),
+			('activity_attendance', 'activity_attendance_valid'),
+			('activity_projection_tokens', 'activity_projection_tokens_active')))
+	AND EXISTS (SELECT FROM checks WHERE relname = 'activity_audit_events' AND conname = 'activity_audit_events_safe_text'
+		AND strpos(definition, 'step_up_id') > 0 AND strpos(definition, '@') > 0)
+	AND EXISTS (SELECT FROM objects o JOIN pg_catalog.pg_policy p ON p.polrelid = o.oid
+		WHERE o.relname = 'activity_audit_events' AND o.relrowsecurity AND NOT o.relforcerowsecurity
+		AND p.polname = 'activity_audit_events_read' AND p.polcmd = 'r' AND p.polpermissive AND p.polroles = ARRAY[0::oid]
+		AND pg_catalog.pg_get_expr(p.polqual, p.polrelid) = 'true'
+		AND NOT EXISTS (SELECT FROM pg_catalog.pg_policy other WHERE other.polrelid = o.oid AND other.polcmd <> 'r')
+		AND NOT EXISTS (SELECT FROM pg_catalog.aclexplode(o.relacl) a WHERE a.grantee <> o.relowner
+			AND a.privilege_type IN ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'TRIGGER', 'REFERENCES')))
+	AND EXISTS (SELECT FROM objects o JOIN pg_catalog.pg_trigger t ON t.tgrelid = o.oid
+		WHERE o.relname = 'activity_audit_events' AND t.tgname = 'activity_audit_events_immutable' AND t.tgtype = 58
+		AND t.tgfoid = pg_catalog.to_regprocedure(format('%I.audit_reject_change()', $1))
+		AND NOT t.tgisinternal AND t.tgenabled IN ('O', 'A'))
+	AND EXISTS (SELECT FROM recorder f WHERE f.prosecdef AND format('search_path=%I, pg_temp', $1) = ANY(f.proconfig)
+		AND NOT EXISTS (SELECT FROM pg_catalog.aclexplode(coalesce(f.proacl, pg_catalog.acldefault('f', f.proowner))) a
+			WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'))
+	AND (SELECT count(*) = 8 FROM objects o JOIN pg_catalog.pg_trigger t ON t.tgrelid = o.oid
+		WHERE NOT t.tgisinternal AND t.tgenabled IN ('O', 'A') AND (o.relname, t.tgname) IN (
+			('activities', 'activities_enforce_lifecycle'),
+			('activities', 'activities_preserve_records'),
+			('activities', 'activity_revoke_tokens_on_lifecycle'),
+			('activity_organizers', 'activity_organizer_preserve_history'),
+			('activity_organizers', 'activity_revoke_tokens_on_organizer_revoke'),
+			('activity_attendance', 'activity_attendance_preserve_history'),
+			('activity_projection_tokens', 'activity_projection_tokens_preserve_history'),
+			('role_assignments', 'activity_revoke_tokens_on_role_revoke')))
+END`
+
+// activityLegacyV10Fingerprint matches ONLY the exact pre-hardening local v10 draft schema so controlled Down -> Up recovery succeeds without relaxing Up or corrupted-schema guards.
+// activityLegacyV10Fingerprint 仅精确匹配硬化前的本地旧版 v10 草案结构，用于受控回退恢复，且绝不放宽启动或损坏结构检查。
+const activityLegacyV10Fingerprint = `WITH objects AS (
+	SELECT c.* FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+	WHERE n.nspname = $1
+), tables_found AS (
+	SELECT relname FROM objects WHERE relkind = 'r' AND relname IN (
+		'activities', 'activity_organizers', 'activity_registrations', 'activity_checkpoints',
+		'activity_checkin_sessions', 'activity_checkin_challenges', 'activity_attendance',
+		'activity_projection_tokens', 'activity_exports', 'activity_audit_events')
+), checks AS (
+	SELECT o.relname, k.conname, pg_catalog.pg_get_constraintdef(k.oid) AS definition
+	FROM objects o JOIN pg_catalog.pg_constraint k ON k.conrelid = o.oid
+	WHERE o.relkind = 'r' AND k.contype = 'c' AND k.convalidated
+), recorder AS (
+	SELECT f.* FROM pg_catalog.pg_proc f JOIN pg_catalog.pg_namespace n ON n.oid = f.pronamespace
+	WHERE n.nspname = $1 AND f.proname = 'activity_audit_record_change' AND f.pronargs = 0
+)
+SELECT (SELECT count(*) = 10 FROM tables_found)
+	AND NOT EXISTS (SELECT FROM objects o JOIN pg_catalog.pg_attribute a ON a.attrelid = o.oid
+		WHERE o.relname = 'activity_projection_tokens' AND a.attname IN ('expires_at', 'revoke_source')
+		AND a.attnum > 0 AND NOT a.attisdropped)
+	AND (SELECT count(*) = 4 FROM objects idx JOIN pg_catalog.pg_index i ON i.indexrelid = idx.oid
+		JOIN objects o ON o.oid = i.indrelid WHERE i.indisvalid AND i.indisunique AND i.indpred IS NOT NULL
+		AND (o.relname, idx.relname) IN (
+			('activity_organizers', 'activity_organizers_active'),
+			('activity_checkin_sessions', 'activity_checkin_sessions_live'),
+			('activity_attendance', 'activity_attendance_valid'),
+			('activity_projection_tokens', 'activity_projection_tokens_active')))
+	AND EXISTS (SELECT FROM checks WHERE relname = 'activity_audit_events' AND conname = 'activity_audit_events_safe_text'
+		AND strpos(definition, 'step_up_id') > 0 AND strpos(definition, '@') > 0)
+	AND EXISTS (SELECT FROM objects o JOIN pg_catalog.pg_policy p ON p.polrelid = o.oid
+		WHERE o.relname = 'activity_audit_events' AND o.relrowsecurity AND NOT o.relforcerowsecurity
+		AND p.polname = 'activity_audit_events_read' AND p.polcmd = 'r' AND p.polpermissive AND p.polroles = ARRAY[0::oid]
+		AND pg_catalog.pg_get_expr(p.polqual, p.polrelid) = 'true'
+		AND NOT EXISTS (SELECT FROM pg_catalog.pg_policy other WHERE other.polrelid = o.oid AND other.polcmd <> 'r')
+		AND NOT EXISTS (SELECT FROM pg_catalog.aclexplode(o.relacl) a WHERE a.grantee <> o.relowner
+			AND a.privilege_type IN ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'TRIGGER', 'REFERENCES')))
+	AND EXISTS (SELECT FROM objects o JOIN pg_catalog.pg_trigger t ON t.tgrelid = o.oid
+		WHERE o.relname = 'activity_audit_events' AND t.tgname = 'activity_audit_events_immutable' AND t.tgtype = 58
+		AND t.tgfoid = pg_catalog.to_regprocedure(format('%I.audit_reject_change()', $1))
+		AND NOT t.tgisinternal AND t.tgenabled IN ('O', 'A'))
+	AND EXISTS (SELECT FROM recorder f WHERE f.prosecdef AND format('search_path=%I, pg_temp', $1) = ANY(f.proconfig)
+		AND NOT EXISTS (SELECT FROM pg_catalog.aclexplode(coalesce(f.proacl, pg_catalog.acldefault('f', f.proowner))) a
+			WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'))
+	AND (SELECT count(*) = 4 FROM objects o JOIN pg_catalog.pg_trigger t ON t.tgrelid = o.oid
+		WHERE NOT t.tgisinternal AND t.tgenabled IN ('O', 'A') AND (o.relname, t.tgname) IN (
+			('activities', 'activities_enforce_lifecycle'),
+			('activities', 'activities_preserve_records'),
+			('activity_organizers', 'activity_organizer_preserve_history'),
+			('activity_attendance', 'activity_attendance_preserve_history')))
+	AND NOT EXISTS (SELECT FROM objects o JOIN pg_catalog.pg_trigger t ON t.tgrelid = o.oid
+		WHERE NOT t.tgisinternal AND (o.relname, t.tgname) IN (
+			('activities', 'activity_revoke_tokens_on_lifecycle'),
+			('activity_organizers', 'activity_revoke_tokens_on_organizer_revoke'),
+			('activity_projection_tokens', 'activity_projection_tokens_preserve_history'),
+			('role_assignments', 'activity_revoke_tokens_on_role_revoke')))`
+
+// CheckActivitySchema verifies at API startup that the current schema matches the hardened D6 activity fingerprint.
+// CheckActivitySchema 在后端启动时核对当前 schema 是否符合硬化后的 D6 活动结构指纹，拒绝旧版或不兼容结构启动。
+func CheckActivitySchema(ctx context.Context, pool *pgxpool.Pool) error {
+	var schema string
+	if err := pool.QueryRow(ctx, `SELECT current_schema()`).Scan(&schema); err != nil || schema == "" {
+		return errors.New("cannot inspect current database schema for D6 activity verification")
+	}
+	var compatible bool
+	if err := pool.QueryRow(ctx, activityStructureFingerprint, schema, true).Scan(&compatible); err != nil {
+		return errors.New("cannot verify D6 activity database schema; run migrate up before starting the API")
+	}
+	if !compatible {
+		return errors.New("database schema does not match the hardened D6 activity migration 000010; back up the database and apply the controlled migration recovery before starting the API")
+	}
+	return nil
+}

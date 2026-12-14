@@ -118,6 +118,7 @@ export default defineNuxtConfig({
   experimental: { viewTransition: true },
   app: {
     head: {
+      bodyAttrs: { class: "scrollbar-immersive" },
       meta: [{ name: "color-scheme", content: "light dark" }],
       script: [{ src: "/intro-gate.js", tagPosition: "head" }],
       // Register cascade order before SSR styles, whose dev order can change across requests.

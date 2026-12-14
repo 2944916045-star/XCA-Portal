@@ -41,7 +41,6 @@ locale: ${locale}
 title: Legal ${document}
 description: Sample ${document} text.
 updated: "2026-12-10"
-version: 1
 status: draft
 ---
 
@@ -54,7 +53,7 @@ type Documents = {
     locale: string;
     body: { children: { tag?: string; props?: Record<string, unknown> }[] };
   }[];
-  privacy: { locale: string; status: string; version: number; updated: string }[];
+  privacy: { locale: string; status: string; updated: string }[];
   terms: { locale: string }[];
 };
 
@@ -91,7 +90,6 @@ test("compiles both locales with MDC components and Shiki highlighting", async (
   }
   expect(documents.privacy[0]).toMatchObject({
     status: "draft",
-    version: 1,
     updated: "2026-12-10",
   });
 

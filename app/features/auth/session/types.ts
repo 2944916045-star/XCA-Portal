@@ -17,6 +17,7 @@ export interface AuthClient {
   subscribe(listener: (snapshot: AuthSnapshot) => void): () => void;
   start(): () => void;
   getSession(signal?: AbortSignal): Promise<AuthResult<AuthIdentity | null>>;
+  revalidateSession(): Promise<AuthResult<AuthIdentity | null>>;
   getSessionForDisplay?(signal?: AbortSignal): Promise<AuthResult<AuthIdentity | null>>;
   requestCode(
     input: components["schemas"]["EmailCodeRequest"],
@@ -31,7 +32,8 @@ export interface AuthClient {
     signal?: AbortSignal,
   ): Promise<PasskeyAuthResult<AuthIdentity>>;
   coordinateSensitive<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<AuthResult<T>>;
-  logout(signal?: AbortSignal): Promise<AuthResult<null>>;
+  notifySessionChange(): void;
+  logout(signal?: AbortSignal, expectedUser?: string): Promise<AuthResult<null>>;
 }
 
 export interface AuthClientOptions {

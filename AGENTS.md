@@ -5,6 +5,8 @@ XCA Portal 是 [XAUFE-CA](https://github.com/XAUFE-CA) 官方门户。改代码�
 - [工程质量规则](docs/architecture/engineering-quality.md)：门禁、规模阈值与分级。
 - [测试注册表](docs/testing/README.md)：测试层级、执行计划与注册表核对。
 - [Go 后端](docs/architecture/backend.md)：配置、健康检查、接口定义与本地依赖。
+- [OIDC 接入](docs/architecture/oidc.md)、[密钥与退出运维](docs/architecture/oidc-operations.md)：固定同源 Issuer、协议边界和独立客户端验收。
+- [授权体系](docs/architecture/authorization.md)、[管理后台与操作审计](docs/architecture/admin.md)、[活动中心与 XCA Pulse](docs/architecture/activities.md)：事务授权、管理边界、活动与动态签到。
 - [终端扩展接口](docs/architecture/terminal-extending.md)：修改 `app/features/terminal/` 前必读。
 - [首页入场](docs/architecture/home-intro.md)、[入场场景](docs/architecture/intro-scene.md) 与 [站点框架](docs/architecture/site-shell/README.md)：首页动画、场景绘制与站点框架。
 - [docs/AGENTS.md](docs/AGENTS.md)：文档写法。
@@ -23,19 +25,26 @@ app/                    门户应用（Nuxt 4 srcDir）
   config/               站点标识、路由与导航配置
   data/                 结构化数据与终端虚拟文件
   features/             自包含交互特性，一个特性一个目录
+    activity/           活动中心、报名候补、XCA Pulse 动态签到与个人活动档案
+    admin/              按账户隔离的后台查询、成员和邀请变更、角色委派与审计展示
     auth/               应用级会话与 Passkey 流程
+    authorization/      当前账号权限读取、状态与展示控制
     context-menu/       上下文菜单
     intro/              首页入场
+    oidc/               身份提供方的授权与退出交互
     tagline-flame/      页脚标语火焰
     terminal/           浏览器终端
   i18n/                 翻译入口与双语资源
-  layouts/              默认布局
+  layouts/              门户布局
   pages/                路由，只做组合
+    activities/         公开活动中心、详情、XCA Pulse 签到、控制台与全屏投影路由
+    account/admin/      个人中心内的 /admin 路由，共用侧栏、窄屏抽屉与移动端 Dock
   plugins/              客户端插件
   utils/                共享工具函数
-server/                 Nitro 服务端路由：`/api/v1/` 代理与构建期正文只读接口
+server/                 Nitro 服务端路由：`/api/v1/`、两个标准发现地址的代理与构建期正文只读接口
   api/v1/               /api/v1/ 到 Go 上游的代理
   api/documents/        构建期解析的正文只读接口
+  middleware/           个人中心与管理路由的缓存、来源和索引策略
 backend/                Go 认证后端、接口定义、镜像构建与独立检查入口
 deploy/                 Go 后端生产与预览环境的 Docker Compose、配置模板与部署脚本
 content/                可直接编辑的 Markdown 正文与页面元信息
@@ -54,7 +63,7 @@ public/                 静态资产
 
 根目录配置、依赖与命令以清单和配置文件为准。环境准备、端口与共享依赖见 [工程质量规则](docs/architecture/engineering-quality.md)。
 
-扩展去向：新路由进 `app/pages/`，只做组合。新展示组件按场景进 `app/components/<场景>/`。新交互特性进 `app/features/<特性>/`，按职责分层。Nuxt 服务端路由进 `server/`：`/api/v1/` 只转发门户 API，构建期正文只读返回。Go API、认证能力与镜像构建进 `backend/`。生产与预览环境容器部署配置进 `deploy/`。新检查脚本进 `scripts/gates/` 并接入门禁。静态资产进 `public/`，结构化正文进 `content/`。Agent 过程材料进 `.agents/notes/`，可复用能力进 `.agents/skills/`。
+扩展去向：新路由进 `app/pages/`，只做组合。新展示组件按场景进 `app/components/<场景>/`。新交互特性进 `app/features/<特性>/`，按职责分层。Nuxt 服务端路由进 `server/`：`/api/v1/` 与两个标准发现地址只转发到 Go，构建期正文只读返回。OIDC 不替代门户会话，不放开跨域 Cookie 或传递应用凭据。独立测试客户端只放在 `backend/tools/oidcclient/`，不随应用发布。Go API、认证能力与镜像构建进 `backend/`。生产与预览环境容器部署配置进 `deploy/`。新检查脚本进 `scripts/gates/` 并接入门禁。静态资产进 `public/`，结构化正文进 `content/`。Agent 过程材料进 `.agents/notes/`，可复用能力进 `.agents/skills/`。
 
 子文件职责不在本文件展开，按修改范围读取目录级说明。改 `scripts/` 先读 [scripts/AGENTS.md](scripts/AGENTS.md)，改 `deploy/` 先读 [deploy/AGENTS.md](deploy/AGENTS.md)，改 `.agents/` 先读 [.agents/AGENTS.md](.agents/AGENTS.md)。测试相关改动读 [测试注册表](docs/testing/README.md)。入场、终端与站点框架改动读对应架构文档。
 
@@ -79,7 +88,8 @@ public/                 静态资产
 
   贡献指南、行为准则、安全说明直接引用 [组织默认社区健康文件](https://github.com/XAUFE-CA/.github)，不在本仓库重复维护或改写。提交信息遵循 Conventional Commits，格式与类型以组织规范第 4 点为准，实质性 AI 参与按第 2 点在 PR 披露。本文件只维护门户项目级补充约束，与组织规范冲突时以其强制性要求为准。
 
-- **标识与范围**：官方门户使用既有 XCA 标识，不发明学社全称，不引入学校官方 Logo 或未经授权资产。维护 D1 邮件 OTP、Passkey、会话与二次认证，以及 D2 账号资料、成员关系、部门与个人中心。认证或邀请激活不授予成员资格；成员身份与部门归属不等于管理权限。角色权限、管理后台及社区业务按独立阶段实施。文案不伪造已开放能力。
+- **标识与范围**：官方门户使用既有 XCA 标识，不发明学社全称，不引入学校官方 Logo 或未经授权资产。认证或邀请激活不授予成员资格；成员身份与部门归属不等于管理权限。后台沿用账号会话、成员状态机和全局角色授权，不引入后台专用登录或部门角色。关键变更与操作审计在同一事务提交。社区业务与外部单点登录不属于管理后台范围，文案不伪造已开放能力。
+- **邀请与审计**：Web 与 CLI 复用 `internal/invitation`。邀请凭据只在创建成功时显示一次，链接片段由首页终端接收，不进入查询参数、日志、审计或持久状态。成员和邀请审计与权限审计分域读取。使用授权事务中的受限句柄；二次认证证明、业务写入和审计任一失败均回滚。敏感写入不自动重试。
 - **工具链**：前端使用 Nuxt 4、Vue 3、严格 TypeScript 和 Nuxt Content 3。后端使用独立 Go 模块，版本与检查入口见 [Go 后端](docs/architecture/backend.md)。使用 Bun 和现有锁文件，不混入其他包管理器。Neoverse-UI 使用 npm 精确版本，不检出或同步共享库工作区，不直接修补 node_modules、dist 或锁文件复制产物，共享 UI 升级策略见工程质量规则。不擅改 Nuxt 别名、SSR、PostCSS、端口和共享依赖版本。
 - **分层职责**：页面负责组合，站点组件负责展示，composables/config 负责公共能力，首页轮播语句由独立数据文件维护。终端 Core 保持纯逻辑，不依赖 Vue、DOM、展示层或命令集合。
 

@@ -133,6 +133,42 @@ export function writePgHbaCandidate(outPath, rendered) {
   restrictPermissions(hbaPath, 0o640);
 }
 
+// Only the immutable identifiers need UPDATE privilege for SELECT FOR SHARE.
+// SELECT FOR SHARE 仅需在不可变标识列上授予 UPDATE 权限。
+function runtimeRestrictions(appRole) {
+  return `DO $$
+DECLARE obj record;
+BEGIN
+  IF to_regclass('public.audit_events') IS NOT NULL THEN
+    REVOKE ALL ON TABLE public.audit_events FROM PUBLIC, "${appRole}";
+    GRANT SELECT ON TABLE public.audit_events TO "${appRole}";
+  END IF;
+  IF to_regclass('public.activity_audit_events') IS NOT NULL THEN
+    REVOKE ALL ON TABLE public.activity_audit_events FROM PUBLIC, "${appRole}";
+    GRANT SELECT ON TABLE public.activity_audit_events TO "${appRole}";
+  END IF;
+  IF to_regclass('public.oidc_provider') IS NOT NULL THEN
+    REVOKE ALL ON TABLE public.oidc_provider FROM PUBLIC, "${appRole}";
+    GRANT SELECT, UPDATE (singleton) ON TABLE public.oidc_provider TO "${appRole}";
+  END IF;
+  IF to_regclass('public.oidc_clients') IS NOT NULL THEN
+    REVOKE ALL ON TABLE public.oidc_clients, public.oidc_keys, public.oidc_audit
+      FROM PUBLIC, "${appRole}";
+    GRANT SELECT, UPDATE (id) ON TABLE public.oidc_clients TO "${appRole}";
+    GRANT SELECT, UPDATE (kid) ON TABLE public.oidc_keys TO "${appRole}";
+    REVOKE ALL ON TABLE public.oidc_requests, public.oidc_grants, public.oidc_sessions,
+      public.oidc_codes, public.oidc_tokens, public.oidc_logouts FROM PUBLIC;
+    REVOKE ALL ON TABLE public.oidc_outbox FROM PUBLIC, "${appRole}";
+    GRANT SELECT, UPDATE, DELETE ON TABLE public.oidc_outbox TO "${appRole}";
+  END IF;
+  FOR obj IN SELECT p.oid::regprocedure AS fn FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.prokind = 'f' AND p.prosecdef LOOP
+    EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, %I', obj.fn, '${appRole}');
+  END LOOP;
+END $$;`;
+}
+
 // Builds post-restore SQL that reassigns all public objects to the migrator role and enforces least-privilege app grants.
 // 生成恢复后权限修复 SQL：将 public 下对象归属迁回迁移角色、重授业务表 DML 并撤销 schema_migrations 权限。
 export function buildPostRestorePrivilegeSql(dbName, migratorRole, appRole) {
@@ -141,6 +177,7 @@ export function buildPostRestorePrivilegeSql(dbName, migratorRole, appRole) {
   assertSafeIdentifier(appRole, "app role");
   return [
     "\\set ON_ERROR_STOP on",
+    "BEGIN;",
     `ALTER DATABASE "${dbName}" OWNER TO "${migratorRole}";`,
     `REVOKE ALL ON DATABASE "${dbName}" FROM PUBLIC;`,
     `GRANT CONNECT, TEMP ON DATABASE "${dbName}" TO "${migratorRole}";`,
@@ -160,6 +197,11 @@ export function buildPostRestorePrivilegeSql(dbName, migratorRole, appRole) {
     "  END LOOP;",
     "  FOR obj IN SELECT viewname FROM pg_views WHERE schemaname = 'public' LOOP",
     `    EXECUTE format('ALTER VIEW public.%I OWNER TO %I', obj.viewname, '${migratorRole}');`,
+    "  END LOOP;",
+    "  FOR obj IN SELECT p.oid::regprocedure AS fn FROM pg_proc p",
+    "    JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.prokind='f'",
+    "    AND (p.prosecdef OR p.proname IN ('oidc_valid_scopes', 'oidc_valid_uris')) LOOP",
+    `    EXECUTE format('ALTER FUNCTION %s OWNER TO %I', obj.fn, '${migratorRole}');`,
     "  END LOOP;",
     "END $$;",
     `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "${appRole}";`,
@@ -182,8 +224,10 @@ export function buildPostRestorePrivilegeSql(dbName, migratorRole, appRole) {
     `    EXECUTE format('GRANT ALL ON TABLE public.schema_migrations TO %I', '${migratorRole}');`,
     "  END IF;",
     "END $$;",
+    runtimeRestrictions(appRole),
     `ALTER DEFAULT PRIVILEGES FOR ROLE "${migratorRole}" IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "${appRole}";`,
     `ALTER DEFAULT PRIVILEGES FOR ROLE "${migratorRole}" IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "${appRole}";`,
+    "COMMIT;",
   ].join("\n");
 }
 
@@ -260,9 +304,10 @@ export function initPostgresDatabase(deployDir, envFiles, options) {
     __MIGRATOR_PASSWORD__: escapeSqlLiteral(migrator.password),
     __APP_ROLE__: app.role,
     __APP_PASSWORD__: escapeSqlLiteral(app.password),
+    __RUNTIME_RESTRICTIONS__: runtimeRestrictions(app.role),
   };
   const sql = template.replaceAll(
-    /__(?:DB_NAME|MIGRATOR_ROLE|MIGRATOR_PASSWORD|APP_ROLE|APP_PASSWORD)__/g,
+    /__(?:DB_NAME|MIGRATOR_ROLE|MIGRATOR_PASSWORD|APP_ROLE|APP_PASSWORD|RUNTIME_RESTRICTIONS)__/g,
     (placeholder) => replacements[placeholder],
   );
 

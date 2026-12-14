@@ -16,6 +16,17 @@ const maxAttempts = 5
 // WithVerifiedChallenge runs the caller's session operation in the activation transaction.
 // WithVerifiedChallenge 在账户激活事务中执行调用方的会话操作。
 func (s *Service) WithVerifiedChallenge(ctx context.Context, flow, code string, finish func(context.Context, pgx.Tx, auth.Identity) error) error {
+	return s.verify(ctx, flow, code, nil, finish)
+}
+
+func (s *Service) VerifyReauthentication(ctx context.Context, flow, code string, request []byte, finish func(context.Context, pgx.Tx, auth.Identity) error) error {
+	if len(request) != 32 {
+		return auth.ErrInvalidRequest
+	}
+	return s.verify(ctx, flow, code, request, finish)
+}
+
+func (s *Service) verify(ctx context.Context, flow, code string, request []byte, finish func(context.Context, pgx.Tx, auth.Identity) error) error {
 	if s == nil {
 		return auth.ErrUnavailable
 	}
@@ -36,7 +47,7 @@ func (s *Service) WithVerifiedChallenge(ctx context.Context, flow, code string, 
 	err = tx.QueryRow(ctx, `
 		SELECT email, otp_digest, key_version, invitation_id::text, user_id::text,
 		       expires_at, attempts, used_at, delivered_at
-		FROM email_challenges WHERE flow_id = $1 FOR UPDATE`, flow).
+		FROM email_challenges WHERE flow_id = $1 AND reauth_request IS NOT DISTINCT FROM $2 FOR UPDATE`, flow, request).
 		Scan(&email, &digest, &version, &invitationID, &userID, &expires, &attempts, &used, &delivered)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_ = equalDigest(signOTP(s.keys[s.keyVersion], flow, code), make([]byte, 32))
@@ -49,7 +60,7 @@ func (s *Service) WithVerifiedChallenge(ctx context.Context, flow, code string, 
 	if !exists {
 		return auth.ErrUnavailable
 	}
-	matches := equalDigest(digest, signOTP(key, flow, code))
+	matches := equalDigest(digest, challengeDigest(key, flow, code, request))
 	var now time.Time
 	if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 		return auth.ErrUnavailable
@@ -72,11 +83,16 @@ func (s *Service) WithVerifiedChallenge(ctx context.Context, flow, code string, 
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE email_challenges SET used_at = clock_timestamp() WHERE flow_id = $1`, flow); err != nil {
+	tag, err := tx.Exec(ctx, `UPDATE email_challenges SET used_at = statement_timestamp()
+		WHERE flow_id = $1 AND expires_at > statement_timestamp()`, flow)
+	if err != nil {
 		return auth.ErrUnavailable
 	}
+	if tag.RowsAffected() == 0 {
+		return ErrInvalidCode
+	}
 	if err := finish(ctx, tx, identity); err != nil {
-		if errors.Is(err, auth.ErrOperationAbandoned) {
+		if request != nil || errors.Is(err, auth.ErrOperationAbandoned) {
 			return err
 		}
 		return auth.ErrUnavailable
@@ -137,9 +153,11 @@ func activate(ctx context.Context, tx pgx.Tx, invitationID, email string) (auth.
 		return auth.Identity{}, auth.ErrUnavailable
 	}
 	var displayName string
-	err = tx.QueryRow(ctx, `
-		SELECT display_name FROM invitations WHERE id = $1::uuid AND email = $2 AND active_slot
-		AND revoked_at IS NULL AND used_at IS NULL AND expires_at > clock_timestamp() FOR UPDATE`, invitationID, email).Scan(&displayName)
+	err = tx.QueryRow(ctx, `WITH locked AS (
+			SELECT display_name, expires_at FROM invitations WHERE id = $1::uuid AND email = $2
+			AND active_slot AND revoked_at IS NULL AND used_at IS NULL FOR UPDATE
+		)
+		SELECT display_name FROM locked WHERE expires_at > clock_timestamp()`, invitationID, email).Scan(&displayName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return auth.Identity{}, ErrInvalidCode
 	}
@@ -156,8 +174,15 @@ func activate(ctx context.Context, tx pgx.Tx, invitationID, email string) (auth.
 		}
 		return auth.Identity{}, auth.ErrUnavailable
 	}
-	if _, err := tx.Exec(ctx, `UPDATE invitations SET active_slot = false, used_at = clock_timestamp(), user_id = $2::uuid WHERE id = $1::uuid`, invitationID, identity.UserID); err != nil {
+	// A conflicting account insert can delay consumption past the invitation deadline.
+	// 账号写入冲突可能让邀请在消费前过期。
+	tag, err := tx.Exec(ctx, `UPDATE invitations SET active_slot = false, used_at = statement_timestamp(), user_id = $2::uuid
+		WHERE id = $1::uuid AND expires_at > statement_timestamp()`, invitationID, identity.UserID)
+	if err != nil {
 		return auth.Identity{}, auth.ErrUnavailable
+	}
+	if tag.RowsAffected() == 0 {
+		return auth.Identity{}, ErrInvalidCode
 	}
 	return identity, nil
 }

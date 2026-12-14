@@ -79,7 +79,9 @@ func TestAuthenticationContractExamples(t *testing.T) {
 	}{
 		{"accepted flow", http.MethodPost, "/api/v1/auth/email/code", `{"flow_id":"abcdefghijklmnopqrstuvwxyz012345","expires_at":"2026-11-15T12:00:00Z"}`, 202, false, true},
 		{"guest", http.MethodGet, "/api/v1/auth/session", `{"identity":null}`, 200, false, true},
-		{"verified identity", http.MethodPost, "/api/v1/auth/email/verify", `{"identity":{"user":"member","label":"Member"}}`, 200, true, true},
+		{"verified identity", http.MethodPost, "/api/v1/auth/email/verify", `{"identity":{"user_id":"c5088910-0151-40a1-870f-afb1ed526299","user":"member","label":"Member"}}`, 200, true, true},
+		{"session requires account UUID", http.MethodGet, "/api/v1/auth/session", `{"identity":{"user":"member","label":"Member"}}`, 200, false, false},
+		{"permissions require account UUID", http.MethodGet, "/api/v1/account/permissions", `{"roles":[],"permissions":[]}`, 200, false, false},
 		{"verification cannot return guest", http.MethodPost, "/api/v1/auth/email/verify", `{"identity":null}`, 200, true, false},
 		{"logout without body", http.MethodPost, "/api/v1/auth/logout", ``, 204, true, true},
 		{"logout with body", http.MethodPost, "/api/v1/auth/logout", `{}`, 204, true, false},

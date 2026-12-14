@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  accountNavigation,
   alternate,
   bio,
   center,
@@ -9,10 +10,12 @@ import {
   name,
   openAccount,
   openTwoEditors,
-  organizationTab,
-  profileTab,
+  organizationLink,
+  profileLink,
   returnFocus,
   save,
+  sectionsButton,
+  securityLink,
 } from "../support/account-center";
 
 test("account center renders member departments in a narrow dark viewport and protects the draft", async ({
@@ -23,9 +26,9 @@ test("account center renders member departments in a narrow dark viewport and pr
   await page.setViewportSize({ width: 375, height: 812 });
   await page.emulateMedia({ colorScheme: "dark" });
   await openAccount(page);
-  await expect(page.getByTestId("account-overview")).toContainText("Portal Member");
-  const shortcut = page.getByTestId("account-open-organization");
-  await shortcut.focus();
+  await expect(page.getByTestId("account-identity")).toContainText("Portal Member");
+  await sectionsButton(page).click();
+  await organizationLink(page).focus();
   await page.keyboard.press("Enter");
   const panel = page.getByTestId("account-membership");
   await expect(panel).toContainText(/硬件组|Hardware/);
@@ -34,16 +37,61 @@ test("account center renders member departments in a narrow dark viewport and pr
     true,
   );
 
-  await profileTab(page).click();
+  await sectionsButton(page).click();
+  await profileLink(page).click();
   await bio(page).fill("Unsaved draft");
-  await organizationTab(page).click();
+  await sectionsButton(page).click();
+  await organizationLink(page).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: /继续编辑|Keep editing/ }).click();
   await expect(bio(page)).toHaveValue("Unsaved draft");
 });
 
-test("account center shows safety summary and provides shortcuts in the light theme", async ({
+test("the floating sidebar stays in place while the page and footer scroll beside it", async ({
+  page,
+  context,
+}) => {
+  await installAccountFixture(context);
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await openAccount(page);
+  const sidebar = page.locator(".workspace-sidebar");
+  const profile = profileLink(page);
+  const initialLink = await profile.boundingBox();
+  const initialPanel = await sidebar.boundingBox();
+  if (!initialLink || !initialPanel)
+    throw new Error("The sidebar and profile link must be visible");
+  for (const top of [90, "bottom"] as const) {
+    await page.evaluate((y) => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      window.scrollTo({
+        top: y === "bottom" ? document.documentElement.scrollHeight : y,
+        behavior: "instant",
+      });
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      return promise;
+    }, top);
+    const header = await page.locator(".site-header").boundingBox();
+    const panel = await sidebar.boundingBox();
+    const link = await profile.boundingBox();
+    if (!header || !panel || !link) throw new Error("The workspace frame must be visible");
+    expect(header.x).toBeGreaterThan(0);
+    expect(panel.x).toBeGreaterThan(0);
+    expect(panel.y).toBeGreaterThan(header.y + header.height);
+    expect(panel.y + panel.height).toBeLessThan(640);
+    expect(panel).toEqual(initialPanel);
+    expect(link).toEqual(initialLink);
+  }
+  const footer = page.getByRole("contentinfo");
+  await expect(footer).toBeInViewport();
+  const bounds = await footer.boundingBox();
+  if (!bounds) throw new Error("The footer must be visible");
+  expect(bounds.x).toBeGreaterThanOrEqual(initialPanel.x + initialPanel.width);
+  await profile.click();
+  await expect(bio(page)).toBeInViewport();
+});
+
+test("account center keeps sections reachable with a collapsed sidebar and browser history", async ({
   page,
   context,
 }) => {
@@ -54,10 +102,17 @@ test("account center shows safety summary and provides shortcuts in the light th
   await expect(overview).toContainText(/硬件组|Hardware/);
   await expect(page.getByTestId("account-passkey-status")).toContainText("1");
   await expect(overview).not.toContainText("Private credential label");
-  await page.getByTestId("account-open-security").click();
+  await page.getByRole("button", { name: /收起侧栏|Collapse sidebar/ }).click();
+  await securityLink(page).click();
   await expect(page.getByTestId("account-security")).toBeVisible();
-  await page.getByRole("tab", { name: /概览|Overview/ }).click();
-  await page.getByTestId("account-open-profile").click();
+  await page.goBack();
+  await expect(overview).toBeVisible();
+  await expect(
+    accountNavigation(page).getByRole("link", { name: /概览|Overview/ }),
+  ).toHaveAttribute("aria-current", "page");
+  await profileLink(page).click();
+  await expect(bio(page)).toBeVisible();
+  await page.reload();
   await expect(bio(page)).toBeVisible();
 });
 
@@ -68,7 +123,7 @@ test("overview updates when a Passkey is revoked in another tab", async ({ page,
   await expect(status).toContainText("1");
   const peer = await context.newPage();
   await openAccount(peer);
-  await peer.getByTestId("account-open-security").click();
+  await securityLink(peer).click();
   const revoke = peer.getByTestId("qa-revoke");
   await expect(revoke).toBeEnabled();
   await revoke.click();
@@ -88,6 +143,50 @@ test("overview refreshes the Passkey count when the tab returns to the foregroun
   fixture.credentialPresent = false;
   await returnFocus(page);
   await expect(status).toContainText("0");
+});
+
+test("security explains disabled Passkey management and keeps session controls available", async ({
+  page,
+  context,
+}) => {
+  const fixture = await installAccountFixture(context);
+  if (fixture.account) fixture.account.account.authentication_method = "email_otp";
+  await context.route("**/api/v1/auth/passkeys/capabilities", (route) =>
+    route.fulfill({ json: { authentication: false, management: false } }),
+  );
+  await openAccount(page);
+  const disabled = /本站未启用通行密钥管理|Passkey management is disabled/;
+  await expect(page.getByTestId("account-passkey-status")).toContainText(disabled);
+  await securityLink(page).click();
+  await expect(page.getByRole("heading", { name: /^(账号安全|Security)$/ })).toHaveCount(1);
+  const panel = page.getByTestId("account-security");
+  await expect(panel).toContainText(disabled);
+  await expect(panel.getByTestId("qa-status")).toContainText(/邮件验证码|Email verification code/);
+  await expect(panel.getByTestId("qa-logout")).toBeEnabled();
+  await expect(panel.getByTestId("qa-register")).toHaveCount(0);
+  await expect(panel.getByTestId("qa-empty")).toHaveCount(0);
+});
+
+test("security retries a failed capability check before showing an empty inventory", async ({
+  page,
+  context,
+}) => {
+  await installAccountFixture(context);
+  await context.route(
+    "**/api/v1/auth/passkeys/capabilities",
+    (route) => route.fulfill({ status: 503, json: { error: { code: "service_unavailable" } } }),
+    { times: 1 },
+  );
+  await context.route("**/api/v1/auth/passkeys", (route) =>
+    route.fulfill({ json: { credentials: [] } }),
+  );
+  await page.goto("/account?section=security");
+  const panel = page.getByTestId("account-security");
+  await expect(panel).toContainText(/暂时无法确认|Could not check/);
+  await expect(panel.getByTestId("qa-register")).toHaveCount(0);
+  await panel.getByRole("button", { name: /重试|Try again/ }).click();
+  await expect(panel.getByTestId("qa-empty")).toBeVisible();
+  await expect(panel.getByTestId("qa-register")).toBeEnabled();
 });
 
 test("unavailable credential inventory stays distinct from an empty list", async ({
@@ -123,7 +222,7 @@ test("leaving a section cancels its pending Passkey inventory safely", async ({
   try {
     await openAccount(page);
     await started.promise;
-    await page.getByTestId("account-open-profile").click();
+    await profileLink(page).click();
     await expect(bio(page)).toBeVisible();
     await expect.poll(() => cancelled).toBe(true);
     expect(errors).toEqual([]);
@@ -240,7 +339,7 @@ test("explicit retry reloads the latest profile after an account service failure
     profile: { ...member.profile, bio: "Recovered biography", version: 2 },
   };
   await page.getByTestId("account-retry").click();
-  await profileTab(page).click();
+  await profileLink(page).click();
   await expect(bio(page)).toHaveValue("Recovered biography");
   expect(fixture.reads).toBeGreaterThan(failedReads);
 });
@@ -248,7 +347,7 @@ test("explicit retry reloads the latest profile after an account service failure
 test("refocus refreshes department assignment from the server", async ({ page, context }) => {
   const fixture = await installAccountFixture(context);
   await openAccount(page);
-  await organizationTab(page).click();
+  await organizationLink(page).click();
   const panel = page.getByTestId("account-membership");
   await expect(panel).toContainText(/硬件组|Hardware/);
   if (!fixture.account?.membership) throw new Error("Fixture membership is required");
@@ -267,7 +366,7 @@ test("logout in another tab clears private account UI and editing draft", async 
   const fixture = await installAccountFixture(context);
   const peer = await openTwoEditors(context, page);
   await bio(page).fill("Private unsaved draft");
-  await peer.getByRole("tab", { name: /账号安全|Security/ }).click();
+  await securityLink(peer).click();
   await peer.getByTestId("qa-logout").click();
 
   await expect(center(page)).toHaveAttribute("data-status", "guest");
@@ -276,7 +375,7 @@ test("logout in another tab clears private account UI and editing draft", async 
   fixture.account = structuredClone(member);
   await returnFocus(page);
   await expect(center(page)).toHaveAttribute("data-status", "ready");
-  await profileTab(page).click();
+  await profileLink(page).click();
   await expect(bio(page)).toHaveValue(member.profile.bio);
 });
 
@@ -296,12 +395,12 @@ test("late profile data for a prior account cannot replace the new account", asy
   fixture.account = structuredClone(alternate);
   try {
     await returnFocus(page);
-    await expect(page.getByTestId("account-overview")).toContainText("Alternate Member");
+    await expect(page.getByTestId("account-identity")).toContainText("Alternate Member");
   } finally {
     release.resolve();
   }
   await sent.promise;
-  await expect(page.getByTestId("account-overview")).not.toContainText("Portal Member");
+  await expect(page.getByTestId("account-identity")).not.toContainText("Portal Member");
 });
 
 test("server-rendered account HTML never includes client profile data and is private", async ({
@@ -323,7 +422,7 @@ test("a stale backend response refreshes server data while preserving the draft"
 }) => {
   const fixture = await installAccountFixture(context);
   await openAccount(page);
-  await profileTab(page).click();
+  await profileLink(page).click();
   await bio(page).fill("Draft after stale response");
   fixture.account = {
     ...member,
@@ -347,7 +446,7 @@ test("a lost save response is reconciled without issuing a duplicate update", as
 }) => {
   const fixture = await installAccountFixture(context);
   await openAccount(page);
-  await profileTab(page).click();
+  await profileLink(page).click();
   await bio(page).fill("Commit without response");
   fixture.loseSaveResponse = true;
   await save(page).click();

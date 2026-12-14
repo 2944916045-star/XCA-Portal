@@ -1,6 +1,7 @@
 import type { GlassRenderer } from "@neoverse-ui/glass-runtime";
 import { viewTransitionAttribute } from "@neoverse-ui/motion";
 import type { RouteLocationNormalized } from "vue-router";
+import { SITE } from "~/config/site";
 
 // A reversal inside the spatial transition's lifetime would replay the page just left as the
 // incoming snapshot; the short post-settle window covers a tap that lands after the fade ends.
@@ -12,6 +13,10 @@ const CAPTURE_ATTRIBUTE = "data-xca-route-capture";
 const GLASS_PAUSE_ATTRIBUTE = "data-xca-route-glass-pause";
 const HEADER_RESIZE_TARGETS =
   ".site-header__brand, .site-navigation [data-neoverse-size-motion], .site-preference-group:first-child [data-neoverse-size-motion]";
+type ActiveRouteCapture = {
+  transition: ViewTransition;
+  navigation: RouteLocationNormalized | undefined;
+};
 let glassPauses = 0;
 
 // Chrome can resample the live header glass as white while it captures the incoming route
@@ -267,6 +272,16 @@ function watchSettledOrigin(
   );
 }
 
+// Keep the mobile shell live on entry to About; a cold fetch can outlive the route capture.
+// 移动端切到关于页时保持外壳实时绘制，避免冷加载超出路由截取窗口。
+function keepMobileShellLive(from: string, to: string): boolean {
+  return (
+    from === SITE.routes.home &&
+    to === SITE.routes.about &&
+    document.querySelector(".site-navigation--dock") !== null
+  );
+}
+
 function isQuickReversal(last: { from: string; at: number } | undefined, target: string): boolean {
   return (
     last !== undefined &&
@@ -281,9 +296,7 @@ function isQuickReversal(last: { from: string; at: number } | undefined, target:
 // 路由编排由 Nuxt 负责，共享属性让快照采用共享空间节奏而不是浏览器默认交叉淡化。只有最新的
 // 快照负责移除标记，被中断的导航不会连带清掉仍在播放的那一次。
 export default defineNuxtPlugin((nuxtApp) => {
-  let active:
-    | { transition: ViewTransition; navigation: RouteLocationNormalized | undefined }
-    | undefined;
+  let active: ActiveRouteCapture | undefined;
   let currentNavigation: RouteLocationNormalized | undefined;
   let currentOrigin: string | undefined;
   let lastRouteChange: { from: string; at: number } | undefined;
@@ -315,9 +328,11 @@ export default defineNuxtPlugin((nuxtApp) => {
       active?.transition.skipTransition();
       return;
     }
-    // Skip quick reversals so the old page cannot flash over the destination.
-    // 快速折返时跳过快照，避免旧页闪现在目的页上。
-    if (!active && !isQuickReversal(lastRouteChange, to.fullPath)) {
+    // A quick reversal must not capture the page it is leaving: that snapshot would fade in
+    // over the destination and read as the old page flashing on the new one.
+    // 快速反向导航不得截取正在离开的页面：该快照会在目的页上淡入，被看成旧页在新页上闪一下。
+    const keepLive = keepMobileShellLive(from.path, to.path);
+    if (!active && !keepLive && !isQuickReversal(lastRouteChange, to.fullPath)) {
       captureHeaderMorphing = headerIsFloating() || headerIsMorphing();
       captureNeedsGlass = captureHeaderMorphing || headerIsResizing();
       return;

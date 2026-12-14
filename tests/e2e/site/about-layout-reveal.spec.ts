@@ -60,7 +60,7 @@ test("the banner opens from its own thumbnail and regains focus without a pointe
   await expect(trigger).toHaveCSS("outline-style", "none");
 });
 
-test("closing a scrolled banner preview clips the returning image below the sticky header", async ({
+test("closing the banner holds the page still and clips the return below the sticky header", async ({
   page,
 }) => {
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
@@ -77,6 +77,7 @@ test("closing a scrolled banner preview clips the returning image below the stic
     .locator(".site-header")
     .evaluate((header) => header.getBoundingClientRect().bottom);
   const bannerTopBeforeClick = await banner.evaluate((card) => card.getBoundingClientRect().top);
+  const scrollBeforeClick = await page.evaluate(() => window.scrollY);
 
   await trigger.click({ position: { x: 40, y: 180 } });
   const preview = page.getByRole("dialog");
@@ -92,11 +93,17 @@ test("closing a scrolled banner preview clips the returning image below the stic
   });
 
   await preview.getByRole("button").last().click();
-  const visibleReturnTop = await image.evaluate((element: HTMLElement) => {
+  await page.mouse.wheel(0, 550);
+  const visibleReturnTop = await image.evaluate(async (element: HTMLElement) => {
     const motion = element
       .getAnimations()
       .find((candidate) => !(candidate instanceof CSSTransition));
     if (!motion) throw new Error("The closing banner preview must animate");
+    // Let the browser apply the wheel input while the return is still paused.
+    // 在收回动画暂停期间等待浏览器处理滚轮输入。
+    const { promise, resolve } = Promise.withResolvers<void>();
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    await promise;
     motion.currentTime = Number(motion.effect?.getComputedTiming().endTime ?? 0);
     const rect = element.getBoundingClientRect();
     const inset = Number.parseFloat(
@@ -105,6 +112,7 @@ test("closing a scrolled banner preview clips the returning image below the stic
     return rect.top + inset * (rect.height / Math.max(1, element.offsetHeight));
   });
   expect(visibleReturnTop).toBeGreaterThanOrEqual(headerBottom - 1);
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollBeforeClick);
 
   await image.evaluate((element) => {
     for (const motion of element.getAnimations()) motion.finish();
@@ -115,6 +123,9 @@ test("closing a scrolled banner preview clips the returning image below the stic
       (await banner.evaluate((card) => card.getBoundingClientRect().top)) - bannerTopBeforeClick,
     ),
   ).toBeLessThan(1.5);
+
+  await page.mouse.wheel(0, 550);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(scrollBeforeClick);
 });
 
 test("opening the banner preview keeps the thumbnail rim behind the sticky header", async ({
@@ -125,6 +136,9 @@ test("opening the banner preview keeps the thumbnail rim behind the sticky heade
   const banner = page.locator(".about-card__banner");
   const trigger = banner.getByRole("button");
   await trigger.locator("img:visible").evaluate((image: HTMLImageElement) => image.decode());
+  // The banner can decode before Nuxt mounts the shared glass renderer.
+  // 横幅可能先于 Nuxt 挂载共享玻璃渲染器完成解码。
+  await expect(page.locator("[data-neoverse-glass-chroma-canvas]")).toBeAttached();
   const rimIsPainted = () =>
     banner.evaluate(async (card) => {
       // The shared edge pass redraws on the next frame, after the dialog changes the hit stack.
@@ -259,6 +273,43 @@ test("a native scroll jump settles the last chapter and reversing restores the h
   await expect(railLinks.first()).toHaveAttribute("aria-current", "location");
 });
 
+test("hidden planes stop updating and resume at the same position on reverse scroll", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 720 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/about");
+  const hero = page.locator("#about-hero");
+  const banner = page.locator(".about-card__banner");
+  const values = page.locator("#about-values");
+  const mark = page.locator(".about-values__mark");
+  await expect(hero).toHaveAttribute("data-about-phase", "active");
+  await page.evaluate(() => document.fonts.ready);
+  await expect(mark).toHaveCSS("opacity", "0");
+  const hidden = await mark.getAttribute("style");
+
+  await page.evaluate(() => window.scrollTo({ top: 48, behavior: "instant" }));
+  await expect.poll(() => verticalTravel(banner)).toBeLessThan(0);
+  await expect(mark).toHaveCSS("opacity", "0");
+  expect(await mark.getAttribute("style")).toBe(hidden);
+  const visible = await banner.getAttribute("style");
+
+  await moveChapter(values, 0.25);
+  await expect(mark).toHaveCSS("opacity", "1");
+  await expect(banner).not.toBeInViewport();
+  const offscreen = await banner.getAttribute("style");
+  const angle = await mark.evaluate((element) => getComputedStyle(element).rotate);
+  await moveChapter(values, 0.18);
+  await expect(mark).not.toHaveCSS("rotate", angle);
+  expect(await banner.getAttribute("style")).toBe(offscreen);
+
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await expect(banner).toHaveCSS("translate", "0px");
+  await expect(mark).toHaveCSS("opacity", "0");
+  await page.evaluate(() => window.scrollTo({ top: 48, behavior: "instant" }));
+  await expect.poll(() => banner.getAttribute("style")).toBe(visible);
+});
+
 test("navigating from home keeps the glass TOC rail sticky and synced while scrolling", async ({
   page,
 }) => {
@@ -268,6 +319,8 @@ test("navigating from home keeps the glass TOC rail sticky and synced while scro
   await page.keyboard.press("Escape");
   await page.getByRole("tab", { name: "关于学社", exact: true }).click();
   await expect(page.locator(".about-card")).toHaveAttribute("aria-busy", "false");
+  await expect(page.locator("body")).toHaveCSS("background-image", "none");
+  await expect(page.locator(".about-backdrop")).toHaveCSS("background-image", /radial-gradient/);
 
   const railPanel = page.locator(".about-rail__panel");
   const railLinks = railPanel.locator("a");
@@ -297,8 +350,25 @@ test("the rail selection plate stays on its active row after entering from a scr
     window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }),
   );
   await expect(page.locator(".site-header-wrap")).toHaveClass(/site-header-wrap--floating/);
+  // Record the first selected chapter before the router can correct a stale home scroll offset.
+  // 在路由归顶前记录首次选中的章节，防止首页滚动位置触发多余的目录动画。
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const first = document.querySelector('.about-rail a[aria-current="location"]');
+      if (!first) return;
+      Reflect.set(window, "firstAboutChapter", first.getAttribute("href"));
+      observer.disconnect();
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["aria-current"],
+    });
+  });
   await page.getByRole("tab", { name: "关于学社", exact: true }).click();
   await expect(page.locator(".about-card")).toHaveAttribute("aria-busy", "false");
+  expect(await page.evaluate(() => Reflect.get(window, "firstAboutChapter"))).toBe("#about-hero");
 
   // The entrance rises each label; the plate must remain on the stationary row that contains it.
   // 入场只上浮标签，选中底板必须留在承载它的静止行上。

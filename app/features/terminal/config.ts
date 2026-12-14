@@ -22,7 +22,7 @@ export const TERMINAL = {
     otpInputTimeout: 8 * 60_000,
   },
   welcome: ["terminal.welcomeHint"] satisfies MessageKey[],
-  routes: { home: SITE.routes.home, about: SITE.routes.about },
+  routes: { home: SITE.routes.home, about: SITE.routes.about, activities: SITE.routes.activities },
   layout: {
     initialSize: { columns: 80, rows: 24 },
     minColumns: 8,

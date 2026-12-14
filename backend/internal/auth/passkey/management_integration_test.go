@@ -326,6 +326,11 @@ func TestPasskeySessionAndRecentOTP(t *testing.T) {
 	passkeyError(t, f.keys.Revoke(f.ctx, token, key.ID, f.operation(t)), ErrPasskeyUnauthenticated)
 
 	f.exec(t, `UPDATE users SET status='active' WHERE id=$1`, user)
+	_, err = f.keys.List(f.ctx, token)
+	passkeyError(t, err, ErrPasskeyUnauthenticated)
+	token = f.session(t, user)
+	digest = sha256.Sum256([]byte(token))
+	f.active(t, token, key.ID)
 	f.exec(t, `UPDATE sessions SET created_at=statement_timestamp()-interval '1 hour',
 		expires_at=statement_timestamp() WHERE session_digest=$1`, digest[:])
 	_, err = f.keys.List(f.ctx, token)

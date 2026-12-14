@@ -2,7 +2,9 @@
 import { attachLayoutSizeMotion } from "@neoverse-ui/motion";
 import { UiBadge, UiPopover, UiSurface } from "@neoverse-ui/vue";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useAuthStatus } from "~/composables/useAuthStatus";
 import { tokenLength } from "~/utils/cssTokens";
+import { useMobileDock } from "./mobile-dock";
 import SiteHeaderNavigation from "./SiteHeaderNavigation.vue";
 import SiteHeaderPreferences from "./SiteHeaderPreferences.vue";
 import SiteIcon from "./SiteIcon.vue";
@@ -12,7 +14,10 @@ const route = useRoute();
 const router = useRouter();
 const nuxtApp = useNuxtApp();
 const { locale, t } = useSiteLocale();
+const { authenticated } = useAuthStatus();
 const compactHeader = ref(false);
+const mounted = ref(false);
+const { docked, keyboardOpen } = useMobileDock();
 let headerQuery: MediaQueryList | undefined;
 function updateResponsiveLayout() {
   compactHeader.value = headerQuery?.matches ?? false;
@@ -30,8 +35,11 @@ watch(
     stopControlMotion = root
       ? attachLayoutSizeMotion(root, {
           targets:
-            ".site-header__brand, .site-navigation [data-neoverse-size-motion], .site-preference-group:first-child [data-neoverse-size-motion]",
-          attributes: ["data-xca-locale"],
+            ".site-header__brand, .site-header .site-navigation [data-neoverse-size-motion], .site-preference-group:first-child [data-neoverse-size-motion]",
+          // The account attribute lets the navigation tabs resize when the account tab joins
+          // or leaves the list, so the surviving tabs slide instead of jumping.
+          // 账号属性让导航标签在个人中心标签加入或离开时改变尺寸，使既有标签滑动而不是跳变。
+          attributes: ["data-xca-locale", "data-xca-account"],
           rootAttributesOnly: true,
         })
       : undefined;
@@ -91,6 +99,7 @@ function enableHeaderMotion() {
 onMounted(() => {
   headerQuery = window.matchMedia("(max-width: 70rem)");
   updateResponsiveLayout();
+  mounted.value = true;
   headerQuery.addEventListener("change", updateResponsiveLayout);
   if (headerWrap.value) {
     headerObserver = new ResizeObserver(() => {
@@ -163,6 +172,7 @@ onBeforeUnmount(() => {
       'site-header-wrap--animated': headerAnimated,
     }"
     :data-xca-locale="locale"
+    :data-xca-account="authenticated ? 'member' : 'guest'"
   >
     <a class="skip-link" href="#main-content">{{ t("nav.skip") }}</a>
     <!-- Fallback popovers stay inside this layout surface instead of the native top layer.
@@ -174,6 +184,7 @@ onBeforeUnmount(() => {
       as="header"
       surface="auto"
       content-overflow="visible"
+      id="xca-header-surface"
       class="site-header"
       data-neoverse-glass-edge-stroke
     >
@@ -184,7 +195,6 @@ onBeforeUnmount(() => {
         </UiBadge>
       </div>
 
-      <SiteHeaderNavigation @navigate="mobileMenuOpen = false" />
       <UiPopover
         v-if="compactHeader"
         v-model:open="mobileMenuOpen"
@@ -205,5 +215,15 @@ onBeforeUnmount(() => {
       </UiPopover>
       <SiteHeaderPreferences v-else />
     </UiSurface>
+    <!-- The mobile Dock stays outside the glass containing block from the first paint.
+         移动端 Dock 从首帧起就留在玻璃定位容器之外。 -->
+    <Teleport to="#xca-header-surface" :disabled="!mounted || docked">
+      <SiteHeaderNavigation
+        :account="authenticated"
+        :docked="docked"
+        :keyboard-open="keyboardOpen"
+        @navigate="mobileMenuOpen = false"
+      />
+    </Teleport>
   </div>
 </template>

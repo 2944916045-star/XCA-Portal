@@ -100,7 +100,49 @@ test("deployment Passkey opt-in requires RP metadata for the browser host", () =
   );
 });
 
-test("deployment validates and controls the independent SMTP timeout", () => {
+test("OIDC requires the canonical portal origin and an isolated encryption key", () => {
+  const base = makeValidValues("/etc/xca/pg.crt");
+  const key = Buffer.from("0123456789abCDef0123456789abCDef").toString("base64");
+  const oidc = { OIDC_ISSUER: base.PUBLIC_ORIGIN, OIDC_KEY_ENCRYPTION_KEY: key };
+  const validate = (changes: Record<string, string>) =>
+    validateEnv({ ...base, ...oidc, ...changes }, false);
+  expect(() => validate({})).not.toThrow();
+  for (const issuer of ["", "https://api.xcac.net", `${base.PUBLIC_ORIGIN}/`]) {
+    expect(() => validate({ OIDC_ISSUER: issuer })).toThrow(/OIDC_ISSUER/);
+  }
+  for (const bad of ["", "invalid", Buffer.alloc(33, "ab").toString("base64"), base.OTP_HMAC_KEY]) {
+    expect(() => validate({ OIDC_KEY_ENCRYPTION_KEY: bad })).toThrow(/OIDC_KEY_ENCRYPTION_KEY/);
+  }
+  expect(() => validate({ OTP_PREVIOUS_HMAC_KEYS: `1:${key}` })).toThrow(/OIDC_KEY_ENCRYPTION_KEY/);
+});
+
+test("OIDC CLI must not reuse API or migration privileges or target another database", () => {
+  const base = makeValidValues("/etc/xca/pg.crt");
+  const operator = base.API_DATABASE_URL.replace("xca_staging_app:", "oidc_operator:");
+  const validate = (url: string) =>
+    validateEnv(
+      {
+        ...base,
+        OIDC_ISSUER: base.PUBLIC_ORIGIN,
+        OIDC_KEY_ENCRYPTION_KEY: Buffer.alloc(32, "ab").toString("base64"),
+        XCACTL_DATABASE_URL: url,
+      },
+      false,
+      { oidcOperator: true },
+    );
+  expect(() => validate(operator)).not.toThrow();
+  for (const bad of [
+    "",
+    base.API_DATABASE_URL,
+    base.MIGRATE_DATABASE_URL,
+    operator.replace("/xca_staging?", "/other?"),
+    `${operator}&user=xca_staging_migrator`,
+  ]) {
+    expect(() => validate(bad)).toThrow(/XCACTL_DATABASE_URL/);
+  }
+});
+
+test("deployment validates the independent SMTP timeout", () => {
   const values = makeValidValues("/etc/xca/pg.crt");
   expect(() => validateEnv(values, false)).not.toThrow();
   for (const timeout of ["1s", "15s", "60s"]) {
@@ -109,12 +151,9 @@ test("deployment validates and controls the independent SMTP timeout", () => {
   for (const timeout of ["", "0s", "61s", "01s", "1.5s", "private-invalid-value"]) {
     expect(() => validateEnv({ ...values, SMTP_TIMEOUT: timeout }, false)).toThrow(/SMTP_TIMEOUT/);
   }
-  expect(buildSanitizedDockerEnv({ SMTP_TIMEOUT: "3s", PATH: "/usr/bin" })).toEqual({
-    PATH: "/usr/bin",
-  });
 });
 
-test("deployment bounds OTP limits and ignores host overrides", () => {
+test("deployment bounds OTP limits", () => {
   const values = makeValidValues("/etc/xca/pg.crt");
   expect(() =>
     validateEnv(
@@ -140,16 +179,6 @@ test("deployment bounds OTP limits and ignores host overrides", () => {
   expect(() => validateEnv({ ...values, OTP_DAILY_REQUEST_BUDGET: "100001" }, false)).toThrow(
     /OTP_DAILY_REQUEST_BUDGET/,
   );
-  expect(
-    buildSanitizedDockerEnv({
-      OTP_DAILY_MAIL_BUDGET: "999",
-      OTP_MONTHLY_MAIL_BUDGET: "9999",
-      OTP_DAILY_REQUEST_BUDGET: "999",
-      PATH: "/usr/bin",
-    }),
-  ).toEqual({
-    PATH: "/usr/bin",
-  });
 });
 
 test("validateEnv rejects malformed Postgres URLs, origins, ports, and CIDRs", () => {
@@ -267,12 +296,14 @@ test("buildSanitizedDockerEnv strips host overrides for Compose-managed keys", (
     XCA_BACKEND_IMAGE: "evil:latest",
     API_DATABASE_URL: "postgres://evil:evil@evil/db",
     COMPOSE_FILE: "/evil/compose.yaml",
+    OIDC_ISSUER: "https://evil.invalid",
+    OIDC_KEY_ENCRYPTION_KEY: "host-key",
+    SMTP_TIMEOUT: "3s",
+    OTP_DAILY_MAIL_BUDGET: "999",
+    OTP_MONTHLY_MAIL_BUDGET: "9999",
+    OTP_DAILY_REQUEST_BUDGET: "999",
   });
-  expect(sanitized.PATH).toBe("/usr/bin");
-  expect(sanitized.PUBLIC_ORIGIN).toBeUndefined();
-  expect(sanitized.XCA_BACKEND_IMAGE).toBeUndefined();
-  expect(sanitized.API_DATABASE_URL).toBeUndefined();
-  expect(sanitized.COMPOSE_FILE).toBeUndefined();
+  expect(sanitized).toEqual({ PATH: "/usr/bin" });
 });
 
 test("executeRollback leaves env file untouched on docker failure and updates only on success", () => {

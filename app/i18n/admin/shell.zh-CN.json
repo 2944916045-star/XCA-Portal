@@ -1,0 +1,15 @@
+{
+  "admin.title": "管理后台",
+  "admin.overview": "管理概览",
+  "admin.members": "成员管理",
+  "admin.roles": "角色管理",
+  "admin.invitations": "邀请管理",
+  "admin.activities": "活动管理",
+  "adminOverview.activeInvitations": "有效待用邀请",
+  "admin.audit": "操作审计",
+  "admin.nav": "后台导航",
+  "admin.denied": "访问被拒绝。当前账户没有查看此模块的权限。",
+  "admin.unavailable": "无法确认会话或权限。管理数据已隐藏。",
+  "admin.checking": "正在核对会话与权限…",
+  "admin.signin": "请在首页终端登录后再访问管理后台。"
+}

@@ -1,5 +1,4 @@
-import en from "./locales/en.json";
-import zh from "./locales/zh-CN.json";
+import { en, zh } from "./catalogs";
 
 export const locales = ["zh-CN", "en"] as const;
 export type SiteLocale = (typeof locales)[number];

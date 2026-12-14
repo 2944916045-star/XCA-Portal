@@ -123,13 +123,14 @@ test("documentation CLI fails missing targets and succeeds after the target exis
 test("architecture CLI rejects missing imports and indirect cycles and accepts a valid graph", () => {
   withFixture((root) => {
     write(root, "app/entry.ts", 'import "~/lib";\n');
-    expect(check(root, "architecture").output).toContain("unresolved import ~/lib");
-    expect(check(root, "architecture").code).toBe(1);
+    const missing = check(root, "architecture");
+    expect(missing.code).toBe(1);
+    expect(missing.output).toContain("unresolved import ~/lib");
     write(root, "app/lib/index.ts", 'export * from "../middle";\n');
     write(root, "app/middle.ts", 'export * from "./entry";\n');
     const cycle = check(root, "architecture");
     expect(cycle.code).toBe(1);
-    expect(cycle.output).toContain(" -> ");
+    expect(cycle.output.match(/.+ -> .+/g)).toHaveLength(1);
     write(root, "app/middle.ts", "export {};\n");
     const success = check(root, "architecture");
     expect(success.code).toBe(0);
@@ -137,8 +138,6 @@ test("architecture CLI rejects missing imports and indirect cycles and accepts a
   });
 });
 
-// Ten spawned CLI checks need more than the default five-second budget.
-// 十次 CLI 子进程检查需要超过默认五秒的预算。
 test("terminal UI CLI validates every component style block", () => {
   withFixture((root) => {
     write(root, "app/assets/css/terminal.css", "");
@@ -172,9 +171,10 @@ test("terminal UI CLI validates every component style block", () => {
       expect(failure.output).toContain(message);
     }
     write(root, second, `<style>${valid}</style>`);
-    expect(check(root, "terminal-boundary").code).toBe(0);
     write(root, "app/assets/css/terminal.css", ".example { color: #fff; }");
-    expect(check(root, "terminal-boundary").code).toBe(1);
+    const main = check(root, "terminal-boundary");
+    expect(main.code).toBe(1);
+    expect(main.output.replaceAll("\\", "/")).toContain("app/assets/css/terminal.css");
     write(root, "app/assets/css/terminal.css", "");
     write(root, "app/assets/css/terminal-intro.css", ".example { color: #fff; }");
     const split = check(root, "terminal-boundary");
@@ -187,26 +187,16 @@ test("budget CLI rejects an exception that no longer matches a file or function"
   withFixture((root) => {
     const config = {
       limits: { source: [300, 500], css: [400, 600], test: [400, 700], function: [60, 100] },
-      exceptions: { "app/removed.ts": { ceiling: 501, reason: "stale fixture" } },
-    };
-    write(root, "scripts/gates/quality-budgets.json", JSON.stringify(config));
-    write(root, "app/example.ts", "export {};\n");
-    const failure = check(root, "budgets");
-    expect(failure.code).toBe(1);
-    expect(failure.output).toContain("app/removed.ts: 例外未对应现存的文件或函数");
-  });
-});
-
-test("budget CLI rejects an exception whose function key no longer matches", () => {
-  withFixture((root) => {
-    const config = {
-      limits: { source: [300, 500], css: [400, 600], test: [400, 700], function: [60, 100] },
-      exceptions: { "app/example.ts:renamed#1": { ceiling: 101, reason: "stale function key" } },
+      exceptions: {
+        "app/removed.ts": { ceiling: 501, reason: "stale fixture" },
+        "app/example.ts:renamed#1": { ceiling: 101, reason: "stale function key" },
+      },
     };
     write(root, "scripts/gates/quality-budgets.json", JSON.stringify(config));
     write(root, "app/example.ts", "export function current() { return 1; }\n");
     const failure = check(root, "budgets");
     expect(failure.code).toBe(1);
+    expect(failure.output).toContain("app/removed.ts: 例外未对应现存的文件或函数");
     expect(failure.output).toContain("app/example.ts:renamed#1: 例外未对应现存的文件或函数");
   });
 });

@@ -329,7 +329,7 @@ defineExpose({
     :show-expand="!intro"
     :maximize-label="t('terminal.expandLabel')"
     :restore-label="t('terminal.restoreLabel')"
-    class="xca-terminal-window scrollbar-immersive"
+    class="xca-terminal-window"
     :style="appearance"
     :class="{
       'xca-terminal-window--intro': intro,
@@ -346,6 +346,7 @@ defineExpose({
       }}</span>
     </template>
     <template #actions>
+      <slot v-if="!intro" name="actions" />
       <UiButton
         v-if="skipVisible"
         variant="ghost"

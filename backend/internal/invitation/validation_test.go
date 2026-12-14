@@ -55,6 +55,23 @@ func TestNormalizeLogin(t *testing.T) {
 	}
 }
 
+func TestNormalizeCreateUsesExplicitMicrosecondLifetime(t *testing.T) {
+	input := invitation.CreateInput{Email: " Person@Example.ORG ", LoginName: " Person-1 ", DisplayName: " 成员 "}
+	for _, ttl := range []time.Duration{time.Microsecond, 365 * 24 * time.Hour} {
+		input.TTL = ttl
+		got, err := invitation.NormalizeCreate(input)
+		if err != nil || got.Email != "person@example.org" || got.LoginName != "person-1" || got.DisplayName != "成员" || got.TTL != ttl {
+			t.Fatalf("normalizing creation parameters with TTL %s: %v", ttl, err)
+		}
+	}
+	for _, ttl := range []time.Duration{0, time.Microsecond + time.Nanosecond, 365*24*time.Hour + time.Microsecond} {
+		input.TTL = ttl
+		if _, err := invitation.NormalizeCreate(input); !errors.Is(err, invitation.ErrInvalidInput) {
+			t.Fatalf("accepted invalid explicit lifetime %s: %v", ttl, err)
+		}
+	}
+}
+
 func TestCreateRejectsInvalidDisplayNameBeforeDatabaseAccess(t *testing.T) {
 	store := invitation.NewStore(nil)
 	for _, display := range []string{"", "  ", "line\nbreak", "escape\x1b[31m", "hidden\u202ename", strings.Repeat("a", 129)} {

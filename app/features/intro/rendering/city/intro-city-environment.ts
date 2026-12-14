@@ -122,20 +122,19 @@ function park(vertices: number[], x: number, z: number) {
  * 街道、抬高的步道与绿地街区和楼宇共用同一地块坐标。
  */
 export function appendCityEnvironment(vertices: number[]) {
-  const groundColumns = CITY_GRID.columns + CITY_GRID.outerColumns;
-  for (let column = -groundColumns; column <= groundColumns; column++) {
-    for (let row = 0; row < CITY_GRID.rows + CITY_GRID.horizonRows; row++) {
-      cityPlane(
-        vertices,
-        JOURNEY.roadX + column * CITY_GRID.width,
-        -2000 - row * CITY_GRID.depth,
-        CITY_GRID.width,
-        CITY_GRID.depth,
-        GROUND + 2,
-        5.6,
-      );
-    }
-  }
+  // The lane markings use world coordinates, so all coplanar road tiles share a single plane.
+  // 车道标线采用世界坐标，共面的街道地块合并为一个平面。
+  const columns = (CITY_GRID.columns + CITY_GRID.outerColumns) * 2 + 1;
+  const rows = CITY_GRID.rows + CITY_GRID.horizonRows;
+  cityPlane(
+    vertices,
+    JOURNEY.roadX,
+    cityParcel(1, 0, (rows - 1) / 2).z,
+    columns * CITY_GRID.width,
+    rows * CITY_GRID.depth,
+    GROUND + 2,
+    5.6,
+  );
   for (const side of [-1, 1]) {
     for (let column = 0; column < CITY_GRID.columns; column++) {
       for (let row = 0; row < CITY_GRID.rows; row++) {

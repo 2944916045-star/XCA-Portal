@@ -1,0 +1,15 @@
+{
+  "admin.title": "Administration",
+  "admin.overview": "Admin overview",
+  "admin.members": "Members",
+  "admin.roles": "Roles",
+  "admin.invitations": "Invitations",
+  "admin.activities": "Activities",
+  "adminOverview.activeInvitations": "Active invitations",
+  "admin.audit": "Audit log",
+  "admin.nav": "Administration navigation",
+  "admin.denied": "Access denied. This account does not have permission to view this module.",
+  "admin.unavailable": "Session or permissions could not be verified. Management data is hidden.",
+  "admin.checking": "Checking session and permissions…",
+  "admin.signin": "Sign in through the home terminal to access administration."
+}

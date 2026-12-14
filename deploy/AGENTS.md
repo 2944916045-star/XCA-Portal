@@ -23,7 +23,7 @@ deploy/
       validate.mjs           结构化配置校验、不可变镜像摘要策略、CIDR 解析与日志脱敏
       env.mjs                原子写入、无回显密码交互、幂等初始化与密钥轮换
       pki.mjs                基于 OpenSSL 3.5 的私有 CA、PQC 证书签发、续期与校验备份恢复
-      postgres.mjs           独立网络创建、分权建库、收敛 pg_hba 与校验备份/权限修复恢复
+      postgres.mjs           独立网络、分权建库、pg_hba、备份恢复及共用的审计与 OIDC 权限规则
 ```
 
 ## 约束
@@ -33,4 +33,5 @@ deploy/
 - 宿主机端口映射固定绑定 `127.0.0.1`，不向公网网卡直接暴露 Go API；CA 私钥（`ca.key`）留在离线目录，严禁挂载至任何运行容器。
 - 迁移任务与运行服务分别注入 `MIGRATE_DATABASE_URL` 与 `API_DATABASE_URL`；`api` 依赖 `migrate` 成功退出后才启动。
 - 真实环境变量文件放在仓库外受控目录（例如 `/etc/xca/`）并限制权限为 `0600`。
+- OIDC 默认关闭。启用时独立保管加密密钥，仅在受控 `xcactl oidc` 操作中注入专用数据库凭据。初始化与恢复共用运行角色权限限制，详见 [OIDC 部署交接](README.md#6-oidc-部署交接)。
 - 新增部署脚本或模板须同步更新本目录树及 [Go 后端部署](../docs/architecture/backend-deployment.md)。

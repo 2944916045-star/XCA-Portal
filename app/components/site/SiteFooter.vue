@@ -99,6 +99,16 @@ const menu = useLinkMenu(() => t("contextMenu.footer"), {
         <a v-bind="external" class="ui-breadcrumb__link" :href="SITE.links.author">{{
           t("footer.copyrightAuthor")
         }}</a>
+        <span aria-hidden="true">|</span>
+        <span class="site-footer__legal">
+          <NuxtLink class="ui-breadcrumb__link" :to="SITE.links.privacy">{{
+            t("footer.legalPrivacy")
+          }}</NuxtLink>
+          <span aria-hidden="true">·</span>
+          <NuxtLink class="ui-breadcrumb__link" :to="SITE.links.terms">{{
+            t("footer.legalTerms")
+          }}</NuxtLink>
+        </span>
       </p>
       <p class="site-footer__licenses">
         <span class="site-footer__license">

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -75,10 +76,15 @@ func TestPasskeyAuthenticationHTTPLifecycle(t *testing.T) {
 	login.verifyRejected(assertion, 104, "", 409, "operation_abandoned")
 
 	response, body := login.loginRequest(passkeyAuthenticationVerifyPath, assertion, passkeyTestOperation(105), "")
-	const identity = `{"identity":{"user":"sign-in-owner","label":"sign-in-owner"}}`
-	if response.StatusCode != 200 || strings.TrimSpace(body) != identity {
-		t.Fatalf("verify = %d %s, want 200 %s", response.StatusCode, body, identity)
+	var ownerID string
+	if err := pool.QueryRow(t.Context(), `SELECT id::text FROM users WHERE login_name = 'sign-in-owner'`).Scan(&ownerID); err != nil {
+		t.Fatal(err)
 	}
+	identity := map[string]string{"user_id": ownerID, "user": "sign-in-owner", "label": "sign-in-owner"}
+	if response.StatusCode != 200 {
+		t.Fatalf("verify = %d, want 200", response.StatusCode)
+	}
+	checkPasskeyIdentity(t, body, identity)
 	cookies := response.Cookies()
 	if len(cookies) != 1 || cookies[0].Name != "xca_session_dev" || !cookies[0].HttpOnly || cookies[0].Path != "/" ||
 		cookies[0].SameSite != http.SameSiteLaxMode || cookies[0].Secure || cookies[0].Domain != "" ||
@@ -94,7 +100,7 @@ func TestPasskeyAuthenticationHTTPLifecycle(t *testing.T) {
 
 	login.abandon("", 105, 204, "", "")
 	login.abandon("", 105, 204, "", "")
-	login.expectSession(cookies[0].Value, `{"identity":null}`)
+	login.expectSession(cookies[0].Value, nil)
 	login.expectSession(owner, identity)
 }
 
@@ -238,11 +244,19 @@ func (f passkeyAuthenticationHTTPFixture) verifyRejected(body string, operation 
 	assertPasskeyResponse(f.t, res, data, status, code)
 }
 
-func (f passkeyAuthenticationHTTPFixture) expectSession(token, expected string) {
+func (f passkeyAuthenticationHTTPFixture) expectSession(token string, expected map[string]string) {
 	f.t.Helper()
 	data, _ := f.call(http.MethodGet, passkeySessionPath, "", token, "", 200, "")
-	if strings.TrimSpace(data) != expected {
-		f.t.Fatalf("recovered session = %s, want %s", data, expected)
+	checkPasskeyIdentity(f.t, data, expected)
+}
+
+func checkPasskeyIdentity(t *testing.T, data string, expected map[string]string) {
+	t.Helper()
+	var result struct {
+		Identity map[string]string `json:"identity"`
+	}
+	if err := json.Unmarshal([]byte(data), &result); err != nil || !maps.Equal(result.Identity, expected) {
+		t.Fatal("response identity does not match the expected account")
 	}
 }
 

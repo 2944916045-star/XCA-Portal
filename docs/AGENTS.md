@@ -15,6 +15,10 @@ docs/
     backend.md                  Go 后端配置、健康检查、接口定义与本地依赖
     backend-deployment.md       生产部署步骤、环境注入、发布与回滚
     accounts.md                 用户资料、成员关系、部门与个人中心
+    authorization.md            全局角色、管理接口、操作审计、授权事务与运维
+    admin.md                    管理模块、操作审计读取边界与私人界面
+    oidc.md                     身份提供方协议、客户端接入与退出
+    oidc-operations.md          客户端、密钥、迁移和退出投递运维
     engineering-quality.md      环境与依赖维护、门禁分级、代码与文档规模阈值、CI 决策
     fonts.md                    字体角色、资源许可、加载与子集生成
     terminal-extending.md       终端命令、会话、外观与交互扩展接口
@@ -27,9 +31,11 @@ docs/
       context-menu.md           区域菜单、面板动作与提示条
       transitions.md            视图过渡、快照、页面层级、背景与玻璃
       about.md                  关于学社正文、MDC 容器、横幅与加载骨架
+      legal.md                  隐私政策与服务条款正文、生效状态与发布核对
   adr/                          采用的独立架构决策，现行实现细节仍归 architecture/
     0001-three-intro-rendering.md  首页使用 Three.js，保留 DOM、WAAPI 与唯一终端
-    0002-unified-identity.md      统一身份、应用会话与未来 OIDC 边界
+    0002-unified-identity.md      统一身份与应用会话边界
+    0003-oidc-provider.md         身份提供方选型、环境隔离与信任边界
 ```
 
 过程材料（审计快照、实施计划）归 `.agents/notes/`，不进 `docs/`。新增专题文档先在本节登记条目和职责，再写作。
@@ -49,7 +55,8 @@ docs/
 | 终端现行接口 | `docs/architecture/terminal-extending.md` |
 | 首页入场会话、短入场、标题与启动输出 | `docs/architecture/home-intro.md` |
 | 入场场景、报告厅与终端投影交接 | `docs/architecture/intro-scene.md` |
-| 站点框架（总览、导航、页脚、菜单、过渡与关于学社） | `docs/architecture/site-shell/` |
+| 站点框架（总览、导航、页脚、菜单、过渡、关于学社与法律文本） | `docs/architecture/site-shell/` |
+| 隐私政策与服务条款正文、生效状态与发布核对 | `content/pages/legal/`、`docs/architecture/site-shell/legal.md` |
 | 字体角色、资产许可与子集生成 | `docs/architecture/fonts.md` |
 | 采用的独立架构决策与取舍 | `docs/adr/` |
 | 术语、缩写、用词与翻译规则 | `docs/terminology/` |

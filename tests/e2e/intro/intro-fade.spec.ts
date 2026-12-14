@@ -296,28 +296,33 @@ async function prepareRoomProbe(page: Page) {
   );
 }
 
-test("the portal reveals opaque room surfaces only inside its growing aperture @cinematic", async ({
+test("the portal reveals opaque room surfaces only inside its growing rounded aperture @cinematic", async ({
   page,
 }) => {
   await prepareRoomProbe(page);
-  const probe = roomPortalProbe(
-    ARRIVAL_ENTRY.assemblyStart,
-    Array.from({ length: 21 }, (_, step) => step / 20),
-  );
-  const phases = await sampleRoomPortal(page, probe);
-  expect(phases[0]?.covered).toBe(0);
-  let previous = 0;
-  for (const [index, phase] of phases.entries()) {
-    expect(phase.partial).toBe(0);
-    expect(phase.outside).toBe(0);
-    expect(Math.abs(phase.covered - (probe.expected[index] ?? 0))).toBeLessThanOrEqual(
-      probe.tolerance[index] ?? 0,
-    );
-    expect(phase.covered).toBeGreaterThanOrEqual(previous);
-    expect(phase.covered - previous).toBeLessThan((probe.expected.at(-1) ?? 0) / 4);
-    previous = phase.covered;
+  const levels = Array.from({ length: 21 }, (_, step) => step / 20);
+  const { front, assemblyStart } = ARRIVAL_ENTRY;
+  // The nearer plane exposes all four arcs before the viewport and floor cut through them.
+  // 近处平面先完整显示四个圆角，随后视口与地面截断圆弧。
+  for (const probe of [
+    roomPortalProbe(assemblyStart, levels),
+    roomPortalProbe(front + 1800, levels, AUDITORIUM_MATERIAL.structure, front - 300),
+  ]) {
+    const phases = await sampleRoomPortal(page, probe);
+    expect(phases[0]?.covered).toBe(0);
+    let previous = 0;
+    for (const [index, phase] of phases.entries()) {
+      expect(phase.partial).toBe(0);
+      expect(phase.outside).toBe(0);
+      expect(Math.abs(phase.covered - (probe.expected[index] ?? 0))).toBeLessThanOrEqual(
+        probe.tolerance[index] ?? 0,
+      );
+      expect(phase.covered).toBeGreaterThanOrEqual(previous);
+      expect(phase.covered - previous).toBeLessThan((probe.expected.at(-1) ?? 0) / 4);
+      previous = phase.covered;
+    }
+    expect(previous).toBeGreaterThan(100);
   }
-  expect(previous).toBeGreaterThan(100);
 });
 
 test("the portal crossing leaves the complete room independent of aperture progress @cinematic", async ({

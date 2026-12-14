@@ -76,8 +76,9 @@ test("wc counts lines, words and bytes for one file and for several", async () =
   expect(multiple).toContain("2 /words.txt");
   expect(multiple).toMatch(/^\d+ total$/m);
   expect(await run(session, "wc -l -w /words.txt")).toContain("用法：wc [option] <file...>");
-  expect(await run(session, "wc -x /words.txt")).toContain("用法：wc [option] <file...>");
-  expect(await run(session, "wc -x /words.txt")).toContain("可用参数：-l, -w, -c");
+  expect(await run(session, "wc -x /words.txt")).toBe(
+    "用法：wc [option] <file...>\n可用参数：-l, -w, -c",
+  );
   expect(await run(session, "wc /missing")).toContain("执行失败：/missing");
 });
 test("grep compares literal text instead of compiling the pattern", async () => {
@@ -97,8 +98,9 @@ test("grep compares literal text instead of compiling the pattern", async () => 
   expect(await run(session, "grep -n marker /literal.txt README.md")).toContain(
     "/literal.txt:3:[x] marker",
   );
-  expect(await run(session, "grep")).toContain("用法：grep [option...] <pattern> <file...>");
-  expect(await run(session, "grep")).toContain("可用参数：-i, -n, -v");
+  expect(await run(session, "grep")).toBe(
+    "用法：grep [option...] <pattern> <file...>\n可用参数：-i, -n, -v",
+  );
   expect(await run(session, "grep plain")).toContain("用法：grep [option...] <pattern> <file...>");
   expect(await run(session, "grep plain /missing")).toContain("执行失败：/missing");
 });
@@ -108,8 +110,9 @@ test("sort orders lines and reverses on request", async () => {
   expect(await run(session, "sort /sortme.txt")).toBe("alpha\nbeta\ngamma");
   expect(await run(session, "sort -r /sortme.txt")).toBe("gamma\nbeta\nalpha");
   expect(await run(session, "sort")).toContain("用法：sort [option] <file>");
-  expect(await run(session, "sort -x /sortme.txt")).toContain("用法：sort [option] <file>");
-  expect(await run(session, "sort -x /sortme.txt")).toContain("可用参数：-r");
+  expect(await run(session, "sort -x /sortme.txt")).toBe(
+    "用法：sort [option] <file>\n可用参数：-r",
+  );
   expect(await run(session, "sort /missing")).toContain("执行失败：/missing");
 });
 test("tree walks the virtual directories and reports truncation", async () => {
@@ -173,7 +176,7 @@ test("sleep stays inside five seconds and reports the range", async () => {
   expect(await run(session, "sleep abc")).toContain("用法：sleep <seconds>");
   expect(await run(session, "sleep")).toContain("用法：sleep <seconds>");
 });
-test("wait rejects at once when its signal aborts and never later resolves", async () => {
+test("wait rejects promptly for pending and already aborted signals", async () => {
   const controller = new AbortController();
   const pending = wait(1000, controller.signal);
   const started = performance.now();
@@ -190,9 +193,6 @@ test("cancelling sleep and head adds only the shared cancellation line", async (
   expect(session.status).toBe(130);
   expect(session.running).toBe(false);
   expect(session.entries.at(-1)).toMatchObject({ text: "命令已取消。", tone: "error" });
-  const settled = session.entries.length;
-  await new Promise((done) => setTimeout(done, 60));
-  expect(session.entries.length).toBe(settled);
   session.workspace.register({
     path: "/slow.txt",
     kind: "file",

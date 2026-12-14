@@ -10,6 +10,7 @@ import {
   sceneryOpacity,
   skylineOpacity,
 } from "../core/intro-geometry";
+import { AUDITORIUM_MESH } from "./auditorium/intro-auditorium-mesh";
 import { type AuditoriumPass, createAuditoriumPass } from "./auditorium/intro-auditorium-pass";
 import { type CityLayer, createCityLayer } from "./city/intro-city-layer";
 import { createIntroLighting, type IntroLighting } from "./environment/intro-scene-lighting";
@@ -78,7 +79,7 @@ function createPipeline(
     const materials = createIntroMaterials(renderer, frame);
     releases.unshift(() => materials.dispose());
     const radius = width <= 767 ? 0 : tokenLength(root, "--neoverse-radius-lg");
-    const scene = createIntroScene(createMarkMesh(paths, radius), materials);
+    const scene = createIntroScene(createMarkMesh(paths, radius), materials, AUDITORIUM_MESH);
     releases.unshift(() => scene.dispose());
     const sky = createIntroSky(renderer);
     releases.unshift(() => sky.dispose());
@@ -149,6 +150,8 @@ function draw(state: Pipeline, { front, travel, signs, aura }: RenderElements, w
   // Keep the warm-up and shadow updates even when all exterior color is occluded.
   // 即使室外画面完全被遮挡，仍保留预热与阴影更新。
   const shadows = renderer.shadowMap.needsUpdate;
+  if (warm || shadows || frame.growth.value > 0)
+    scene.selectRoad(view.camera, frame.growth.value, warm || shadows);
   const outside = warm || shadows || !state.auditorium.coversViewport(movement, frame.growth.value);
   const cityOpacity = outside ? skylineOpacity(frame.eye.value.z) : 0;
   if (outside) state.lighting.useExterior();
@@ -188,12 +191,7 @@ function draw(state: Pipeline, { front, travel, signs, aura }: RenderElements, w
   view.camera.layers.set(INTRO_LAYERS.auditorium);
   state.lighting.useAuditorium();
   renderer.shadowMap.needsUpdate = shadows;
-  state.auditorium.draw(
-    scene.scene,
-    frame.entry.value,
-    ARRIVAL_ENTRY.front + movement,
-    warm || shadows,
-  );
+  state.auditorium.draw(scene, frame.entry.value, ARRIVAL_ENTRY.front + movement, warm || shadows);
   for (const sign of signs) {
     const opacity = String(sceneryOpacity(frame.growth.value, sign.depth));
     if (sign.opacity !== opacity) {

@@ -66,13 +66,21 @@ func cause(prefix string, err error, databaseURL string) error {
 
 // Up applies every pending migration, serializing with other migration runners.
 // Up 应用所有待执行迁移，并与其他迁移进程串行执行。
-func Up(databaseURL string) error { return run(databaseURL, false) }
+func Up(databaseURL string) error { return runGuarded(databaseURL, false, (*migrate.Migrate).Up) }
 
 // Down rolls back one migration and may permanently delete data.
 // Down 回滚一个迁移，可能永久删除数据。
-func Down(databaseURL string) error { return run(databaseURL, true) }
+func Down(databaseURL string) error {
+	return runGuarded(databaseURL, true, func(m *migrate.Migrate) error {
+		err := m.Steps(-1)
+		if err == os.ErrNotExist {
+			return nil
+		}
+		return err
+	})
+}
 
-func run(databaseURL string, down bool) error {
+func runGuarded(databaseURL string, allowLegacyV10Down bool, apply func(*migrate.Migrate) error) error {
 	if databaseURL == "" {
 		return errors.New("DATABASE_URL is required")
 	}
@@ -91,19 +99,20 @@ func run(databaseURL string, down bool) error {
 		_ = driver.Close()
 		return cause("cannot initialize migration source", err, databaseURL)
 	}
-	m, err := migrate.NewWithInstance("iofs", source, "postgres", schemaGuard{Driver: driver, db: db, schema: cfg.SchemaName, down: down})
+	m, err := migrate.NewWithInstance("iofs", source, "postgres", schemaGuard{
+		Driver:             driver,
+		db:                 db,
+		schema:             cfg.SchemaName,
+		allowLegacyV10Down: allowLegacyV10Down,
+	})
 	if err != nil {
 		_ = source.Close()
 		_ = driver.Close()
 		return cause("cannot initialize migration runner", err, databaseURL)
 	}
 	defer m.Close()
-	if down {
-		err = m.Steps(-1)
-	} else {
-		err = m.Up()
-	}
-	if err == nil || errors.Is(err, migrate.ErrNoChange) || (down && err == os.ErrNotExist) {
+	err = apply(m)
+	if err == nil || errors.Is(err, migrate.ErrNoChange) {
 		return nil
 	}
 	var dirty migrate.ErrDirty

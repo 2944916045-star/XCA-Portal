@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { UiButton, UiToast } from "@neoverse-ui/vue";
 import type { VNodeRef } from "vue";
 import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { onBeforeRouteLeave } from "vue-router";
 import { SITE, TERMINAL_ANCHOR } from "~/config/site";
 import { type AuthSnapshot, getAuthClient } from "~/features/auth/session/client";
 import {
@@ -23,9 +25,11 @@ import TerminalHost from "~/features/terminal/components/TerminalHost.vue";
 import type { TerminalServices } from "~/features/terminal/core/types";
 import HeroTitle from "./HeroTitle.vue";
 import { useHeroSubtitle } from "./useHeroSubtitle";
+import { useOidcLogin } from "./useOidcLogin";
 
 const { locale, setLocale, t } = useSiteLocale();
 const route = useRoute();
+const { $invitationLink } = useNuxtApp();
 // Finish the current subtitle before pausing it while the terminal is in use.
 // 使用终端时，副标题打完当前句再暂停。
 const terminalEngaged = ref(false);
@@ -147,6 +151,11 @@ function resumeTitleOutsideTerminal(event: PointerEvent) {
   terminalEngaged.value = false;
 }
 function onTerminalKeydown(event: KeyboardEvent) {
+  if (
+    !session.running &&
+    (event.key === "Escape" || (event.ctrlKey && event.key.toLowerCase() === "c"))
+  )
+    $invitationLink.value?.clear();
   // Escape skips the intro and Tab traverses the UI; neither signals interest.
   // Escape 跳过开场，Tab 切换界面焦点。两者都不算开始使用终端。
   if (event.key !== "Escape" && event.key !== "Tab") engageTerminal();
@@ -163,24 +172,29 @@ const services: TerminalServices = {
   },
 };
 const session = markRaw(useTerminalSession(services));
+const { arrival, cancel, cancelFailed, resumeAfterLogin } = useOidcLogin(session);
 let terminalArrival = false;
 let terminalFocusFrame = 0;
 
+function targetsTerminal() {
+  return route.hash === `#${TERMINAL_ANCHOR}` || $invitationLink?.value?.pending || !!arrival.value;
+}
+
 function focusTerminalArrival() {
   const host = terminalRef.value;
-  if (route.hash !== `#${TERMINAL_ANCHOR}` || phase.value !== "ready" || !host || session.running)
-    return;
+  if (!targetsTerminal() || phase.value !== "ready" || !host || session.running) return;
   if (!session.draft) host.insertText("login");
   else host.focusInput();
 }
 
 watch(
-  [() => route.hash, phase, terminalRef],
-  ([hash, stage, host]) => {
-    if (hash !== `#${TERMINAL_ANCHOR}`) {
+  [() => route.hash, phase, terminalRef, () => $invitationLink?.value, arrival],
+  ([, stage, host, link, flow], [, , , previousLink, previousFlow]) => {
+    if (!targetsTerminal()) {
       terminalArrival = false;
       return;
     }
+    if (link !== previousLink || flow !== previousFlow) terminalArrival = false;
     if (stage !== "ready" || !host || terminalArrival) return;
     terminalArrival = true;
     terminalFocusFrame = window.requestAnimationFrame(() => {
@@ -197,18 +211,30 @@ let unsubscribeAuth: (() => void) | undefined;
 onMounted(() => {
   restoreTerminalOnMount(session);
   const auth = getAuthClient();
-  services.auth = createTerminalAuth(auth);
+  services.auth = resumeAfterLogin(createTerminalAuth(auth, () => $invitationLink.value));
   const syncAuth = (snapshot: AuthSnapshot) => {
+    $invitationLink.value?.sync(snapshot);
     if (snapshot.status === "authenticated" || snapshot.status === "guest")
       session.syncIdentity(snapshot.identity);
   };
   unsubscribeAuth = auth.subscribe(syncAuth);
   syncAuth(auth.getSnapshot());
   stopAuth = auth.start();
-  if (route.hash === `#${TERMINAL_ANCHOR}` && phase.value !== "ready") skipIntro();
+  watch(
+    [$invitationLink, arrival],
+    ([link]) => {
+      link?.sync(auth.getSnapshot());
+      if (targetsTerminal() && phase.value !== "ready") skipIntro();
+    },
+    { immediate: true, flush: "sync" },
+  );
   document.addEventListener("pointerdown", resumeTitleOutsideTerminal);
 });
+onBeforeRouteLeave(() => {
+  $invitationLink.value?.clear();
+});
 onBeforeUnmount(() => {
+  $invitationLink.value?.clear();
   window.cancelAnimationFrame(terminalFocusFrame);
   unsubscribeAuth?.();
   stopAuth?.();
@@ -298,6 +324,13 @@ onBeforeUnmount(() => {
     </div>
     <ContextMenuHost :menu="terminalMenu" />
     <ContextMenuHost :menu="titleMenu" />
+    <UiToast
+      v-if="cancelFailed"
+      v-model:open="cancelFailed"
+      :message="t('oidc.cancelFailed')"
+      :dismiss-label="t('contextMenu.dismiss')"
+      :duration="0"
+    />
     <section
       :id="TERMINAL_ANCHOR"
       :aria-label="t('terminal.label')"
@@ -321,7 +354,22 @@ onBeforeUnmount(() => {
         :engaged="terminalEngaged"
         @skip="skipIntro"
         @expand="toggleExpanded"
-      />
+      >
+        <template #actions>
+          <UiButton
+            v-if="arrival"
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-testid="oidc-cancel"
+            :disabled="arrival.cancelling"
+            @click.stop.prevent="cancel"
+            >{{
+              t("oidc.cancel")
+            }}</UiButton
+          >
+        </template>
+      </TerminalHost>
     </section>
   </section>
 </template>

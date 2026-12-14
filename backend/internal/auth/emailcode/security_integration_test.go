@@ -101,7 +101,7 @@ func TestConcurrentVerificationAndInvitationConsumption(t *testing.T) {
 	env := setupIntegration(t)
 	ctx := context.Background()
 	email := testEmail(t)
-	_, token := createInvitation(t, env, email, "concurrent-user")
+	item, token := createInvitation(t, env, email, "concurrent-user")
 	flow := request(t, env.svc, email, token, "192.0.2.43")
 	_, code := mailpitMessage(t, email, "")
 	waitDelivered(t, env.pool, flow.FlowID)
@@ -114,6 +114,14 @@ func TestConcurrentVerificationAndInvitationConsumption(t *testing.T) {
 		SELECT $2, email, $3, key_version, invitation_id, user_id, expires_at, delivered_at, created_at
 		FROM email_challenges WHERE flow_id = $1`, flow.FlowID, secondID, signOTP(env.cfg.OTPHMACKey, secondID, code))
 	if err != nil {
+		t.Fatal(err)
+	}
+	blocker, err := env.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocker.Rollback(context.Background())
+	if _, err := blocker.Exec(ctx, `SELECT id FROM invitations WHERE id = $1 FOR UPDATE`, item.ID); err != nil {
 		t.Fatal(err)
 	}
 	var ok atomic.Int32
@@ -138,6 +146,11 @@ func TestConcurrentVerificationAndInvitationConsumption(t *testing.T) {
 				failed.Add(1)
 			}
 		}()
+	}
+	activation := waitForInvitationLock(t, blocker, blocker.Conn().PgConn().PID())
+	waitForInvitationLock(t, blocker, activation)
+	if err := blocker.Commit(ctx); err != nil {
+		t.Fatal(err)
 	}
 	wg.Wait()
 	if ok.Load() != 1 || failed.Load() != 23 || calls.Load() != 1 {

@@ -4,10 +4,15 @@ import type { AccountOverview, AccountReply } from "./client";
 import type { ProfileInput } from "./profile";
 import { AccountController } from "./use-account";
 
+const id = (login: string) =>
+  login === "member"
+    ? "4ebd5cc3-83e4-437f-92ab-505adaee1148"
+    : "1c522af0-4333-48a2-bec8-4eb15d7f0292";
+
 function overview(version: number, bio = "", login = "member"): AccountOverview {
   return {
     account: {
-      id: `stable-${login}`,
+      id: id(login),
       login_name: login,
       status: "active",
       created_at: "2026-01-01T00:00:00Z",
@@ -26,7 +31,7 @@ function overview(version: number, bio = "", login = "member"): AccountOverview 
 
 const snapshot = (user: string, profileRevision?: number): AuthSnapshot => ({
   status: "authenticated",
-  identity: { user, label: user },
+  identity: { user_id: id(user), user, label: user },
   needsReconciliation: false,
   profileRevision,
 });
@@ -255,4 +260,17 @@ test("disposal cancels a pending read and prevents late publication", async () =
   await tick();
   expect(h.controller.info.value).toBeUndefined();
   expect(h.controller.draft.value).toBeUndefined();
+});
+
+test("matching login text cannot attach another UUID's profile to the verified account", async () => {
+  const h = await startReady();
+  const other = overview(2, "another account's private biography");
+  other.account.id = id("another");
+  h.readWith(async () => accountReply(other));
+  h.publish(snapshot("member", 1));
+  await tick();
+  expect(h.controller.status.value).toBe("unavailable");
+  expect(h.controller.info.value).toBeUndefined();
+  expect(h.controller.draft.value).toBeUndefined();
+  h.controller.dispose();
 });

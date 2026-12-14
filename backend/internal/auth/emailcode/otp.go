@@ -26,6 +26,15 @@ func newFlowID() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(random[:]), nil
 }
 
+// Separate the MAC input as well so an older login verifier cannot accept a scoped challenge.
+// 同时区分摘要输入，避免旧版登录验证器接受限定用途的挑战。
+func challengeDigest(key []byte, flow, code string, request []byte) []byte {
+	if request != nil {
+		flow = "oidc_reauth." + base64.RawURLEncoding.EncodeToString(request) + "." + flow
+	}
+	return signOTP(key, flow, code)
+}
+
 func signOTP(key []byte, flow, code string) []byte {
 	mac := hmac.New(sha256.New, key)
 	_, _ = mac.Write([]byte("xca/email-otp/v1\x00"))

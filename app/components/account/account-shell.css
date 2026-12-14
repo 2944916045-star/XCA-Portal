@@ -1,0 +1,161 @@
+.site-shell:has(.account-shell) {
+  --workspace-header: var(--xca-site-header-height, var(--neoverse-space-22));
+  --workspace-inset: var(--neoverse-space-4);
+  --workspace-gap: clamp(var(--neoverse-space-6), 4vw, var(--neoverse-space-16));
+  --workspace-width: min(64rem, 100% - 2 * var(--workspace-gap));
+  background: transparent;
+}
+.account-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  min-block-size: calc(100svh - var(--workspace-header));
+}
+.account-shell--single {
+  grid-template-columns: minmax(0, 40rem);
+  justify-content: center;
+  padding-inline: var(--workspace-gap);
+}
+
+/* The sidebar spans both the page and footer rows. Keep the document as the scroller so
+   history restoration, the skip link and the portal scrollbar still share one position.
+   侧栏跨正文和页脚两行。整页沿用文档滚动，历史恢复、跳转链接和门户滚动条共用同一位置。 */
+@media (width > 54rem) {
+  .site-shell:has(.workspace-sidebar) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
+
+    > .site-header-wrap {
+      grid-column: 1 / -1;
+    }
+    > .site-main,
+    .account-shell {
+      display: grid;
+      grid-template-columns: subgrid;
+      grid-template-rows: subgrid;
+      grid-column: 1 / -1;
+      grid-row: 2 / -1;
+    }
+    .account-shell {
+      grid-row: 1 / -1;
+      align-self: stretch;
+    }
+    .workspace-main {
+      grid-area: 1 / 2;
+      min-block-size: calc(100svh - var(--workspace-header));
+      align-content: start;
+    }
+    > .site-footer {
+      grid-area: 3 / 2;
+    }
+    .workspace-main,
+    > .site-footer {
+      inline-size: var(--workspace-width);
+    }
+  }
+}
+.workspace-sidebar {
+  --workspace-top: calc(var(--workspace-header) + var(--workspace-inset));
+  grid-area: 1 / 1 / -1 / 2;
+  align-self: start;
+  position: sticky;
+  inset-block-start: var(--workspace-top);
+  margin-block: var(--workspace-inset);
+  margin-inline-start: var(--workspace-inset);
+  padding: 0;
+}
+.workspace-rail {
+  --neoverse-sidebar-background: linear-gradient(
+    160deg,
+    var(--neoverse-color-accent-soft),
+    transparent 10rem
+  );
+  --neoverse-sidebar-inline-size: clamp(12rem, 15.5vw, 13.25rem);
+  --neoverse-sidebar-padding-inline: var(--neoverse-space-3);
+  --neoverse-sidebar-padding-block: var(--neoverse-space-4);
+  --neoverse-navigation-item-filter: none;
+  --neoverse-navigation-item-active-shadow: var(--neoverse-shadow-none);
+  --neoverse-navigation-item-gap: var(--neoverse-space-2);
+  --neoverse-navigation-item-padding-inline-md: var(--neoverse-space-3);
+  border: 0;
+  border-radius: inherit;
+  block-size: auto;
+  max-block-size: calc(
+    100dvh -
+    var(--workspace-top) -
+    var(--workspace-inset) -
+    2 *
+    var(--neoverse-border-width-thin)
+  );
+}
+.workspace-rail[data-collapsed] {
+  --neoverse-sidebar-padding-inline: var(--neoverse-space-2);
+}
+.workspace-user,
+.workspace-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--neoverse-space-3);
+}
+.workspace-user {
+  min-inline-size: 0;
+  padding: var(--neoverse-space-1);
+  font-size: var(--neoverse-font-size-sm);
+}
+.workspace-user > div {
+  display: grid;
+  min-inline-size: 0;
+}
+.workspace-user strong,
+.workspace-user small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-user small {
+  color: var(--neoverse-color-text-secondary);
+  font-size: var(--neoverse-font-size-xs);
+}
+.workspace-heading {
+  justify-content: space-between;
+}
+.workspace-drawer {
+  --neoverse-navigation-item-height-md: var(--neoverse-navigation-item-height-lg);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--neoverse-space-2);
+  padding: var(--neoverse-space-4);
+}
+.workspace-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--neoverse-space-5);
+  justify-self: center;
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding-block: var(--neoverse-space-8);
+  font-size: var(--neoverse-font-size-sm);
+  scroll-margin-block-start: var(--workspace-header);
+}
+.workspace-main:focus:not(:focus-visible) {
+  outline: none;
+}
+.workspace-heading h1 {
+  margin: 0;
+  font-size: var(--neoverse-font-size-xl);
+  font-weight: var(--neoverse-font-weight-semibold);
+  line-height: var(--neoverse-line-height-snug);
+}
+@media (max-width: 54rem) {
+  .account-shell {
+    padding-inline: var(--workspace-inset);
+  }
+  .workspace-sidebar {
+    display: none;
+  }
+  .workspace-main {
+    gap: var(--workspace-inset);
+    padding-block: var(--workspace-inset);
+  }
+}

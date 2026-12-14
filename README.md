@@ -61,6 +61,12 @@ bun run dev
 bun run backend:dev
 ```
 
+应用新迁移并重启后端（只停止本项目监听 `API_LISTEN_ADDR` 的 API）：
+
+```sh
+bun run backend:upgrade
+```
+
 停止本地 PostgreSQL 与 Mailpit 容器（数据卷将保留）：
 
 ```sh
@@ -91,4 +97,4 @@ bun run backend:down
 
 ## 许可
 
-沿用 [组织默认许可](https://github.com/XAUFE-CA/.github#许可与复用)：代码以 MIT 发布（见 [LICENSE](./LICENSE)），文字内容以 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 发布，复用与改编须署名 XAUFE-CA（XCA 计算机学社）并注明修改。自托管字体遵循上游 SIL OFL 1.1（见 [字体许可证](public/fonts/OFL.txt)）。
+本仓库代码以 MIT 发布（见 [LICENSE](./LICENSE)），文字内容以 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) 发布，复用与改编须署名 XAUFE-CA（XCA 计算机学社）并注明修改。自托管字体遵循上游 SIL OFL 1.1（见 [字体许可证](public/fonts/OFL.txt)）。

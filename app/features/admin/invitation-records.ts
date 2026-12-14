@@ -1,0 +1,104 @@
+import type { components } from "../../../backend/api/openapi.generated";
+import { isUUID } from "../../utils/uuid";
+import { record } from "../authorization/assignment-records";
+
+type Schema = components["schemas"];
+export type Invitation = Schema["AdminInvitation"];
+export type InvitationPage = Schema["InvitationPage"];
+export type InvitationCreated = Schema["InvitationCreated"];
+export const invitationsPath = "/api/v1/admin/invitations";
+export const invitationStatuses = [
+  "active",
+  "used",
+  "expired",
+  "revoked",
+] as const satisfies Invitation["status"][];
+
+function timestamp(value: unknown) {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
+function invitation(value: unknown): value is Invitation {
+  if (!record(value) || Object.keys(value).length !== 12) return false;
+  const {
+    id,
+    masked_email,
+    login_name,
+    status,
+    created_at,
+    expires_at,
+    used_at,
+    revoked_at,
+    user_id,
+    creator_id,
+    operator,
+    reason,
+  } = value;
+  return (
+    isUUID(id) &&
+    typeof masked_email === "string" &&
+    /^[^@\s]?…@[^@\s]+$/u.test(masked_email) &&
+    typeof login_name === "string" &&
+    /^[a-z0-9][a-z0-9_-]{0,127}$/.test(login_name) &&
+    invitationStatuses.some((item) => item === status) &&
+    timestamp(created_at) &&
+    timestamp(expires_at) &&
+    (status === "used" ? timestamp(used_at) : used_at === null) &&
+    (status === "revoked" ? timestamp(revoked_at) : revoked_at === null) &&
+    (user_id === null || (status === "used" && isUUID(user_id))) &&
+    (creator_id === null || isUUID(creator_id)) &&
+    (operator === null ||
+      (typeof operator === "string" && /^[^\p{Cc}@]{1,120}$/u.test(operator))) &&
+    (reason === null || (typeof reason === "string" && /^[^\p{Cc}@]{1,240}$/u.test(reason)))
+  );
+}
+
+export function invitationDetail(raw: unknown, id: string): Invitation | undefined {
+  if (invitation(raw) && raw.id === id) return raw;
+}
+
+export function invitationPage(raw: unknown): InvitationPage | undefined {
+  if (!record(raw) || Object.keys(raw).length !== 2) return;
+  const { invitations, next_cursor } = raw;
+  if (!Array.isArray(invitations) || invitations.length > 50 || !invitations.every(invitation))
+    return;
+  if (
+    next_cursor !== null &&
+    (typeof next_cursor !== "string" ||
+      !/^[A-Za-z0-9_-]{1,100}$/.test(next_cursor) ||
+      !invitations.length)
+  )
+    return;
+  return { invitations, next_cursor };
+}
+
+// A request UUID can identify at most one creation by the current actor, never a reusable secret.
+// 请求 UUID 最多能定位当前操作者的一条创建记录，不能恢复邀请凭据。
+export function recoveredInvitation(raw: unknown, actor: string): InvitationPage | undefined {
+  const page = invitationPage(raw);
+  if (!page || page.next_cursor || page.invitations.length > 1) return;
+  if (page.invitations.length && page.invitations[0]?.creator_id !== actor) return;
+  return page;
+}
+
+export function confirmedCreation(
+  raw: unknown,
+  actor: string,
+  target: Schema["InvitationCreateTarget"],
+): InvitationCreated | undefined {
+  if (!record(raw) || Object.keys(raw).length !== 2) return;
+  const { invitation: item, token } = raw;
+  if (
+    !invitation(item) ||
+    item.creator_id !== actor ||
+    item.login_name !== target.login_name ||
+    item.reason !== target.reason ||
+    (item.status !== "active" && item.status !== "expired") ||
+    typeof token !== "string" ||
+    !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(token)
+  )
+    return;
+  const [local, domain] = target.email.split("@");
+  if (!local || item.masked_email !== `${local.length > 1 ? local[0] : ""}…@${domain}`) return;
+  return { invitation: item, token };
+}

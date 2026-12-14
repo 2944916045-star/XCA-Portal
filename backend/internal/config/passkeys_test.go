@@ -7,8 +7,8 @@ import (
 
 func TestPasskeyConfiguration(t *testing.T) {
 	cfg, err := loadMap(testEnv())
-	if err != nil || cfg.Passkeys.Enabled || cfg.Passkeys.RecentOTP != 5*time.Minute {
-		t.Fatalf("default management config: %+v, %v", cfg.Passkeys, err)
+	if err != nil || cfg.Passkeys.Enabled || cfg.Passkeys.AuthenticationEnabled || cfg.Passkeys.RecentOTP != 5*time.Minute {
+		t.Fatalf("default passkey config: %+v, %v", cfg.Passkeys, err)
 	}
 	for _, tc := range []struct {
 		name, env, flag, origin, rp, label, window string

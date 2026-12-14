@@ -5,7 +5,26 @@
 #   __TLS_KEY_PATH__      公网 HTTPS 私钥路径（例如 privkey.pem）
 #   __XCA_PROXY_SECRET__  与 EdgeOne Makers NUXT_BACKEND_PROXY_SECRET 一致的高熵共享密钥
 #   __ACCESS_LOG__        访问日志路径（例如 /www/wwwlogs/api.xca.shenshijun.space.log）
-#   __ERROR_LOG__         错误日志路径（例如 /www/wwwlogs/api.xca.shenshijun.space.error.log）
+#   __ERROR_LOG__         脱敏后的 4xx 与 5xx 请求日志路径（例如 /www/wwwlogs/api.xca.shenshijun.space.error.log）
+
+# Raw Nginx errors may include the full request, so record failures with the safe format instead.
+# Nginx 原始错误可能含完整请求，改用同一脱敏格式记录失败。
+log_format xca_staging_safe '$remote_addr [$time_local] "$request_method $uri $server_protocol" '
+                            '$status $body_bytes_sent $request_time';
+map $status $xca_staging_error {
+    default 0;
+    ~^[45]  1;
+}
+
+map $uri $xca_staging_authorization {
+    default "";
+    ~^/api/v1/oidc/(token|userinfo|revoke)$ $http_authorization;
+}
+
+map $uri $xca_staging_cookie {
+    default $http_cookie;
+    ~^/api/v1/oidc/(token|userinfo|revoke|jwks|openid-configuration|oauth-authorization-server)$ "";
+}
 
 # 仅在已通过共享代理密钥鉴权时，校验并采纳 Nitro 传递的单条真实客户端 IP，否则回退 $remote_addr。
 map $http_x_forwarded_for $xca_staging_verified_client_ip {
@@ -19,7 +38,12 @@ server {
     listen [::]:80;
     server_name api.xca.shenshijun.space;
     server_tokens off;
-    return 301 https://$host$request_uri;
+    add_header Cache-Control "no-store" always;
+    add_header Referrer-Policy "no-referrer" always;
+    access_log __ACCESS_LOG__ xca_staging_safe;
+    access_log __ERROR_LOG__ xca_staging_safe if=$xca_staging_error;
+    error_log /dev/null;
+    return 404;
 }
 
 server {
@@ -45,12 +69,14 @@ server {
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
+    add_header Cache-Control "no-store" always;
     add_header Referrer-Policy "no-referrer" always;
     # Staging 禁止搜索引擎索引。
     add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
 
-    access_log __ACCESS_LOG__;
-    error_log  __ERROR_LOG__ warn;
+    access_log __ACCESS_LOG__ xca_staging_safe;
+    access_log __ERROR_LOG__ xca_staging_safe if=$xca_staging_error;
+    error_log /dev/null;
 
     # 显式阻断健康检查端点与非 /api/v1/ 路径，防止内部探针暴露至公网。
     location = /healthz { return 404; }
@@ -76,9 +102,20 @@ server {
         proxy_set_header X-Forwarded-For $xca_staging_verified_client_ip;
         proxy_set_header X-Forwarded-Proto https;
 
-        # 完整保留认证所需请求头与 Cookie，禁止任何响应缓存。
-        proxy_pass_request_headers on;
+        proxy_pass_request_headers off;
+        proxy_set_header Accept $http_accept;
+        proxy_set_header Content-Type $http_content_type;
+        proxy_set_header Origin $http_origin;
+        proxy_set_header X-XCA-Auth-Operation $http_x_xca_auth_operation;
+        proxy_set_header X-XCA-Expected-User $http_x_xca_expected_user;
+        proxy_set_header Authorization $xca_staging_authorization;
+        proxy_set_header Cookie $xca_staging_cookie;
+        absolute_redirect off;
+        proxy_redirect off;
+        proxy_ignore_headers X-Accel-Redirect;
         proxy_hide_header X-Powered-By;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header Referrer-Policy;
         proxy_buffering off;
         proxy_request_buffering off;
         proxy_cache off;

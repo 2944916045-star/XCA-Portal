@@ -42,6 +42,7 @@ export const ARRIVAL_ENTRY = {
   assemblyEnd: ARRIVAL_FRAMES[0] + 400,
   width: 1200,
   height: 720,
+  radius: 120,
 } as const;
 
 /**

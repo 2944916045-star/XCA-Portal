@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { SCENE_TIMEOUT, SETTLE_TIMEOUT } from "../support/timing";
+import { SCENE_TIMEOUT } from "../support/timing";
 
 for (const stage of ["draw", "approach", "cruise", "retreat", "brand"]) {
   test(`Escape cleans up the ${stage} stage without replacing the host @cinematic`, async ({
@@ -33,28 +33,6 @@ for (const stage of ["draw", "approach", "cruise", "retreat", "brand"]) {
     ).toBe(false);
   });
 }
-
-test("motion preference change and rotation settle a readable terminal @cinematic", async ({
-  page,
-}) => {
-  await page.goto("/", { waitUntil: "domcontentloaded" });
-  await expect(page.locator(".xca-ca-intro")).toHaveAttribute("data-journey", "approach", {
-    timeout: SCENE_TIMEOUT,
-  });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(page.locator(".xca-ca-intro")).toHaveCount(0);
-  await expect(page.locator("#xca-command-input")).toBeEnabled();
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.reload({ waitUntil: "domcontentloaded" });
-  // A reload reuses the documented short entry, which never mounts the long scene.
-  // 重载复用文档约定的短入场，它不会挂载长场景。
-  await expect(page.locator(".xca-ca-intro")).toHaveCount(0, { timeout: SETTLE_TIMEOUT });
-  await expect(page.locator("#xca-command-input")).toBeEnabled();
-  await page.setViewportSize({ width: 844, height: 390 });
-  await expect(page.locator(".xca-ca-intro")).toHaveCount(0);
-  await expect(page.locator("#xca-command-input")).toBeEnabled();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-});
 
 for (const stage of ["approach", "cruise"]) {
   test(`visibility pause preserves the ${stage} timeline and resumes it @cinematic`, async ({

@@ -2,7 +2,7 @@
 
 Status: adopted
 
-`backend/` 是独立 Go 模块。服务提供健康检查、自有认证、[用户资料与成员](accounts.md)接口；邀请、验证码、限流、邮件和会话分别由内部用例与 HTTP 适配器处理。统一身份、应用会话与未来 OIDC 的取舍见 [统一身份决策](../adr/0002-unified-identity.md)，生产部署步骤见 [Go 后端部署](backend-deployment.md)。
+`backend/` 是独立 Go 模块。服务提供健康检查、自有认证、[用户资料与成员](accounts.md)接口；邀请、验证码、限流、邮件和会话分别由内部用例与 HTTP 适配器处理。同源身份提供方见 [OIDC 接入](oidc.md)与[架构决策](../adr/0003-oidc-provider.md)，生产部署步骤见 [Go 后端部署](backend-deployment.md)。
 
 ## 目录与职责
 
@@ -11,9 +11,12 @@ backend/
   api/                 OpenAPI 定义及生成的 TypeScript 类型
   cmd/api/             进程入口、信号处理与关闭
   cmd/migrate/         受控数据库迁移入口
-  cmd/xcactl/          受控邀请管理命令
+  cmd/xcactl/          受控邀请、角色、客户端和签名密钥运维命令
+  internal/oidcstore/  客户端登记、凭据轮换与签名密钥保护
   internal/config/     环境变量解析和启动校验
   internal/account/    账号自查、个人资料、成员生命周期与部门
+  internal/authorization/  全局角色、事务内授权、成员管理及按权限读取管理数据
+  internal/audit/      结构化操作事件与事务内操作来源
   internal/auth/       认证用例共享的身份类型与错误
     emailcode/         邮件验证码、邀请激活与投递
     passkey/           Passkey 注册、登录与凭据管理
@@ -25,6 +28,7 @@ backend/
   internal/pgtls/      生产数据库连接强制 TLS 1.3、X25519MLKEM768 与证书链校验策略
   internal/httpapi/    按完整路径分发 HTTP 请求、健康检查及 OpenAPI 接口测试
     accounthttp/       私有个人中心资料和公开部门的 HTTP 处理
+    rbachttp/          成员与角色管理、操作意图、管理概览及操作审计接口
     authhttp/          邮件 OTP、会话与操作取消的 HTTP 处理
     passkeyhttp/       Passkey 管理与登录的 HTTP 处理
     internal/transport/  共用响应、会话 Cookie 与可信代理来源地址解析
@@ -60,11 +64,13 @@ backend/
 
 Nuxt 的服务端运行时配置 `NUXT_BACKEND_API` 指定 Go 上游，默认 `http://127.0.0.1:8080`，不暴露给客户端。转发路由位于 `server/api/v1/[...path].ts`，只接受以 `/api/v1/` 开头的路径，其余目标返回 `503`。Nuxt 转发 `/api/v1/` 的方法、正文、`Origin` 和 Cookie，保留上游 `Set-Cookie`；请求仅转发所需头部，丢弃客户端提供的代理头。配置 `NUXT_BACKEND_PROXY_SECRET` 时附加 `X-XCA-Proxy-Secret` 供反向代理鉴权；配置 `NUXT_TRUST_EDGEONE_IP=true` 时仅读取 EdgeOne 平台注入并经 IP 校验的 `eo-connecting-ip`，否则使用直接连接地址重建 `X-Forwarded-For`。Go 信任上游代理地址前必须在 `TRUSTED_PROXY_CIDRS` 中明确配置。上游网络故障返回 `503 service_unavailable`，不会伪装成游客。
 
+管理写请求通过同一 Nitro 入口转发，不接受客户端声明的操作者、运维标识或审计关联 UUID。可选的 `X-XCA-Expected-User` 只能要求已验证会话属于预期账户，不提供身份。字段以 [OpenAPI](../../backend/api/openapi.yaml) 为准；接口读取范围见 [管理后台与操作审计](admin.md)，权限矩阵与二次认证见 [全局角色与权限](authorization.md)。
+
 ## 本地启动
 
 准备 Go、Bun、Docker Engine 和 Compose。端口必须在启动前检查，不能终止现有进程或自动换端口。开发默认使用 PostgreSQL `127.0.0.1:5432`、Mailpit SMTP `127.0.0.1:2525`、Mailpit Web `127.0.0.1:8025` 与 Go `127.0.0.1:8080`。门户和浏览器测试端口仍分别为 `4100` 和 `4102`。PostgreSQL 的宿主机端口由 `POSTGRES_PORT` 指定，默认 `5432`；端口被占用时改为其他空闲端口并同步修改 `DATABASE_URL`，容器内端口仍是 `5432`。Compose 项目名为 `xca-portal-backend-dev`；启动前核对同名项目、容器与卷，不接管其他工作区的资源。
 
-在 `backend/` 填写 `.env`，使用无引号、无换行的 `NAME=value`。本地数据库密码使用字母或数字，并填入 `DATABASE_URL=postgres://xca_dev:<密码>@127.0.0.1:<POSTGRES_PORT>/xca_dev?sslmode=disable`。生成两个不同的 32 字节随机密钥后填入示例中的密钥项。`MAIL_FROM` 使用本地测试身份，不使用真实个人邮箱。仓库根目录的 `bun run backend:dev` 读取该文件，依次启动 Compose 依赖、执行迁移并启动 API。`bun run backend:down` 停止并移除该项目的 PostgreSQL 与 Mailpit 容器及其网络，默认保留数据库卷。
+在 `backend/` 填写 `.env`，使用无引号、无换行的 `NAME=value`。本地数据库密码使用字母或数字，并填入 `DATABASE_URL=postgres://xca_dev:<密码>@127.0.0.1:<POSTGRES_PORT>/xca_dev?sslmode=disable`。生成两个不同的 32 字节随机密钥后填入示例中的密钥项。`MAIL_FROM` 使用本地测试身份，不使用真实个人邮箱。仓库根目录的 `bun run backend:dev` 读取该文件，依次启动 Compose 依赖、执行迁移并启动 API；检测到本项目 API 已运行时直接复用，不重复启动。更新迁移或后端代码后运行 `bun run backend:upgrade`：先启动依赖并执行迁移，再停止本项目在 `API_LISTEN_ADDR` 上运行的 API 并启动新进程；端口属于其他进程时拒绝处理，不终止或改用其他端口。`bun run backend:down` 停止并移除该项目的 PostgreSQL 与 Mailpit 容器及其网络，默认保留数据库卷。
 
 本地由 Nuxt 转发到 Go 时，可将 `TRUSTED_PROXY_CIDRS` 设为 `127.0.0.1/32,::1/128`；仅在这些回环地址上的代理进程均可信时使用。`PUBLIC_ORIGIN` 按浏览器实际访问的协议、主机和端口填写，不能将 `localhost`、`127.0.0.1` 和 `[::1]` 混用。浏览器测试预览使用其他端口时必须同步调整该值。
 
@@ -112,19 +118,21 @@ Compose 固定镜像版本和摘要，数据库使用独立持久卷，两个服
 
 `migrations/` 使用 `golang-migrate` 的 PostgreSQL 驱动，迁移版本和中断状态保存在数据库中。发布步骤在新进程接收流量前运行 `go run ./cmd/migrate up`，API 进程不会自动执行迁移。并发迁移依赖数据库锁。迁移失败后检查备份、数据库结构和版本状态，再由受控管理员修复；不能用强制重置版本掩盖中断。失败输出在固定提示后附带底层原因，例如 `no migration found for version 3` 表示数据库记录的版本已不存在于 `migrations/`；连接串与密码在输出前被替换，不打印凭据。
 
-`go run ./cmd/migrate down --confirm` 只回退一个版本，会删除当前迁移中的数据表。生产数据恢复依赖事先验证的备份，不依赖破坏性回退。邀请命令读取同一份进程环境，生产环境的所有操作额外要求 `--allow-production`，数据库访问权限和命令执行环境由部署方控制。
+`go run ./cmd/migrate down --confirm` 只回退一个版本，可能删除当前迁移中的数据表。v9 回退条件见 [OIDC 运维](oidc-operations.md)。生产数据恢复依赖事先验证的备份，不依赖破坏性回退。邀请命令读取同一份进程环境，生产环境的所有操作额外要求 `--allow-production`，数据库访问权限和命令执行环境由部署方控制。
 
 ```sh
-go run ./cmd/xcactl create --email member@example.invalid --login member-name --display-name Member --ttl 168h
+go run ./cmd/xcactl create --email member@example.invalid --login member-name --display-name Member --ttl 168h --operator shift-a --reason "Approved application"
 go run ./cmd/xcactl show --id INVITATION_ID
-go run ./cmd/xcactl revoke --id INVITATION_ID
+go run ./cmd/xcactl revoke --id INVITATION_ID --operator shift-a --reason "Application withdrawn"
 ```
 
-邀请默认有效 7 天，可指定 `1us` 至 `8760h` 的有效期。邮箱去除首尾空白并转换为小写，登录名限制为小写字母、数字、连字符和下划线，首字符必须为字母或数字，`guest` 等系统名称被保留。显示名不能包含控制字符。邀请凭证由安全随机数生成，创建成功后仅在标准输出显示一次，数据库只保存摘要。不得将该输出写入公共日志或命令历史。
+邀请默认有效 7 天，可指定 `1us` 至 `8760h` 的有效期。邮箱去除首尾空白并转换为小写，登录名限制为小写字母、数字、连字符和下划线，首字符必须为字母或数字，`guest` 等系统名称被保留。显示名不能包含控制字符。CLI 创建和撤销需要可追溯的运维标识与业务原因。邀请凭据由安全随机数生成，数据库只保存 SHA-256 摘要。CLI 创建成功后仅在标准输出显示一次，不得记录输出或写入命令历史。[Web 邀请管理](admin.md#邀请和激活)使用同一服务，只在创建响应中返回一次凭据。
 
 账户的邮箱与登录名分别唯一，有效邀请的邮箱与登录名分别由部分唯一索引保护。过期邀请的占位在新邀请创建时释放；撤销不改变已激活账户。验证码验证锁定流程，在同一事务中消费邀请、创建账户并写入会话摘要。任一步失败均回滚，事务提交后才设置 Cookie。
 
-同一账户允许在不同设备建立独立会话。OTP 和 Passkey 登录入口收到有效会话时返回 `409 already_authenticated`，不生成登录流程或替换会话。切换账户须明确注销，浏览器在会话未确认时不发起登录。每次登录生成独立随机凭证。数据库保存会话凭证的 SHA-256 摘要，不保存原文。邮件 OTP 登录与邀请激活签发会话时，在同一事务写入 `otp_verified_at`；迁移前的会话保留空值，不补写认证时间。浏览器查询每次验证会话是否有效，最近使用时间最多每分钟更新一次，不延长会话或 OTP 认证时间。停用账户使全部会话不能通过校验。门户注销只撤销当前会话，不影响其他设备的会话或其他应用的本地会话。
+同一账户允许在不同设备建立独立会话。OTP 和 Passkey 登录入口收到有效会话时返回 `409 already_authenticated`，不生成登录流程或替换会话。切换账户须明确注销，浏览器在会话未确认时不发起登录。每次登录生成独立随机凭证。数据库保存会话凭证的 SHA-256 摘要，不保存原文。邮件 OTP 登录与邀请激活签发会话时，在同一事务写入 `otp_verified_at`；迁移前的会话保留空值，不补写认证时间。浏览器查询每次验证会话是否有效，最近使用时间最多每分钟更新一次，不延长会话或 OTP 认证时间。停用账户使全部会话不能通过校验。门户注销撤销当前会话与关联的提供方会话，不影响其他设备；应用本地会话由各应用处理[后通道退出通知](oidc.md)后撤销。
+
+会话读取、OTP 验证及 Passkey 登录成功均返回同一身份结构。`identity.user_id` 是该账户的 UUID，`user` 与 `label` 用于展示，不用作资源归属依据。游客的 `identity` 为 `null`。前端与 Go 应配套升级；缺少 UUID 的旧响应不能作为已验证身份。
 
 `GET /api/v1/auth/session` 在访问 PostgreSQL 前独立限流，不占用邮件 OTP 或 Passkey 的额度。每来源每秒 6 次，允许短时 24 次；每进程每秒 150 次，允许短时 300 次。IPv4 按地址、IPv6 按 `/64` 计；仅使用可信代理传递的来源，不能确认时回退至连接地址。计数留在进程内且来源表有上限，不对数据库写入限流记录。超限返回 `429 rate_limited`、`Retry-After` 与 `Cache-Control: no-store`。多实例不共享此额度，部署时仍需在入口配置整体防护并核对真实客户端地址传递。
 
@@ -201,7 +209,7 @@ Passkey 登录经既有 `AuthClient` 的 Web Locks、操作标识、状态通知
 
 ## 创意大厅
 
-创意大厅复用门户 Go 进程、会话和 PostgreSQL 连接池。迁移 `000006` 在同一数据库创建 `gallery` 模式，用户标识引用 `public.users.id`。投稿署名只用于展示。登录不会自动授予投稿或审核权限，操作人员需[单独授权](backend-deployment.md#创意大厅授权)。
+创意大厅复用门户 Go 进程、会话和 PostgreSQL 连接池。迁移 `000011` 在同一数据库创建 `gallery` 模式，用户标识引用 `public.users.id`。投稿署名只用于展示。登录不会自动授予投稿或审核权限，操作人员需[单独授权](backend-deployment.md#创意大厅授权)。
 
 | 路径 | 读取 | 写入 |
 | --- | --- | --- |

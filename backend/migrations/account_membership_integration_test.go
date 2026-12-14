@@ -13,13 +13,11 @@ import (
 
 func TestAccountMigrationUpgradesVersionThreeWithoutInventingIdentity(t *testing.T) {
 	dsn := testdb.New(t)
-	if err := migrations.Up(dsn); err != nil {
+	if err := migrateToD2(dsn); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		if err := migrations.Down(dsn); err != nil {
-			t.Fatal(err)
-		}
+	if err := migrations.Down(dsn); err != nil {
+		t.Fatal(err)
 	}
 	conn := connect(t, dsn)
 	assertMigrationVersion(t, conn, 3)
@@ -35,10 +33,10 @@ func TestAccountMigrationUpgradesVersionThreeWithoutInventingIdentity(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := migrations.Up(dsn); err != nil {
+	if err := migrateToD2(dsn); err != nil {
 		t.Fatal(err)
 	}
-	assertMigrationVersion(t, conn, 6)
+	assertMigrationVersion(t, conn, 4)
 	var stillAssociated string
 	var method *string
 	var hasProfile, hasMembership, hadOTP bool

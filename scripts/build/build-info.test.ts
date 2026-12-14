@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { commitUrl, parseBuildInfo } from "./build-info";
+import { parseBuildInfo } from "./build-info";
 
 const sha = "15b7639f575a6b192e366785f83f82867bfacc2a";
 
@@ -8,7 +8,7 @@ test("parses the Git record into a commit link and a timestamp", () => {
     sha,
     shortSha: "15b7639",
     committedAt: "2026-11-06 16:11:38",
-    commitUrl: commitUrl(sha),
+    commitUrl: `https://github.com/XAUFE-CA/XCA-Portal/commit/${sha}`,
   });
 });
 

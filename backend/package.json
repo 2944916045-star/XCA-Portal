@@ -7,6 +7,7 @@
     "api:generate": "bun tools/contract.mjs generate",
     "api:check": "redocly lint api/openapi.yaml && bun tools/contract.mjs check && tsc -p api/tsconfig.json",
     "dev": "bun tools/dev.mjs",
+    "upgrade": "bun tools/dev.mjs upgrade",
     "down": "bun tools/dev.mjs down",
     "test:integration": "bun tools/integration.mjs",
     "test:browser": "bun tools/browser.mjs",

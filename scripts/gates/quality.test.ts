@@ -17,7 +17,6 @@ import { isEntryFile, scriptCommands, scriptReferences } from "./check-reference
 import { GATES, tail } from "./run-gates";
 import {
   boundaryViolation,
-  cycles,
   documentUnits,
   functions,
   imports,
@@ -72,25 +71,6 @@ test("AST handles methods, arrow functions and Vue scripts without template nois
   expect(
     imports("a.ts", 'import x from "./x"; export * from "./y"; import("./z"); // import("fake")'),
   ).toEqual(["./x", "./y", "./z"]);
-});
-test("architecture finds indirect cycles without rejecting an acyclic graph", () => {
-  expect(
-    cycles(
-      new Map([
-        ["a", ["b"]],
-        ["b", ["c"]],
-        ["c", ["a"]],
-      ]),
-    ),
-  ).toHaveLength(1);
-  expect(
-    cycles(
-      new Map([
-        ["a", ["b"]],
-        ["b", []],
-      ]),
-    ),
-  ).toEqual([]);
 });
 
 test("documentation and code select their own budgets", () => {
@@ -185,8 +165,8 @@ test("gate runner covers every granular check script without gaps", () => {
   const granular = Object.keys(scripts).filter(
     (name) => /^check:/.test(name) && name !== "check:fast",
   );
-  for (const name of granular)
-    expect(GATES.some((gate) => gate.name === name || gate.name === `check:${name}`)).toBe(true);
+  const gateNames = GATES.map((gate) => gate.name);
+  for (const name of granular) expect(gateNames).toContain(name);
   expect(tail(["a", "b"], 5)).toEqual(["a", "b"]);
   expect(tail(["1", "2", "3"], 2)[0]).toContain("仅显示末 2 行");
 });

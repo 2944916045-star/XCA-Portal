@@ -173,8 +173,8 @@ func (p *Passkeys) protectRecovery(ctx context.Context, tx pgx.Tx, actor passkey
 	return nil
 }
 
-// withMutation takes the operation lock before session, account and credential locks.
-// withMutation 先锁定操作，再锁定会话、账户和凭据。
+// withMutation takes the operation lock before account, session and credential locks.
+// withMutation 先锁定操作，再依次锁定账户、会话和凭据。
 func (p *Passkeys) withMutation(ctx context.Context, token, operationID, stepUpID, purpose string, change func(pgx.Tx, passkeyActor, []byte) error) error {
 	tx, digest, err := p.begin(ctx, token)
 	if err != nil {
@@ -211,11 +211,19 @@ func (p *Passkeys) withMutation(ctx context.Context, token, operationID, stepUpI
 }
 
 func (p *Passkeys) begin(ctx context.Context, token string) (pgx.Tx, []byte, error) {
+	return p.beginFor(ctx, token, "")
+}
+
+func (p *Passkeys) beginFor(ctx context.Context, token, purpose string) (pgx.Tx, []byte, error) {
 	digest, ok := session.Digest(token)
 	if !ok {
 		return nil, nil, ErrPasskeyUnauthenticated
 	}
-	if !p.ManagementEnabled() || p.pool == nil {
+	enabled := p.ManagementEnabled()
+	if purpose == reauthentication {
+		enabled = p.AuthenticationEnabled()
+	}
+	if !enabled || p.pool == nil {
 		return nil, nil, auth.ErrUnavailable
 	}
 	tx, err := p.pool.Begin(ctx)
@@ -275,15 +283,21 @@ func (p *Passkeys) lockActor(ctx context.Context, tx pgx.Tx, digest []byte, lock
 	if lockAccount {
 		userLock = `FOR UPDATE OF u`
 	}
-	err := tx.QueryRow(ctx, `SELECT s.id::text, u.id::text, u.login_name, u.display_name, u.webauthn_user_handle
-		FROM sessions AS s JOIN users AS u ON u.id = s.user_id WHERE s.session_digest = $1
-		AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp() AND u.status = 'active' FOR SHARE OF s `+userLock, digest).
+	err := tx.QueryRow(ctx, `SELECT s.id::text, u.id::text, u.login_name, u.display_name, u.webauthn_user_handle`+
+		session.PrincipalSourceSQL+session.ActivePrincipalWhereSQL+` `+userLock, digest).
 		Scan(&actor.sessionID, &actor.userID, &actor.user.name, &actor.user.displayName, &actor.user.handle)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return actor, ErrPasskeyUnauthenticated
 	}
 	if err != nil {
 		return actor, auth.ErrUnavailable
+	}
+	current, err := session.LockPrincipalSession(ctx, tx, digest, actor.userID)
+	if err != nil {
+		return actor, err
+	}
+	if current == nil {
+		return actor, ErrPasskeyUnauthenticated
 	}
 	return actor, nil
 }

@@ -107,33 +107,40 @@
   --xca-loading-tracking: 0.16em;
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   padding: var(--neoverse-space-6);
   font-family: var(--neoverse-font-family-code-maple);
   font-size: var(--neoverse-font-size-xl);
   line-height: var(--neoverse-line-height-snug);
   letter-spacing: var(--xca-loading-tracking);
-  /* Trailing tracking pushes the line off centre, so the block carries the same indent.
-     末尾字距会把整行推离中心，因此整块用等量缩进补回。 */
-  text-indent: var(--xca-loading-tracking);
   white-space: nowrap;
   color: var(--neoverse-color-text-primary);
-  animation: xca-ca-intro-loading calc(var(--neoverse-motion-duration-expressive) * 6)
-    var(--neoverse-motion-easing-standard) infinite alternate;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .xca-ca-intro__loading-dots > span {
+    display: inline-block;
+    animation: xca-ca-intro-loading calc(var(--neoverse-motion-duration-expressive) * 3)
+      var(--neoverse-motion-easing-standard) infinite;
+  }
+  .xca-ca-intro__loading-dots > span:nth-child(2) {
+    animation-delay: calc(var(--neoverse-motion-duration-expressive) / 3);
+  }
+  .xca-ca-intro__loading-dots > span:nth-child(3) {
+    animation-delay: calc(var(--neoverse-motion-duration-expressive) * 2 / 3);
+  }
 }
 @keyframes xca-ca-intro-loading {
-  from {
-    opacity: 0.5;
+  0%,
+  52%,
+  100% {
+    opacity: 0.36;
+    transform: translateY(0);
   }
-  to {
+  24% {
     opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .xca-ca-intro__loading {
-    animation: none;
-    opacity: 1;
+    transform: translateY(calc(-1 * var(--neoverse-space-1)));
   }
 }
 .xca-ca-intro__aura {

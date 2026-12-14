@@ -135,7 +135,7 @@ function connectRings(
   endT: number,
   axial: number,
 ) {
-  const smooth = (object.geometry?.radius ?? 0) > 0;
+  const smooth = object.geometry && "radius" in object.geometry && object.geometry.radius > 0;
   for (let index = 0; index < start.length; index++) {
     const next = (index + 1) % start.length;
     const a = start[index];
@@ -205,7 +205,81 @@ function cap(
   }
 }
 
+// Offset the inner edge along the ellipse normal to keep the light strip a constant width.
+// 沿椭圆法线内缩，保持灯带宽度一致。
+function appendRing(vertices: number[], object: AuditoriumObject, rim: number) {
+  const [width, height, depth] = object.size;
+  const point = (i: number): SectionPoint => {
+    const angle = ((i % 80) * Math.PI) / 40;
+    const x = Math.cos(angle);
+    const y = Math.sin(angle);
+    const normal = Math.hypot(x * depth, y * width);
+    return [
+      ((1 + x) * width) / 2,
+      ((1 + y) * depth) / 2,
+      (x * depth) / normal,
+      (y * width) / normal,
+    ];
+  };
+  const quad = (a: Vertex, b: Vertex, c: Vertex, d: Vertex) => {
+    triangle(vertices, object, "y", a, b, c);
+    triangle(vertices, object, "y", a, c, d);
+  };
+  let a = point(0);
+  for (let i = 1; i <= 80; i++) {
+    const b = point(i);
+    for (const direction of [-1, 1]) {
+      const t = direction < 0 ? 0 : height;
+      const edge = (p: SectionPoint, inset: number): Vertex => [
+        p[0] - p[2] * inset,
+        p[1] - p[3] * inset,
+        t,
+        0,
+        0,
+        direction,
+      ];
+      quad(edge(a, 0), edge(b, 0), edge(b, rim), edge(a, rim));
+      const inset = direction < 0 ? rim : 0;
+      const face = (p: SectionPoint, at: number): Vertex => [
+        p[0] - p[2] * inset,
+        p[1] - p[3] * inset,
+        at,
+        p[2] * direction,
+        p[3] * direction,
+        0,
+      ];
+      quad(face(a, 0), face(b, 0), face(b, height), face(a, height));
+    }
+    a = b;
+  }
+}
+
+// Continue the aperture through the passage with tangent quarter cylinders.
+// 四段与平面相切的四分之一圆柱面将门洞圆角延伸至通道内侧。
+function appendCorner(vertices: number[], object: AuditoriumObject, sx: number, sy: number) {
+  const [radius, , depth] = object.size;
+  const cx = sx < 0 ? radius : 0;
+  const cy = sy < 0 ? radius : 0;
+  const point = (step: number, z: number): Vertex => {
+    const angle = (step * Math.PI) / 48;
+    const nx = sx * Math.cos(angle);
+    const ny = sy * Math.sin(angle);
+    return [cx + radius * nx, cy + radius * ny, z, -nx, -ny, 0];
+  };
+  for (let i = 0; i < 24; i++) {
+    const a = point(i, 0),
+      b = point(i + 1, 0);
+    const c = point(i + 1, depth),
+      d = point(i, depth);
+    triangle(vertices, object, "z", a, b, c);
+    triangle(vertices, object, "z", a, c, d);
+  }
+}
+
 function appendObject(vertices: number[], object: AuditoriumObject) {
+  if (object.geometry?.profile === "corner")
+    return appendCorner(vertices, object, object.geometry.side, object.geometry.vertical);
+  if (object.geometry?.profile === "ring") return appendRing(vertices, object, object.geometry.rim);
   const [width, height, depth] = object.size;
   const axis = object.geometry?.axis ?? "z";
   const u = axis === "x" ? depth : width;
@@ -224,18 +298,24 @@ function appendObject(vertices: number[], object: AuditoriumObject) {
   cap(vertices, object, axis, ends, length, 1);
 }
 
-function buildAuditoriumMesh(): number[] {
-  const vertices: number[] = [];
-  for (const object of AUDITORIUM_OBJECTS) appendObject(vertices, object);
-  return vertices;
+// Build one local seat mesh and keep the shared row supports in the room mesh.
+// 曲面座椅只在局部坐标中生成一次，联排支撑仍属于厅内静态网格。
+function buildAuditoriumMesh() {
+  const room: number[] = [];
+  const chair: number[] = [];
+  const origins = new Set<AuditoriumObject["origin"]>();
+  for (const object of AUDITORIUM_OBJECTS) {
+    const anchor = object.seatOrigin;
+    if (!anchor) {
+      appendObject(room, object);
+      continue;
+    }
+    origins.add(anchor);
+    if (origins.size > 1) continue;
+    const [x, y, z] = object.origin;
+    appendObject(chair, { ...object, origin: [x - anchor[0], y - anchor[1], z - anchor[2]] });
+  }
+  return { room: new Float32Array(room), chair: new Float32Array(chair), origins: [...origins] };
 }
 
-const AUDITORIUM_MESH = buildAuditoriumMesh();
-
-/**
- * Reuse the static seven-float mesh generated from the bounded scene objects once.
- * 复用从有界场景物体一次生成的静态七分量网格。
- */
-export function createAuditoriumMesh(): number[] {
-  return AUDITORIUM_MESH;
-}
+export const AUDITORIUM_MESH = buildAuditoriumMesh();

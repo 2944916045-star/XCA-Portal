@@ -86,6 +86,8 @@ function preferenceSurfaces(page: Page) {
       return radius >= element.getBoundingClientRect().height / 2 - 0.5;
     };
     const expected = appearance(navigation);
+    const docked = navigation.closest(".site-navigation--dock") !== null;
+    const navStyle = getComputedStyle(navigation);
     const surfaces = document.querySelectorAll(".site-preference-group > [data-surface]");
     const groups = document.querySelectorAll(".site-controls [role=radiogroup]");
     const balanced = [...surfaces].every((surface) => {
@@ -109,7 +111,11 @@ function preferenceSurfaces(page: Page) {
           surface.getAttribute("data-surface") === "auto" &&
           surface.getAttribute("data-neoverse-glass-edge-pass") === "css" &&
           surface.classList.contains("material-role-group") &&
-          appearance(surface) === expected,
+          (docked
+            ? getComputedStyle(surface).backdropFilter === navStyle.backdropFilter &&
+              navStyle.getPropertyValue("--neoverse-material-glass-subtle-transparency").trim() ===
+                "55%"
+            : appearance(surface) === expected),
       ),
       pill: [...surfaces].every(isPill) && isPill(navigation),
       embedded: [...groups].filter((group) => {
@@ -132,7 +138,7 @@ for (const width of [1440, 390]) {
   }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
-    await page.goto("/");
+    await page.goto("/about");
     if (width === 390) {
       await page.locator(".site-menu").getByRole("button").click();
     }
@@ -157,6 +163,7 @@ for (const width of [1440, 390]) {
         const geometry = await page.evaluate(() => {
           const navigation = document.querySelector(".site-navigation [role=tab]");
           if (!navigation) throw new Error("Header navigation is missing");
+          const docked = navigation.closest(".site-navigation--dock") !== null;
           const navHeight = navigation.getBoundingClientRect().height;
           const rootStyle = getComputedStyle(document.documentElement);
           const expectedLanguageFontSize = rootStyle
@@ -190,6 +197,7 @@ for (const width of [1440, 390]) {
           }));
           return {
             navHeight,
+            docked,
             expectedLanguageFontSize,
             expectedFontWeight,
             localeOptions,
@@ -197,21 +205,22 @@ for (const width of [1440, 390]) {
           };
         });
         expect(geometry.localeOptions).toHaveLength(2);
+        expect(geometry.expectedLanguageFontSize).not.toBe("");
         for (const option of geometry.localeOptions) {
           // Pills and tabs sizes come from different shared component tokens, so only the
           // shared compact-control band is pinned instead of an exact pixel match.
           // 胶囊与标签的高度来自不同共享组件 token，因此只固定共同的紧凑控件区间。
-          expect(Math.abs(option.height - geometry.navHeight)).toBeLessThanOrEqual(4);
+          if (geometry.docked) expect(geometry.navHeight).toBeGreaterThan(option.height);
+          else expect(Math.abs(option.height - geometry.navHeight)).toBeLessThanOrEqual(4);
           expect(option.fontWeight).toBe(geometry.expectedFontWeight);
-          expect(option.fontSize).not.toBe("");
-          expect(geometry.expectedLanguageFontSize).not.toBe("");
           expect(Math.abs(Number.parseFloat(option.fontSize) - 12)).toBeLessThanOrEqual(2);
         }
         expect(geometry.themeOptions).toHaveLength(3);
         const themeWidths = geometry.themeOptions.map((option) => option.width);
         expect(Math.max(...themeWidths) - Math.min(...themeWidths)).toBeLessThan(1);
         for (const option of geometry.themeOptions) {
-          expect(Math.abs(option.height - geometry.navHeight)).toBeLessThanOrEqual(4);
+          if (geometry.docked) expect(geometry.navHeight).toBeGreaterThan(option.height);
+          else expect(Math.abs(option.height - geometry.navHeight)).toBeLessThanOrEqual(4);
           expect(option.hasIcon).toBe(true);
           expect(option.label.length).toBeGreaterThan(0);
         }
@@ -294,7 +303,7 @@ test("rapid language reversals continue from the visible width and resize restor
   expect(result.active).toBe(0);
 });
 
-test("mobile title tabs stay in the bar while the menu keeps only preferences", async ({
+test("mobile navigation moves to the dock while the header menu keeps only preferences", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -304,7 +313,8 @@ test("mobile title tabs stay in the bar while the menu keeps only preferences", 
   await expect(page.locator(".xca-terminal-hero--intro")).toHaveCount(0);
 
   const header = page.locator(".site-header");
-  const navigation = page.locator(".site-header > .site-navigation");
+  const navigation = page.locator(".site-navigation--dock");
+  await expect(header.locator(".site-navigation")).toHaveCount(0);
   const toggle = page.locator(".site-menu").getByRole("button");
   const closedBox = await header.boundingBox();
   if (!closedBox) throw new Error("The closed mobile header must have a bounding box");
@@ -326,7 +336,7 @@ test("mobile title tabs stay in the bar while the menu keeps only preferences", 
 
   await page.getByRole("radio", { name: "浅色" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await page.getByRole("tab", { name: "首页", exact: true }).click();
+  await page.getByRole("tab", { name: "门户首页", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await expect(navigation).toBeVisible();
@@ -493,7 +503,10 @@ test("laptop-height homepage keeps the immersive terminal above the footer", asy
   }
 });
 
-test("phone title tabs keep a scrollbar-free touch strip", async ({ browser, baseURL }) => {
+test("phone dock keeps readable touch targets without an inner scrollbar", async ({
+  browser,
+  baseURL,
+}) => {
   if (!baseURL) throw new Error("The phone context needs the test origin");
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -513,24 +526,23 @@ test("phone title tabs keep a scrollbar-free touch strip", async ({ browser, bas
     await page.evaluate((scale) => {
       document.documentElement.style.fontSize = `${16 * scale}px`;
     }, fontScale);
+    await expect(page.locator(".site-navigation--dock")).toBeVisible();
     const geometry = await page.evaluate(() => {
-      const list = document.querySelector<HTMLElement>(".site-navigation .ui-tabs__list");
+      const list = document.querySelector<HTMLElement>(".site-navigation--dock .ui-tabs__list");
       const tab = list?.querySelector<HTMLElement>("[role=tab]");
       if (!list || !tab) throw new Error("Header tabs are missing");
       const style = getComputedStyle(list);
-      const target = getComputedStyle(tab, "::before");
       const tabBox = tab.getBoundingClientRect();
       return {
         contentOverflow: list.scrollWidth - list.clientWidth,
-        scrollbarWidth: style.scrollbarWidth,
-        webkitScrollbar: getComputedStyle(list, "::-webkit-scrollbar").display,
-        // The shared coarse-pointer target expands the tab on both inline sides.
-        targetWidth: tabBox.width - 2 * Number.parseFloat(target.insetInlineStart),
+        overflowX: style.overflowX,
+        targetWidth: tabBox.width,
+        targetHeight: tabBox.height,
       };
     });
     expect(geometry.contentOverflow, `inner scrollbar at ${width}px x${fontScale}`).toBe(0);
-    expect(geometry.scrollbarWidth, `overlay scrollbar at ${width}px x${fontScale}`).toBe("none");
-    expect(geometry.webkitScrollbar, `painted scrollbar at ${width}px x${fontScale}`).toBe("none");
+    expect(geometry.overflowX).toBe("clip");
+    expect(geometry.targetHeight).toBeGreaterThanOrEqual(44);
     expect(geometry.targetWidth, `touch target at ${width}px x${fontScale}`).toBeGreaterThanOrEqual(
       44,
     );

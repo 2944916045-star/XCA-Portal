@@ -1,9 +1,22 @@
 import { expect, test } from "bun:test";
-import { Matrix4, Mesh, MeshStandardMaterial, Vector3, Vector4 } from "three";
+import {
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  Vector3,
+  Vector4,
+} from "three";
 import { AUDITORIUM, AUDITORIUM_MATERIAL } from "../../core/intro-auditorium";
 import { JOURNEY } from "../../core/intro-geometry";
+import { AUDITORIUM_MESH } from "../auditorium/intro-auditorium-mesh";
 import { createRoomLight } from "../environment/intro-scene-lighting";
-import { classifyIntroRenderer, computeIntroPixelRatio } from "../intro-renderer-sync";
+import {
+  classifyIntroRenderer,
+  computeCitySamples,
+  computeIntroPixelRatio,
+} from "../intro-renderer-sync";
 import { createIntroCamera, createIntroScene } from "./intro-scene";
 
 function cssMatrix(matrix: Matrix4): DOMMatrixReadOnly {
@@ -48,7 +61,6 @@ test("surface batching corrects reflected winding without losing normals or road
   ]);
   const scene = createIntroScene(source, { get: () => material });
   const mesh = scene.world.children[0];
-  expect(mesh).toBeInstanceOf(Mesh);
   if (!(mesh instanceof Mesh)) throw new Error("Surface mesh required");
   const geometry = mesh.geometry;
   const positions = geometry.getAttribute("position");
@@ -94,7 +106,6 @@ test("auditorium triangles retain their winding and hard-edge normals after inde
     const index = geometry.getIndex();
     if (!index) throw new Error("Reusable seat vertices required");
     expect(positions.count).toBe(5);
-    expect(index.count).toBe(9);
     const corners = Array.from({ length: index.count }, (_, i) => {
       const vertex = index.getX(i);
       return [positions.getX(vertex), -positions.getY(vertex), normals.getZ(vertex)];
@@ -110,6 +121,62 @@ test("auditorium triangles retain their winding and hard-edge normals after inde
       [x + 80, 0, 1],
       [x, 80, 1],
     ]);
+  } finally {
+    scene.dispose();
+    material.dispose();
+  }
+});
+
+test("seat instances follow the cropped camera and restore every caster for shadows", () => {
+  const material = new MeshStandardMaterial();
+  const scene = createIntroScene(new Float32Array(), { get: () => material }, AUDITORIUM_MESH);
+  try {
+    const meshes = scene.world.children.filter((object) => object instanceof InstancedMesh);
+    expect(meshes).toHaveLength(3);
+    const camera = new PerspectiveCamera(38, 1, 32, 10000);
+    camera.position.set(JOURNEY.roadX, 0, AUDITORIUM.entrance);
+    camera.updateMatrixWorld();
+    scene.selectSeats(camera);
+    const count = meshes[0]?.count ?? 0;
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThan(120);
+    for (const mesh of meshes) expect(mesh.count).toBe(count);
+    scene.world.position.z = 10000;
+    scene.selectSeats(camera);
+    for (const mesh of meshes) expect(mesh.count).toBe(0);
+    scene.selectSeats(null);
+    for (const mesh of meshes) {
+      expect(mesh.count).toBe(120);
+      const matrix = new Matrix4();
+      for (const [index, [x, y, z]] of AUDITORIUM_MESH.origins.entries()) {
+        mesh.getMatrixAt(index, matrix);
+        expect(new Vector3().setFromMatrixPosition(matrix).toArray()).toEqual([x, -y, z]);
+      }
+    }
+  } finally {
+    scene.dispose();
+    material.dispose();
+  }
+});
+
+test("road tiles skip unrevealed and passed sections without cutting a visible triangle", () => {
+  const material = new MeshStandardMaterial();
+  const tiles = [-500, -4000, -9000];
+  const source = new Float32Array(
+    tiles.flatMap((z) => [0, 0, z, 0, 0, 1, 2, 10, 0, z, 0, 0, 1, 2, 0, 10, z, 0, 0, 1, 2]),
+  );
+  const scene = createIntroScene(source, { get: () => material });
+  try {
+    const camera = new PerspectiveCamera(60, 1, 32, 20000);
+    const visible = () => scene.world.children.map((mesh) => mesh.visible);
+    scene.selectRoad(camera, 0.1, false);
+    expect(visible()).toEqual([true, false, false]);
+    camera.position.z = -1000;
+    camera.updateMatrixWorld();
+    scene.selectRoad(camera, 0.4, false);
+    expect(visible()).toEqual([false, true, false]);
+    scene.selectRoad(camera, 0, true);
+    expect(visible()).toEqual([true, true, true]);
   } finally {
     scene.dispose();
     material.dispose();
@@ -182,4 +249,16 @@ test("later shots bound buffer size by tier and texture limit", () => {
 
   expect(computeIntroPixelRatio(4096, 1024, 2, 4096, "discrete", "scene")).toBe(1);
   expect(computeIntroPixelRatio(8192, 1024, 2, 4096, "discrete", "scene")).toBe(0.5);
+});
+
+test("city edges use matching HDR and depth samples within the scene budget", () => {
+  const counts = new Int32Array([8, 4, 2, 1]);
+  const fourOnly = new Int32Array([4]);
+  expect(computeCitySamples(fourOnly, fourOnly, 1177, 662)).toBe(4);
+  expect(computeCitySamples(counts, counts, 1920, 1080)).toBe(4);
+  expect(computeCitySamples(counts, counts, 3200, 2000)).toBe(2);
+  expect(computeCitySamples(fourOnly, fourOnly, 3200, 2000)).toBe(0);
+  expect(computeCitySamples(counts, new Int32Array([2]), 1440, 900)).toBe(2);
+  expect(computeCitySamples(fourOnly, new Int32Array([2]), 1440, 900)).toBe(0);
+  expect(computeCitySamples(null, counts, 1440, 900)).toBe(0);
 });

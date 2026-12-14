@@ -7,51 +7,70 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
+	"unicode/utf8"
 
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/audit"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/config"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/invitation"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/pgtls"
+	"github.com/jackc/pgx/v5"
 )
 
 type options struct {
 	action          string
-	email           string
-	login           string
-	display         string
+	input           invitation.CreateInput
 	id              string
-	ttl             time.Duration
+	operator        string
+	reason          string
 	allowProduction bool
 }
 
 func parseArgs(args []string) (options, error) {
 	var opts options
 	if len(args) == 0 || (args[0] != "create" && args[0] != "show" && args[0] != "revoke") {
-		return opts, errors.New("usage: xcactl create|show|revoke [options]")
+		return opts, errors.New("usage: xcactl create|show|revoke|rbac|oidc [options]")
 	}
 	opts.action = args[0]
 	flags := flag.NewFlagSet(opts.action, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	flags.BoolVar(&opts.allowProduction, "allow-production", false, "allow operation in production")
+	if opts.action != "show" {
+		flags.StringVar(&opts.operator, "operator", "", "audited operator identifier")
+		flags.StringVar(&opts.reason, "reason", "", "audited reason")
+	}
 	if opts.action == "create" {
-		flags.StringVar(&opts.email, "email", "", "invitation email")
-		flags.StringVar(&opts.login, "login", "", "stable login name")
-		flags.StringVar(&opts.display, "display-name", "", "display name")
-		flags.DurationVar(&opts.ttl, "ttl", invitation.DefaultTTL, "invitation validity duration")
+		flags.StringVar(&opts.input.Email, "email", "", "invitation email")
+		flags.StringVar(&opts.input.LoginName, "login", "", "stable login name")
+		flags.StringVar(&opts.input.DisplayName, "display-name", "", "display name")
+		flags.DurationVar(&opts.input.TTL, "ttl", invitation.DefaultTTL, "invitation validity duration")
 	} else {
 		flags.StringVar(&opts.id, "id", "", "invitation UUID")
 	}
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 {
 		return options{}, errors.New("invalid command options")
 	}
-	if (opts.action == "create" && (opts.email == "" || opts.login == "" || opts.display == "")) ||
-		(opts.action != "create" && opts.id == "") {
-		return options{}, errors.New("required command options are missing")
+	if opts.action != "show" {
+		opts.operator = strings.TrimSpace(opts.operator)
+		opts.reason = strings.TrimSpace(opts.reason)
+		if !validAttribution(opts.operator, opts.reason) {
+			return options{}, errors.New("valid --operator and --reason are required")
+		}
 	}
-	if opts.action == "create" && (opts.ttl < invitation.MinTTL || opts.ttl > invitation.MaxTTL || opts.ttl%time.Microsecond != 0) {
-		return options{}, errors.New("invitation TTL must be between 1us and 8760h with microsecond precision")
+	if opts.action == "create" {
+		if _, err := invitation.NormalizeCreate(opts.input); err != nil {
+			return options{}, err
+		}
+	} else if opts.id == "" {
+		return options{}, errors.New("invitation --id is required")
 	}
 	return opts, nil
+}
+
+func validAttribution(operator, reason string) bool {
+	return operator != "" && reason != "" && utf8.RuneCountInString(operator) <= 120 &&
+		utf8.RuneCountInString(reason) <= 240 && audit.SafeText(operator) && audit.SafeText(reason)
 }
 
 func main() {
@@ -62,6 +81,14 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, lookup func(string) (string, bool), out, diagnostics io.Writer) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "rbac":
+			return runRBAC(ctx, args[1:], lookup, out, diagnostics)
+		case "oidc":
+			return runOIDC(ctx, args[1:], lookup, out, diagnostics)
+		}
+	}
 	opts, err := parseArgs(args)
 	if err != nil {
 		return err
@@ -83,36 +110,41 @@ func run(ctx context.Context, args []string, lookup func(string) (string, bool),
 		return errors.New("database operation failed")
 	}
 	defer pool.Close()
-	store := invitation.NewStore(pool)
-	switch opts.action {
-	case "create":
-		created, token, err := store.Create(ctx, invitation.CreateInput{
-			Email: opts.email, LoginName: opts.login, DisplayName: opts.display, TTL: opts.ttl,
-		})
-		if err != nil {
-			return safeError(err)
-		}
-		if _, err := fmt.Fprintf(out, "id: %s\nemail: %s\nlogin: %s\ndisplay-name: %s\nexpires-at: %s\ntoken (shown once): %s\n",
-			created.ID, created.Email, created.LoginName, created.DisplayName, created.ExpiresAt.UTC().Format(time.RFC3339), token); err != nil {
-			return errors.New("cannot write invitation; token cannot be recovered")
-		}
-	case "show":
-		item, err := store.Get(ctx, opts.id)
+	if opts.action == "show" {
+		item, err := invitation.NewStore(pool).Get(ctx, opts.id)
 		if err != nil {
 			return safeError(err)
 		}
 		if _, err := fmt.Fprintf(out, "id: %s\nemail: %s\nlogin: %s\ndisplay-name: %s\nstatus: %s\ncreated-at: %s\nexpires-at: %s\n",
 			item.ID, item.Email, item.LoginName, item.DisplayName, item.Status,
-			item.CreatedAt.UTC().Format(time.RFC3339), item.ExpiresAt.UTC().Format(time.RFC3339)); err != nil {
+			item.CreatedAt.UTC().Format(time.RFC3339Nano), item.ExpiresAt.UTC().Format(time.RFC3339Nano)); err != nil {
 			return errors.New("cannot write invitation")
 		}
-	case "revoke":
-		if err := store.Revoke(ctx, opts.id); err != nil {
-			return safeError(err)
+		return nil
+	}
+	var created invitation.Invitation
+	var token string
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := audit.AttributeCLI(ctx, tx, opts.operator, opts.reason); err != nil {
+			return err
 		}
-		if _, err := fmt.Fprintln(out, "invitation revoked"); err != nil {
-			return errors.New("cannot write result")
+		if opts.action == "revoke" {
+			return invitation.RevokeInTx(ctx, tx, opts.id)
 		}
+		var err error
+		created, token, err = invitation.CreateInTx(ctx, tx, opts.input, nil)
+		return err
+	})
+	if err != nil {
+		return safeError(err)
+	}
+	if opts.action == "create" {
+		if _, err := fmt.Fprintf(out, "id: %s\nemail: %s\nlogin: %s\ndisplay-name: %s\nexpires-at: %s\ntoken (shown once): %s\n",
+			created.ID, created.Email, created.LoginName, created.DisplayName, created.ExpiresAt.UTC().Format(time.RFC3339Nano), token); err != nil {
+			return errors.New("cannot write invitation; token cannot be recovered")
+		}
+	} else if _, err := fmt.Fprintln(out, "invitation revoked"); err != nil {
+		return errors.New("cannot write result")
 	}
 	return nil
 }

@@ -1,5 +1,8 @@
 export const TERMINAL_ANCHOR = "xca-terminal";
 export const TERMINAL_LOGIN_LINK = `/#${TERMINAL_ANCHOR}`;
+// The account route stays out of SITE.routes so the terminal's page list keeps its public pages.
+// 个人中心路由不进入 SITE.routes，使终端的页面清单保持只含公开页面。
+export const ACCOUNT_ROUTE = "/account";
 
 const vibeRoute = "/vibe";
 
@@ -11,14 +14,23 @@ export const SITE = {
     mark: "/brand/ca-mark.svg",
     sharedUiMark: "/brand/neoverse-wordmark.svg",
   },
-  routes: { home: "/", about: "/about", vibe: vibeRoute, vibeSubmit: `${vibeRoute}/submit` },
+  routes: {
+    home: "/",
+    about: "/about",
+    activities: "/activities",
+    vibe: vibeRoute,
+    vibeSubmit: `${vibeRoute}/submit`,
+  },
   themes: ["light", "dark", "system"],
   navigation: [
     { route: "home", label: "nav.home" },
+    { route: "activities", label: "nav.activities" },
     { route: "vibe", label: "nav.vibe" },
     { route: "about", label: "nav.about" },
   ],
   links: {
+    privacy: "/privacy",
+    terms: "/terms",
     repository: "https://github.com/XAUFE-CA/XCA-Portal",
     license: "https://github.com/XAUFE-CA/XCA-Portal/blob/main/LICENSE",
     contentLicense: "https://creativecommons.org/licenses/by-nc-sa/4.0/",

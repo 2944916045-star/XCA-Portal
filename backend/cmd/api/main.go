@@ -10,14 +10,18 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/emailcode"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/config"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi"
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/oidchttp"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/mail"
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/oidcstore"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/pgtls"
+	"github.com/XAUFE-CA/XCA-Portal/backend/migrations"
 )
 
 func main() {
@@ -50,7 +54,8 @@ func main() {
 		}
 		return
 	}
-	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{ReplaceAttr: oidchttp.SafeLogAttr}))
+	slog.SetDefault(logger)
 	if err := run(logger); err != nil {
 		logger.Error("API stopped", "reason", err.Error())
 		os.Exit(1)
@@ -142,6 +147,16 @@ func run(logger *slog.Logger) error {
 	}
 	defer pool.Close()
 
+	startup, cancelStartup := context.WithTimeout(context.Background(), cfg.DependencyTimeout)
+	err = oidcstore.CheckConfiguration(startup, pool, cfg.OIDCIssuer)
+	if err == nil {
+		err = migrations.CheckActivitySchema(startup, pool)
+	}
+	cancelStartup()
+	if err != nil {
+		return err
+	}
+
 	sender, err := mail.NewSMTP(cfg)
 	if err != nil {
 		return err
@@ -178,7 +193,12 @@ func run(logger *slog.Logger) error {
 	maintenanceDone := make(chan struct{})
 	go func() {
 		defer close(maintenanceDone)
+		var workers sync.WaitGroup
+		if cfg.OIDCIssuer != "" {
+			workers.Go(func() { oidchttp.Maintain(maintenanceCtx, pool, &cfg) })
+		}
 		maintainAuth(maintenanceCtx, pool, cfg.DependencyTimeout, cfg.EmailLimits(), logger)
+		workers.Wait()
 	}()
 	defer func() {
 		cancelMaintenance()

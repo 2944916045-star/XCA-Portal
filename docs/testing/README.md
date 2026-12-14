@@ -4,6 +4,10 @@ Status: adopted
 
 本文件是测试层级、执行器与执行参数的唯一依据。`tests/`、`app/` 与 `scripts/` 中的测试文件是实际内容，[注册表检查](../../scripts/gates/check-test-registry.ts) 双向核对表格与仓库：表格声明的范围必须存在，仓库中的测试文件也必须登记。测试命令由 [执行计划](../../scripts/tests/test-plan.ts) 读取本表后生成，CI 调用同一入口。
 
+[OIDC](../architecture/oidc.md) 使用 `backend/tools/oidcclient/` 独立客户端，不随正式镜像发布。Go 单测验证凭据、签名、客户端校验与退出重放防护；真实数据库集成覆盖 v7 至 v9 迁移、关联参数缺省与编码、重新认证用途隔离、授权码并发消费、GET 与 POST 过期退出提示、密钥轮换、暂停恢复、下线和后通道租约竞争与补偿。`tests/e2e/passkey/oidc*.spec.ts` 随 `bun --cwd=backend run test:browser:passkey` 启动独立的 Go 客户端（回环端口 `4114`）与两个临时登记，验证双应用、多设备、跨标签页的 Passkey 和主动 OTP 重新认证与退出隔离，不加入普通分片。使用 `--artifacts` 时仍需 Go 编译测试客户端。不得对凭据和回调录制 Trace、视频或截图。
+
+[官方套件](https://openid.net/certification/connect_op_testing/) 在独立 TLS 网络使用静态机密客户端、发现元数据、授权码和默认响应模式。先执行 `oidcc-ensure-request-with-valid-pkce-succeeds`，以官方兑换、验签及声明检查为准。通过后再分组执行 Basic、Config 和退出计划。记录官方原始结果与人工证据，独立客户端、数据库和浏览器专项不能代替官方验收。专项通过不代表获得 OpenID 认证。
+
 ## 层级
 
 | 层级 | 范围 | 执行器 |
@@ -20,6 +24,12 @@ Passkey 服务端测试使用受控认证器数据，由正式 WebAuthn 库解�
 
 个人中心的状态、版本合并与客户端解析由 `app/features/account/` 的模块测试覆盖。浏览器用例集中在 `tests/e2e/site/account-center.spec.ts`，共享测试辅助位于 `tests/e2e/support/account-center.ts`；其中的资料接口替身只验证浏览器交互，版本并发、事务与迁移以独立 PostgreSQL 集成用例为准。
 
+授权模块测试核对 [OpenAPI](../../backend/api/openapi.yaml) 中的全局目录示例、运行时权限解析及两种语言的角色名称。Go 集成测试从迁移后的 PostgreSQL 读取同一目录，验证实际角色、权限、作用域、成员资格和 Web 委派约束。事务测试使用数据库行锁或事务屏障确定先后顺序，覆盖撤销、成员状态、账户停用、会话时效和回滚。
+
+管理后台的导航、成员与邀请确认、记录校验和审计筛选归入 `app/features/admin/*.test.ts`。首页链接清理归入会话和终端模块。`tests/e2e/site/admin-access.spec.ts` 覆盖私人页面、抽屉导航、权限变化和过期响应。`tests/e2e/passkey/admin-*.spec.ts` 通过真实认证验证角色委派、邀请创建与激活、成员确认、部门归属和分域审计。含一次性链接的用例关闭自动录屏、截图与 Trace，不保留明文凭据。Go 集成测试覆盖 v5 至 v7 的迁移与回退、运行角色限制、并发邀请消费、目标绑定和审计故障回滚。
+
+个人中心的角色展示、跨标签页通知和错误恢复由 `tests/e2e/site/account-permissions.spec.ts` 覆盖。`tests/e2e/passkey/permission-subject.spec.ts` 在隔离套件中使用两个经 Go 认证的账户，控制会话响应的交付时机，验证浏览器拒绝属于另一 Cookie 的成功权限响应。角色授予、撤销与不确定结果读取由 `app/features/authorization/` 的模块测试覆盖。
+
 Passkey 浏览器用例归入 `tests/e2e/passkey/*.spec.ts`，使用 `playwright.passkey.config.ts` 与 `--passkey` 选择，入口 `bun run test:browser:passkey` 在 `backend/` 中执行。该入口准备 `localhost` 来源、隔离 PostgreSQL/Mailpit、Go API 与 Nuxt 生产预览，并通过 Playwright 虚拟认证器执行真实 `navigator.credentials.create()`/`get()`。测试失败时保留 `test-results/passkey` 的 Trace 与录像；每次用例重置隔离库中的认证状态，不清理开发数据库。虚拟认证器结果不代表真实平台认证器验收。
 
 两个认证入口默认自行构建。加 `--artifacts` 时直接使用同平台解包后的 `.output/` 与 `backend/bin/`，运行产物中的迁移、邀请和 API 命令，不重新构建。CI 在独立运行器执行每个套件，只有失败时上传 Playwright 证据，保留 3 天。证据可能包含本次运行的短时测试值，不使用生产数据、凭据或邮箱。
@@ -31,6 +41,9 @@ Scope 为仓库相对路径，可含 `*` 通配符。Args 记录该范围固定�
 | Scope | Level | Runner | Args | Metadata |
 | --- | --- | --- | --- | --- |
 | app/features/account/*.test.ts | module | bun-test | — | — |
+| app/features/activity/*.test.ts | unit | bun-test | — | — |
+| app/features/admin/*.test.ts | module | bun-test | — | — |
+| app/features/authorization/*.test.ts | module | bun-test | — | — |
 | app/components/about/*.test.ts | unit | bun-test | — | — |
 | app/components/home/*.test.ts | unit | bun-test | — | — |
 | app/data/terminal/*.test.ts | module | bun-test | — | — |
@@ -58,6 +71,7 @@ Scope 为仓库相对路径，可含 `*` 通配符。Args 记录该范围固定�
 | scripts/deploy/deploy-security.test.ts | module | bun-test | — | isolated |
 | scripts/deploy/nitro-proxy.test.ts | unit | bun-test | — | — |
 | scripts/deploy/oci-layout.test.ts | module | bun-test | — | isolated |
+| scripts/deploy/package-retention.test.ts | module | bun-test | — | — |
 | scripts/gates/quality-cli.test.ts | module | bun-test | — | isolated |
 | scripts/gates/quality.test.ts | module | bun-test | — | isolated |
 | scripts/gates/run-gates.test.ts | module | bun-test | — | isolated |

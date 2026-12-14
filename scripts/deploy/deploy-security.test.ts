@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -8,15 +8,6 @@ import {
   renderPgHba,
   writePgHbaCandidate,
 } from "../../deploy/scripts/lib/postgres.mjs";
-
-const tempDirs: string[] = [];
-
-afterEach(() => {
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop();
-    if (dir) rmSync(dir, { recursive: true, force: true });
-  }
-});
 
 test("domain and PKI paths are consistent across templates", () => {
   const stagingEnv = readFileSync(resolve("deploy/.env.staging.example"), "utf8");
@@ -72,6 +63,10 @@ test("PostgreSQL templates protect schema_migrations before default privileges a
   );
   expect(postSql).toContain("ALTER TABLE public.%I OWNER TO %I");
   expect(postSql).toContain("REVOKE ALL ON TABLE public.schema_migrations");
+  expect(postSql).toContain("REVOKE ALL ON TABLE public.activity_audit_events");
+  expect(postSql).toContain(
+    'GRANT SELECT ON TABLE public.activity_audit_events TO "xca_staging_app"',
+  );
 });
 
 test("deployment flags and peer mapping distinguish the OS user and database role", () => {
@@ -106,23 +101,22 @@ test("deployment flags and peer mapping distinguish the OS user and database rol
 
 test("HBA candidate creation never overwrites an existing shared-instance configuration", () => {
   const dir = mkdtempSync(join(tmpdir(), "xca-hba-check-"));
-  tempDirs.push(dir);
-  const active = join(dir, "pg_hba.conf");
-  const candidate = join(dir, "xca.candidate.conf");
-  const oldRules = "hostssl legacy legacy_app 172.18.0.0/16 scram-sha-256\n";
-  const newRules = "hostssl xca_staging xca_app 172.21.0.0/16 scram-sha-256\n";
-  writeFileSync(active, oldRules);
-  expect(() => writePgHbaCandidate(active, newRules)).toThrow("Refusing to overwrite");
-  expect(readFileSync(active, "utf8")).toBe(oldRules);
-  writePgHbaCandidate(candidate, newRules);
-  expect(readFileSync(candidate, "utf8")).toBe(newRules);
+  try {
+    const active = join(dir, "pg_hba.conf");
+    const candidate = join(dir, "xca.candidate.conf");
+    const oldRules = "hostssl legacy legacy_app 172.18.0.0/16 scram-sha-256\n";
+    const newRules = "hostssl xca_staging xca_app 172.21.0.0/16 scram-sha-256\n";
+    writeFileSync(active, oldRules);
+    expect(() => writePgHbaCandidate(active, newRules)).toThrow("Refusing to overwrite");
+    expect(readFileSync(active, "utf8")).toBe(oldRules);
+    writePgHbaCandidate(candidate, newRules);
+    expect(readFileSync(candidate, "utf8")).toBe(newRules);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("compose.yaml and Dockerfile enforce production runtime security constraints", () => {
-  const dir = mkdtempSync(join(tmpdir(), "xca-sec-check-"));
-  tempDirs.push(dir);
-  expect(dir.length).toBeGreaterThan(0);
-
   const compose = readFileSync(resolve("deploy/compose.yaml"), "utf8");
   expect(compose).toContain('APP_ENV: "production"');
   expect(compose).toContain("127.0.0.1:${API_HOST_PORT:?Set API_HOST_PORT}:8080");
@@ -180,7 +174,7 @@ test("quality.yml gates GHCR publish on main with pinned supply-chain actions an
     workflow.indexOf("  # Frontend gates include"),
   );
   expect(verifySection).toContain("outputs: type=oci,tar=false,dest=");
-  expect(verifySection).toContain("node scripts/ci/oci-layout.mjs verify");
+  expect(verifySection).toContain("node scripts/ci/oci-layout.mjs verify ");
   expect(verifySection).toContain("node scripts/ci/oci-layout.mjs verify-loaded");
   expect(publishSection).not.toContain("docker/build-push-action");
   expect(publishSection).toContain("skopeo copy");

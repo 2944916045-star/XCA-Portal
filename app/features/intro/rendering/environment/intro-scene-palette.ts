@@ -128,37 +128,29 @@ export function selectIntroSky(read: ReadPrimitive, daylight: number): IntroSkyS
   };
 }
 
-/** The same neutral finishes use dimmed architectural lighting at night, but every wall borrows
-    the homepage canvas so the room never reads as a white box against it.
-    同一套中性饰面在夜间使用调暗的建筑照明，但墙面统一掺入首页画布底色，
-    报告厅因此不会相对页面背景读成一个白盒子。 */
-export function createAuditoriumPalette(
-  read: ReadPrimitive,
-  daylight: number,
-  accentPrimary: Color,
-  background: Color,
-): AuditoriumPalette {
-  const exposure = 0.86 + daylight * 0.14;
-  const finish = (first: string, second: string, amount: number, scale: number) =>
-    mix(read(first), read(second), amount).multiplyScalar(scale * exposure);
-  const wall = (color: Color, amount: number) => color.lerp(background, amount);
+export function createAuditoriumPalette(read: ReadPrimitive, daylight: number): AuditoriumPalette {
+  const slate = read("neutral-700");
+  const steel = read("neutral-500");
+  const silver = read("neutral-400");
+  const mist = read("neutral-200");
+  // Scale linear RGB channels separately so the cyan lighting leaves the seat shells silver.
+  // 在线性 RGB 空间分别调节各通道，让青色灯光下的椅背仍呈银灰色。
+  const tint = (base: Color, r: number, g: number, b: number) =>
+    new Color(base.r * r, base.g * g, base.b * b);
   return {
-    structure: wall(finish("neutral-400", "neutral-200", 0.42, 0.58), 0.24),
-    backdrop:
-      daylight < 0.5
-        ? wall(finish("neutral-400", "neutral-200", 0.42, 0.58), 0.24)
-        : wall(finish("neutral-200", "neutral-100", 0.45, 0.72), 0.3),
-    alloy: finish("neutral-200", "white", 0.4, 0.9),
-    floor: finish("neutral-400", "neutral-200", 0.1, 0.26),
-    fabric: finish("blue-900", "blue-800", 0.2, 0.7),
-    panel: wall(finish("neutral-200", "white", 0.2, 0.72), 0.2),
-    wallBand: wall(finish("neutral-400", "neutral-200", 0.24, 0.48), 0.18),
-    carpet: finish("neutral-400", "blue-950", 0.32, 0.2),
-    graphite: finish("neutral-400", "blue-950", 0.18, 0.12),
-    keyLight: mix(read("white"), read("blue-50"), 0.05),
-    fillLight: mix(read("neutral-200"), read("blue-100"), 0.1),
-    accentLight: mix(read("cyan-300"), read("blue-300"), 0.35).lerp(accentPrimary, 0.15),
-    lightIntensity: 0.24 + daylight * 0.76,
+    structure: tint(slate, 0.771, 1, 0.844).lerp(tint(steel, 0.549, 0.778, 0.71), daylight),
+    backdrop: tint(steel, 0.549, 0.639, 0.538).lerp(tint(mist, 0.949, 1.04, 0.991), daylight),
+    alloy: tint(mist, 0.939, 0.842, 0.787),
+    floor: tint(silver, 0.473, 0.51, 0.488),
+    fabric: tint(slate, 0.771, 0.976, 0.771),
+    panel: tint(silver, 0.635, 0.721, 0.688),
+    wallBand: tint(steel, 0.457, 0.601, 0.507),
+    carpet: tint(steel, 0.535, 0.539, 0.467),
+    graphite: tint(slate, 0.396, 0.446, 0.378),
+    keyLight: tint(read("cyan-50"), 1.01, 0.965, 1),
+    fillLight: tint(read("cyan-100"), 1.112, 0.946, 0.965),
+    accentLight: tint(read("cyan-300"), 1, 1.05, 1),
+    lightIntensity: 0.34 + daylight * 0.66,
   };
 }
 
@@ -286,7 +278,7 @@ export function createIntroPalette(canvas: HTMLCanvasElement): IntroPalette {
     scene,
     daylight,
     sky,
-    auditorium: createAuditoriumPalette(read, daylight, read("accent-primary"), scene),
+    auditorium: createAuditoriumPalette(read, daylight),
   };
   updateAura(canvas, palette);
   return palette;

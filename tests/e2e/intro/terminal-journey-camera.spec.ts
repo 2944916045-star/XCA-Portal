@@ -1,6 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+import { AUDITORIUM } from "../../../app/features/intro/core/intro-auditorium";
 import {
   advanceToScreen,
+  approachPositions,
   expectCenteredTerminal,
   expectStageGlass,
   freezeApproach,
@@ -9,6 +11,103 @@ import {
 } from "../support/journey";
 import { setThemePreference } from "../support/preferences";
 import { recordTerminal, SCENE_TIMEOUT, terminalRecords } from "../support/timing";
+
+function observeSceneErrors(page: Page) {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" && /WebGLProgram|shader/i.test(message.text()))
+      errors.push(message.text());
+  });
+  return errors;
+}
+
+async function expectAuditoriumFrame(page: Page, fraction: number, previousWidth: number) {
+  const terminal = page.locator(".xca-terminal-window");
+  await expect(terminal).toHaveCSS("visibility", "visible");
+  await expect(terminal).toHaveCSS("opacity", "1");
+  await expect(terminal).toHaveAttribute("inert", "");
+  await expect(page.locator(".ui-terminal-surface__header")).toHaveCSS("opacity", "0");
+  await expect(page.locator(".xca-terminal-bootlog__line")).toHaveCount(0);
+  await expectStageGlass(page);
+  if (fraction >= 0.78) return previousWidth;
+
+  const canvas = page.locator("canvas.xca-ca-intro__mesh");
+  const coverage = await canvas.evaluate(async (element: HTMLCanvasElement) => {
+    // Read the upper wall and ceiling before the compositor clears the drawing buffer.
+    // 在合成器清空绘制缓冲区前读取上方墙面与吊顶的覆盖率。
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const gl = element.getContext("webgl2");
+    if (!gl || gl.isContextLost()) throw new Error("Journey WebGL context required");
+    const width = gl.drawingBufferWidth;
+    const y = Math.floor(gl.drawingBufferHeight * 0.95);
+    const pixels = new Uint8Array(width * 4);
+    gl.readPixels(0, y, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    let alpha = 0;
+    for (let i = 3; i < pixels.length; i += 4) alpha += pixels[i] ?? 0;
+    return alpha / (width * 255);
+  });
+  expect(coverage).toBeGreaterThan(0.99);
+  const screen = await terminal.boundingBox();
+  const width = screen?.width ?? 0;
+  expect(width).toBeGreaterThan(previousWidth);
+  return width;
+}
+
+test("stage wing lights stay lit during subpixel camera motion @cinematic", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await setThemePreference(page, "dark");
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".xca-ca-intro")).toHaveAttribute("data-journey", "approach", {
+    timeout: SCENE_TIMEOUT,
+  });
+  const [start] = await approachPositions(page, [AUDITORIUM.entrance - 440]);
+  if (start === undefined) throw new Error("Missing auditorium camera position");
+  const canvas = page.locator("canvas.xca-ca-intro__mesh");
+  const rows: number[][] = [];
+  for (let step = 0; step < 16; step++) {
+    await freezeApproach(page, start + step / 8000);
+    rows.push(
+      await canvas.evaluate(async (element: HTMLCanvasElement) => {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        const gl = element.getContext("webgl2");
+        if (!gl || gl.isContextLost()) throw new Error("Journey WebGL context required");
+        const width = gl.drawingBufferWidth;
+        const pixels = new Uint8Array(width * 4);
+        gl.readPixels(
+          0,
+          Math.floor(gl.drawingBufferHeight * 0.68),
+          width,
+          1,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          pixels,
+        );
+        return Array.from(pixels.filter((_, index) => index % 4 === 1));
+      }),
+    );
+  }
+  // A moving edge may brighten or darken a pixel, but should not flash and immediately reverse.
+  // 移动的边缘可以逐渐变亮或变暗，同一像素不应在一帧内闪亮又熄灭。
+  const width = rows[0]?.length ?? 0;
+  for (const side of [0, 1]) {
+    let reversal = 0;
+    let peak = 0;
+    for (let x = Math.floor(width * 0.12); x < width * 0.29; x++) {
+      const column = side ? width - 1 - x : x;
+      for (let i = 1; i < rows.length - 1; i++) {
+        const value = rows[i]?.[column] ?? 0;
+        const before = value - (rows[i - 1]?.[column] ?? 0);
+        const after = value - (rows[i + 1]?.[column] ?? 0);
+        peak = Math.max(peak, value);
+        if (before * after > 0)
+          reversal = Math.max(reversal, Math.min(Math.abs(before), Math.abs(after)));
+      }
+    }
+    expect(peak).toBeGreaterThan(125);
+    expect(reversal).toBeLessThan(24);
+  }
+});
 
 for (const mode of [
   { width: 1440, height: 900, theme: "dark", dpr: 1 },
@@ -20,32 +119,27 @@ for (const mode of [
     test("the stage glass appears after CA without exposing terminal chrome @cinematic", async ({
       page,
     }) => {
+      const errors = observeSceneErrors(page);
       await setThemePreference(page, mode.theme);
       await page.goto("/", { waitUntil: "domcontentloaded" });
       const scene = page.locator(".xca-ca-intro");
       await expect(scene).toHaveAttribute("data-journey", "approach", { timeout: SCENE_TIMEOUT });
-      const terminal = page.locator(".xca-terminal-window");
-      for (const fraction of [0, 0.24, 0.43, 0.57, 0.78, 0.8]) {
+      await expect(scene).toHaveAttribute("data-render-engine", "three");
+      let screenWidth = 0;
+      for (const fraction of [0, 0.24, 0.43, 0.57, 0.65, 0.68, 0.72, 0.78, 0.8]) {
         await freezeApproach(page, fraction);
-        if (fraction >= 0.78) {
-          await expect(terminal).toHaveCSS("visibility", "visible");
-          await expect(terminal).toHaveCSS("opacity", "1");
-          await expect(terminal).toHaveAttribute("inert", "");
-          await expect(page.locator(".ui-terminal-surface__header")).toHaveCSS("opacity", "0");
-          await expect(page.locator(".xca-terminal-bootlog__line")).toHaveCount(0);
-          await expectStageGlass(page);
-        } else {
-          await expect(terminal).toHaveCSS("visibility", "hidden");
-        }
+        if (fraction >= 0.65)
+          screenWidth = await expectAuditoriumFrame(page, fraction, screenWidth);
+        else await expect(page.locator(".xca-terminal-window")).toHaveCSS("visibility", "hidden");
         await page.screenshot({ path: test.info().outputPath(`camera-${fraction}.png`) });
       }
+      expect(errors).toEqual([]);
     });
 
     test("the stage glass becomes the single readable terminal through boot and docking @cinematic", async ({
       page,
     }) => {
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
+      const errors = observeSceneErrors(page);
       await setThemePreference(page, mode.theme);
       // Record boot progression per DOM batch; frame sampling cannot keep up on CI runners.
       // 按 DOM 批次记录开机进度；CI 运行器上逐帧采样跟不上。

@@ -23,5 +23,5 @@ export declare function validateCidrList(raw: string): string[];
 export declare function validateEnv(
   values: Record<string, string>,
   checkCertFile: boolean,
-  options?: { env?: string; requireDigest?: boolean },
+  options?: { env?: string; requireDigest?: boolean; oidcOperator?: boolean },
 ): void;

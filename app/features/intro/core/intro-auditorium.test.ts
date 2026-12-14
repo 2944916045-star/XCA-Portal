@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { AUDITORIUM, AUDITORIUM_OBJECTS, type AuditoriumObject } from "./intro-auditorium";
+import {
+  AUDITORIUM,
+  AUDITORIUM_MATERIAL,
+  AUDITORIUM_OBJECTS,
+  type AuditoriumObject,
+} from "./intro-auditorium";
 import { ARRIVAL_ENTRY, JOURNEY, JOURNEY_STATIONS } from "./intro-geometry";
 
 type Bounds = [number, number, number, number, number, number];
@@ -77,6 +82,7 @@ test("front walls hide the room outside the aperture without closing the opening
   const top = JOURNEY.floorY - ARRIVAL_ENTRY.height;
   const half = ARRIVAL_ENTRY.width / 2;
   const centerY = JOURNEY.floorY - ARRIVAL_ENTRY.height / 2;
+  const tangent = half - ARRIVAL_ENTRY.radius - 1;
   const start: Point3 = [x, centerY, ARRIVAL_ENTRY.front + 1200];
   for (const [targetX, targetY, expected] of [
     [x - half - 120, centerY, true],
@@ -86,10 +92,14 @@ test("front walls hide the room outside the aperture without closing the opening
     [x, top - 120, true],
     [x, AUDITORIUM.ceiling + 32, true],
     [x, centerY, false],
-    [x - half + 16, top + 16, false],
-    [x + half - 16, top + 16, false],
-    [x - half + 16, JOURNEY.floorY - 16, false],
-    [x + half - 16, JOURNEY.floorY - 16, false],
+    [x - half + 16, top + 16, true],
+    [x + half - 16, top + 16, true],
+    [x - half + 16, JOURNEY.floorY - 16, true],
+    [x + half - 16, JOURNEY.floorY - 16, true],
+    [x - tangent, top + 16, false],
+    [x + tangent, top + 16, false],
+    [x - tangent, JOURNEY.floorY - 16, false],
+    [x + tangent, JOURNEY.floorY - 16, false],
   ] as const) {
     const target: Point3 = [targetX, targetY, ARRIVAL_ENTRY.front];
     const blocked = AUDITORIUM_OBJECTS.some((object) =>
@@ -146,18 +156,77 @@ test("linked rows share supports and every seating terrace descends toward the s
   }
 });
 
-test("ceiling emitters clear their opaque supports instead of intersecting them", () => {
-  for (const emitter of AUDITORIUM_OBJECTS.filter(
-    (object) => object.id.startsWith("canopy-inlay.") || object.id.startsWith("ceiling-cove."),
-  )) {
-    const parts = emitter.id.split(".");
-    const supportId = emitter.id.startsWith("canopy-inlay.")
-      ? `suspended-canopy.${parts[1]}`
-      : `ceiling-rail.${parts[1]}`;
-    const support = AUDITORIUM_OBJECTS.find((object) => object.id === supportId);
-    if (!support) throw new Error(`Missing support for ${emitter.id}`);
-    expect(emitter.origin[1], emitter.id).toBeGreaterThan(support.origin[1] + support.size[1]);
-    expect(overlaps(bounds(emitter), bounds(support)), emitter.id).toBe(false);
+test("both ceiling rings span the seats and clear the screen and downlights", () => {
+  const rings = AUDITORIUM_OBJECTS.filter((object) => object.geometry?.profile === "ring");
+  const emitters = AUDITORIUM_OBJECTS.filter((object) => object.id.startsWith("canopy-inlay."));
+  expect(rings).toHaveLength(2);
+  expect(emitters).toHaveLength(10);
+  const { ceiling, screen, stageFront, entrance } = AUDITORIUM;
+  const screenTop = screen.y - screen.height / 2;
+  for (const ring of rings) {
+    const [left, right, top, bottom, back, front] = bounds(ring);
+    expect(ring.material).toBe(AUDITORIUM_MATERIAL.cove);
+    expect(left + right).toBe(2 * screen.x);
+    expect(top).toBeGreaterThan(ceiling);
+    expect(bottom).toBeLessThan(screenTop);
+    expect(back).toBeLessThan(stageFront);
+    expect(front).toBeLessThan(entrance);
+    for (const emitter of emitters) {
+      const box = bounds(emitter);
+      expect(box[1] < left || box[0] > right).toBe(true);
+      expect(box[2]).toBeGreaterThan(bottom);
+      expect(box[3]).toBeLessThan(screenTop);
+    }
+  }
+  const [outer, inner] = rings;
+  if (!outer || !inner) throw new Error("Missing ceiling ring");
+  expect(outer.size[0]).toBeGreaterThan(inner.size[0]);
+  expect(outer.size[2]).toBeGreaterThan(inner.size[2]);
+  expect(overlaps(bounds(outer), bounds(inner))).toBe(false);
+});
+
+test("staggered wings frame the screen and keep the center clear", () => {
+  const { screen } = AUDITORIUM;
+  for (const side of [-1, 1]) {
+    const wings = AUDITORIUM_OBJECTS.filter((object) =>
+      object.id.startsWith(`stage-wing.${side}.`),
+    );
+    expect(wings).toHaveLength(5);
+    let edge = screen.width / 2;
+    let front = AUDITORIUM.back;
+    for (const wing of wings) {
+      const box = bounds(wing);
+      const inner = side * ((side < 0 ? box[1] : box[0]) - screen.x);
+      expect(inner).toBeGreaterThan(edge);
+      expect(box[5]).toBeGreaterThan(front);
+      edge = inner;
+      front = box[5];
+    }
+  }
+});
+
+test("the aisle narrows toward the stage and each guide rests on the tread", () => {
+  const stairs = AUDITORIUM_OBJECTS.filter((object) => object.id.startsWith("stair."));
+  expect(stairs).toHaveLength(60);
+  let width = Infinity;
+  for (const stair of stairs) {
+    const [left, right, top, , back, front] = bounds(stair);
+    if (stair.id.startsWith("stair.center.") && stair.id.endsWith(".0")) {
+      expect(left + right).toBe(2 * JOURNEY.roadX);
+      expect(right - left).toBeLessThan(width);
+      width = right - left;
+    }
+    for (const edge of [0, 1]) {
+      const name = `${stair.id.replace("stair.", "step-light.")}.${edge}`;
+      const light = AUDITORIUM_OBJECTS.find((object) => object.id === name);
+      if (!light) throw new Error(`Missing ${name}`);
+      const box = bounds(light);
+      expect(box[0]).toBeGreaterThan(left);
+      expect(box[1]).toBeLessThan(right);
+      expect(box[3]).toBe(top);
+      expect(box[4]).toBeGreaterThan(back);
+      expect(box[5]).toBeLessThan(front);
+    }
   }
 });
 

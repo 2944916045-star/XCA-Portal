@@ -98,7 +98,9 @@ test("without Web Locks a signed-in user keeps read-only access in account secur
       return route.abort();
     }
     if (path === `${auth}/session`) {
-      return route.fulfill({ json: { identity: { user: "member", label: "Member" } } });
+      return route.fulfill({
+        json: { identity: { user_id: account.account.id, user: "member", label: "Member" } },
+      });
     }
     if (path === `${auth}/passkeys/capabilities`) {
       return route.fulfill({ json: { authentication: true, management: true } });
@@ -125,7 +127,7 @@ test("without Web Locks a signed-in user keeps read-only access in account secur
   await page.route("**/api/v1/account/me", (route) => route.fulfill({ json: account }));
   await page.goto("/account");
   await expect(page.getByTestId("account-center")).toHaveAttribute("data-status", "ready");
-  await page.getByRole("tab", { name: /账号安全|Security/ }).click();
+  await page.getByRole("link", { name: /账号安全|Security/ }).click();
   await expect(page.getByTestId("auth-read-only")).toBeVisible();
   await expect(page.getByTestId("qa-identity")).toHaveText("member");
   await expect(page.getByTestId("qa-logout")).toBeDisabled();

@@ -22,6 +22,12 @@ const label = randomBytes(5).toString("hex");
 const apiPort = 18080;
 const previewPort = 4112;
 const probePort = 4113;
+const clientPort = 4114;
+const clientOrigin = `http://127.0.0.1:${clientPort}`;
+const clientBinary = join(
+  directory,
+  process.platform === "win32" ? "oidcclient.exe" : "oidcclient",
+);
 const origin = `http://localhost:${previewPort}`;
 const env = {
   ...process.env,
@@ -39,6 +45,8 @@ const env = {
   OTP_HMAC_KEY: encodeKey(),
   RATE_LIMIT_HMAC_KEY: encodeKey(),
   PUBLIC_ORIGIN: origin,
+  OIDC_ISSUER: origin,
+  OIDC_KEY_ENCRYPTION_KEY: encodeKey(),
   TRUSTED_PROXY_CIDRS: "127.0.0.1/32,::1/128",
   PASSKEY_MANAGEMENT_ENABLED: "true",
   PASSKEY_AUTHENTICATION_ENABLED: "true",
@@ -55,6 +63,7 @@ for (const key of ["COMPOSE_FILE", "COMPOSE_PROFILES", "COMPOSE_ENV_FILES"]) del
 const compose = ["compose", "-p", project, "-f", resolve(backend, "compose.test.yaml")];
 let api;
 let preview;
+let client;
 let started = false;
 let interrupted = false;
 let cleaning = false;
@@ -69,11 +78,11 @@ async function checkPort(port) {
   await new Promise((done) => server.close(done));
 }
 
-function run(command, args, cwd = backend, capture = false, timeout = 180_000) {
+function run(command, args, cwd = backend, capture = false, timeout = 180_000, childEnv = env) {
   if (interrupted && !cleaning) throw new Error("Interrupted");
   const result = spawnSync(command, args, {
     cwd,
-    env,
+    env: childEnv,
     stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit",
     windowsHide: true,
     encoding: capture ? "utf8" : undefined,
@@ -85,7 +94,7 @@ function run(command, args, cwd = backend, capture = false, timeout = 180_000) {
 }
 
 async function preflight() {
-  for (const port of [15432, 12526, 18026, apiPort, previewPort, probePort]) {
+  for (const port of [15432, 12526, 18026, apiPort, previewPort, probePort, clientPort]) {
     try {
       await checkPort(port);
     } catch (error) {
@@ -137,13 +146,79 @@ async function stopProcess(child) {
 function invitation(email, login) {
   const output = run(
     binary("xcactl"),
-    ["create", "--email", email, "--login", login, "--display-name", "Passkey QA"],
+    [
+      "create",
+      "--email",
+      email,
+      "--login",
+      login,
+      "--display-name",
+      "Passkey QA",
+      "--operator",
+      "browser-passkey",
+      "--reason",
+      "Isolated browser fixture",
+    ],
     backend,
     true,
   );
-  const match = output.match(/^token \(shown once\): (.+)$/m);
+  const match = output.match(/^token \(shown once\): ([A-Za-z0-9_-]{43})$/m);
   if (!match) throw new Error("Invitation CLI output missing token");
   return match[1].trim();
+}
+
+function oidcOperation(action, args = []) {
+  return JSON.parse(
+    run(
+      binary("xcactl"),
+      [
+        "oidc",
+        action,
+        "--operator",
+        "browser",
+        "--confirm",
+        action,
+        "--reason",
+        "Isolated browser fixture",
+        ...args,
+      ],
+      backend,
+      true,
+    ),
+  );
+}
+
+function registerClient(id, name, scopes) {
+  const result = oidcOperation("create", [
+    "--id",
+    id,
+    "--name",
+    name,
+    "--scopes",
+    scopes,
+    "--redirect-uri",
+    `${clientOrigin}/callback`,
+    "--post-logout-uri",
+    `${clientOrigin}/signed-out`,
+    "--backchannel-uri",
+    `${clientOrigin}/backchannel`,
+  ]);
+  if (result.client_id !== id || !result.client_secret) throw new Error("OIDC registration failed");
+  return result.client_secret;
+}
+
+function startClient() {
+  return spawn(clientBinary, [], {
+    cwd: directory,
+    env: {
+      APP_ENV: "test",
+      XCA_OIDC_TEST_ISSUER: origin,
+      XCA_OIDC_TEST_SECRET: registerClient("qa-client", "QA Client", "openid profile email"),
+      XCA_OIDC_TEST_ALT_SECRET: registerClient("qa-alt", "QA Alternate", "openid"),
+    },
+    stdio: "inherit",
+    windowsHide: true,
+  });
 }
 
 async function postgresContainer() {
@@ -169,6 +244,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
     interrupted = true;
     if (api && api.exitCode === null) api.kill();
     if (preview && preview.exitCode === null) preview.kill();
+    if (client && client.exitCode === null) client.kill();
   });
 }
 
@@ -179,24 +255,20 @@ try {
     run("go", ["build", "-mod=readonly", "-trimpath", "-o", `${binDir}/`, "./cmd/..."]);
     run("bun", ["run", "build"], root);
   }
+  run("go", ["build", "-mod=readonly", "-trimpath", "-o", clientBinary, "./tools/oidcclient"]);
   started = true;
   run("docker", [...compose, "up", "-d", "--wait", "--wait-timeout", "90"]);
   run(binary("migrate"), ["up"]);
+  oidcOperation("rotate-key");
   const email = `passkey-${label}@example.invalid`;
   const alternateEmail = `passkey-alt-${label}@example.invalid`;
   const thirdEmail = `passkey-third-${label}@example.invalid`;
   env.XCA_PASSKEY_EMAIL = email;
   env.XCA_PASSKEY_LOGIN = `passkey-${label}`;
-  env.XCA_PASSKEY_INVITATION = invitation(email, env.XCA_PASSKEY_LOGIN);
   env.XCA_PASSKEY_ALTERNATE_EMAIL = alternateEmail;
   env.XCA_PASSKEY_ALTERNATE_LOGIN = `passkey-alt-${label}`;
-  env.XCA_PASSKEY_ALTERNATE_INVITATION = invitation(
-    alternateEmail,
-    env.XCA_PASSKEY_ALTERNATE_LOGIN,
-  );
   env.XCA_PASSKEY_THIRD_EMAIL = thirdEmail;
   env.XCA_PASSKEY_THIRD_LOGIN = `passkey-third-${label}`;
-  env.XCA_PASSKEY_THIRD_INVITATION = invitation(thirdEmail, env.XCA_PASSKEY_THIRD_LOGIN);
   env.XCA_PASSKEY_MAILPIT_URL = "http://127.0.0.1:18026";
   env.XCA_PASSKEY_ORIGIN = origin;
   env.XCA_PASSKEY_LIVE = "1";
@@ -220,13 +292,24 @@ try {
 
   preview = startPreview(previewPort, true);
   await awaitURL(origin);
-  run("bun", ["scripts/tests/test-plan.ts", "run", "system", "--passkey"], root, false, 900_000);
+  client = startClient();
+  client.on("error", () => {
+    interrupted = true;
+  });
+  await awaitURL(`${clientOrigin}/ready`);
+  run("bun", ["scripts/tests/test-plan.ts", "run", "system", "--passkey"], root, false, 900_000, {
+    ...env,
+    XCA_PASSKEY_INVITATION: invitation(email, env.XCA_PASSKEY_LOGIN),
+    XCA_PASSKEY_ALTERNATE_INVITATION: invitation(alternateEmail, env.XCA_PASSKEY_ALTERNATE_LOGIN),
+    XCA_PASSKEY_THIRD_INVITATION: invitation(thirdEmail, env.XCA_PASSKEY_THIRD_LOGIN),
+  });
   console.log("Isolated Passkey browser chain: PASS");
 } catch (error) {
   failed = true;
   console.error(error instanceof Error ? error.message : "Unknown Passkey browser failure");
 } finally {
   cleaning = true;
+  await stopProcess(client);
   await stopProcess(preview);
   await stopProcess(api);
   if (started) {

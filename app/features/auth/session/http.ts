@@ -1,4 +1,5 @@
 import type { components } from "../../../../backend/api/openapi.generated";
+import { isUUID } from "../../../utils/uuid";
 
 export type AuthIdentity = components["schemas"]["Identity"];
 export type AuthErrorCode =
@@ -46,6 +47,7 @@ export async function send(
       const response = await fetcher(path, {
         method: body === undefined ? "GET" : "POST",
         credentials: "same-origin",
+        referrerPolicy: "origin",
         cache: "no-store",
         signal: controller.signal,
         ...(body === undefined
@@ -76,6 +78,7 @@ export function identityFrom(value: unknown): AuthIdentity | null | undefined {
   if (value === null) return null;
   if (
     !record(value) ||
+    !isUUID(value.user_id) ||
     typeof value.user !== "string" ||
     !value.user ||
     value.user.length > 128 ||
@@ -87,11 +90,12 @@ export function identityFrom(value: unknown): AuthIdentity | null | undefined {
   for (const _character of value.label) {
     if (++codePoints > 128) return undefined;
   }
-  return { user: value.user, label: value.label };
+  return { user_id: value.user_id, user: value.user, label: value.label };
 }
 
-export function sessionFrom(value: unknown): AuthIdentity | null | undefined {
-  return record(value) ? identityFrom(value.identity) : undefined;
+export function sessionFrom(result: HttpResponse): AuthIdentity | null | undefined {
+  if (result?.response.status !== 200 || !record(result.body)) return undefined;
+  return identityFrom(result.body.identity);
 }
 
 export function acceptedFrom(

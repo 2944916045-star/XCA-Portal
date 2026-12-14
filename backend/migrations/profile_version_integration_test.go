@@ -14,10 +14,10 @@ func TestAccountMigrationRoundTripRestoresProfileVersionConstraint(t *testing.T)
 	conn := connect(t, dsn)
 	ctx := t.Context()
 	for range 2 {
-		if err := migrations.Up(dsn); err != nil {
+		if err := migrateToD2(dsn); err != nil {
 			t.Fatal(err)
 		}
-		assertMigrationVersion(t, conn, 6)
+		assertMigrationVersion(t, conn, 4)
 		var id string
 		if err := conn.QueryRow(ctx, `INSERT INTO users (email, login_name, display_name)
 			VALUES ('profile-version@example.invalid', 'version-test', 'Version Test')
@@ -35,10 +35,8 @@ func TestAccountMigrationRoundTripRestoresProfileVersionConstraint(t *testing.T)
 				t.Fatalf("profile accepted out-of-range version %d", invalid)
 			}
 		}
-		for range 2 {
-			if err := migrations.Down(dsn); err != nil {
-				t.Fatal(err)
-			}
+		if err := migrations.Down(dsn); err != nil {
+			t.Fatal(err)
 		}
 		assertMigrationVersion(t, conn, 3)
 		var dropped, userPreserved bool

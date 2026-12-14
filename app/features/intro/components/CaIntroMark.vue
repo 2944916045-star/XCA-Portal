@@ -115,7 +115,10 @@ onBeforeUnmount(() => {
     <!-- An empty stage reports loading in its own centre; the running scene reports through text.
          空场景在自己的中央报告载入状态，运行中的场景改由文本报告。 -->
     <div v-if="preparing && !flat" class="xca-ca-intro__loading" role="status">
-      {{ t("intro.preparing") }}
+      <span>{{ t("intro.preparing") }}</span>
+      <span aria-hidden="true" class="xca-ca-intro__loading-dots">
+        <span v-for="dot in 3" :key="dot">.</span>
+      </span>
     </div>
     <span v-else class="xca-terminal-sr-only" role="status">{{ t("terminal.starting") }}</span>
     <!-- The flat entry keeps the same root so a failed renderer can swap scenes in place.

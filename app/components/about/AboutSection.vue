@@ -389,6 +389,7 @@ watch(
     <UiImagePreview
       v-if="previewSource"
       v-model:open="previewOpen"
+      class="about-banner-preview"
       :src="previewSource"
       :origin="previewOrigin"
       :alt="previewAlt"
@@ -407,6 +408,12 @@ watch(
     --neoverse-motion-spatial-duration: var(--neoverse-motion-state-duration);
     --neoverse-motion-spatial-easing: var(--neoverse-motion-easing-spring-soft);
   }
+}
+
+/* The modal outlives the open model while the image returns to its measured thumbnail position.
+   预览状态关闭后，图片仍在返回测得的缩略图位置，直到模态框退出才恢复页面滚动。 */
+:global(:root:has(.about-banner-preview:modal)) {
+  overflow: hidden;
 }
 
 /* Chromium can leave stale blurred strips across Light Aurora Glass planes under a translucent

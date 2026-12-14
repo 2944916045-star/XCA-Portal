@@ -103,7 +103,6 @@ test("document scrollbar uses the viewport, not the clipped XCA layout", async (
   const beforeDrag = await page.evaluate(() => scrollY);
   const thumb = page.locator(".ui-scrollbar__thumb");
   const thumbRect = await thumb.boundingBox();
-  expect(thumbRect).not.toBeNull();
   if (!thumbRect) throw new Error("The scrollbar thumb must have a bounding box before dragging");
   await page.mouse.move(thumbRect.x + thumbRect.width / 2, thumbRect.y + thumbRect.height / 2);
   await page.mouse.down();

@@ -191,7 +191,7 @@ for (const mode of [
       true,
     );
 
-    await page.getByRole("tab", { name: "首页", exact: true }).click();
+    await page.getByRole("tab", { name: "门户首页", exact: true }).click();
     await page.waitForFunction(
       () => location.pathname === "/" && !!document.querySelector(".xca-terminal-hero"),
     );
@@ -229,7 +229,7 @@ test("a quick return after the forward transition settles commits without a snap
   await expect(page.locator("html")).not.toHaveAttribute("data-neoverse-view-transitioning");
 
   await startReturnSnapshotSampling(page);
-  await page.getByRole("tab", { name: "首页", exact: true }).click();
+  await page.getByRole("tab", { name: "门户首页", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   // A quick return must not animate a snapshot of the page it leaves behind.
   // 快速返回不得播放所离开页面的快照。
@@ -256,7 +256,7 @@ test("a pending about query cannot restore the page after returning home", async
     await page.getByRole("tab", { name: "关于学社", exact: true }).click();
     await started.promise;
     await expect(page.locator(".about-card")).toHaveAttribute("aria-busy", "true");
-    await page.getByRole("tab", { name: "首页", exact: true }).click();
+    await page.getByRole("tab", { name: "门户首页", exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
   } finally {
     query.resolve();
@@ -342,7 +342,7 @@ test("narrow-screen navigation respects reduced motion and preserves the termina
   );
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   await menu.click();
-  await page.getByRole("tab", { name: "首页", exact: true }).click();
+  await page.getByRole("tab", { name: "门户首页", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(input).toHaveValue("echo draft");
   await expect(page.locator(".about-card")).toHaveCount(0);

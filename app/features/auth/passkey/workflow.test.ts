@@ -57,7 +57,7 @@ function storage() {
 function auth(
   verifyPasskey: AuthClient["verifyPasskey"] = async () => ({
     ok: true,
-    value: { user: "member", label: "Member" },
+    value: { user_id: "4ebd5cc3-83e4-437f-92ab-505adaee1148", user: "member", label: "Member" },
   }),
 ) {
   return {

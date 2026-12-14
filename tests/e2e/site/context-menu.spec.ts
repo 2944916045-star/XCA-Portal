@@ -199,7 +199,6 @@ test("copying a transcript selection reads the page selection", async ({ page })
 
   await expect(panel(page)).toBeHidden();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
-  expect(copied.length).toBeGreaterThan(0);
   expect(copied).toContain("█");
 });
 
@@ -561,7 +560,6 @@ test("replaying the intro clears the menu popover before the scene starts", asyn
       (window as unknown as { xcaIntroTopLayer: { topLayer: boolean; paintedPanels: number }[] })
         .xcaIntroTopLayer,
   );
-  expect(state.length).toBeGreaterThan(0);
   expect(state[0]?.topLayer).toBe(false);
   expect(state[0]?.paintedPanels).toBe(0);
 });

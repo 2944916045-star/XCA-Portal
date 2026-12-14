@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { useBriefEntry } from "../support/entry";
 
 // Exercise the real menu when the browser cannot supply the native top layer.
 // 当浏览器无法提供原生顶层时，改用真实菜单。
@@ -14,9 +15,9 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
     });
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
+    await useBriefEntry(page);
     await page.goto("/");
-    await page.keyboard.press("Escape");
-    await expect(page.locator(".xca-terminal-hero--intro")).toHaveCount(0);
+    await expect(page.locator(".site-navigation--dock")).toBeVisible();
     const toggle = page.locator(".site-menu").getByRole("button");
     await toggle.click();
     const menu = page.getByRole("dialog", { name: "菜单", exact: true });
@@ -31,7 +32,7 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
     await expect(menu).toBeHidden();
     await expect(toggle).toBeFocused();
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
-    await expect(page.locator(".site-header > .site-navigation")).toBeVisible();
+    await expect(page.locator(".site-navigation--dock")).toBeVisible();
     await expect(page.locator(".site-menu .site-navigation")).toHaveCount(0);
     await page.getByRole("tab", { name: "Home", exact: true }).click();
     await expect(page).toHaveURL(/\/$/);

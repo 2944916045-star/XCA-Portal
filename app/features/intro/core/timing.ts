@@ -25,7 +25,7 @@ export const INTRO_PACING = {
   briefStagger: 0.2,
 } as const;
 export const INTRO_HANDOFF = {
-  rise: 0.7,
+  rise: 0.655,
   start: 0.78,
   content: 0.81,
   settled: 0.86,

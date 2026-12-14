@@ -50,7 +50,26 @@ func (s *Sessions) ResolvePrincipal(ctx context.Context, token string) (*Princip
 // LockPrincipal validates and serializes a mutation against account changes and session revocation.
 // LockPrincipal 验证身份，并使写入与账户变更和会话撤销串行。
 func LockPrincipal(ctx context.Context, tx pgx.Tx, digest []byte) (*Principal, error) {
-	return resolvePrincipal(ctx, tx, digest, ` FOR UPDATE OF u FOR SHARE OF s`)
+	owner, err := resolvePrincipal(ctx, tx, digest, ` FOR UPDATE OF u`)
+	if err != nil || owner == nil {
+		return nil, err
+	}
+	return LockPrincipalSession(ctx, tx, digest, owner.UserID)
+}
+
+// LockPrincipalSession locks only the session after its owner's account has been locked.
+// LockPrincipalSession 在调用方锁定所属账户后单独锁定会话。
+func LockPrincipalSession(ctx context.Context, tx pgx.Tx, digest []byte, lockedUserID string) (*Principal, error) {
+	tag, err := tx.Exec(ctx, `SELECT 1 FROM sessions WHERE session_digest=$1 AND user_id=$2 FOR SHARE`, digest, lockedUserID)
+	if err != nil {
+		return nil, auth.ErrUnavailable
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, nil
+	}
+	// A lock wait can outlive the session without any row changing.
+	// 即使记录没有改变，行锁等待期间会话也可能过期。
+	return RecheckPrincipal(ctx, tx, digest)
 }
 
 // RecheckPrincipal rejects a session that expired while a transaction was in progress.

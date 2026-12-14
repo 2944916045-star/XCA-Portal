@@ -167,9 +167,10 @@ for (const [width, height] of [
             const along = (portalZ - z) / (screen.z - z);
             const rayX = x + (world[0] - x) * along;
             const rayY = y + (world[1] - y) * along;
-            expect(Math.abs(rayX - JOURNEY.roadX)).toBeLessThan(ARRIVAL_ENTRY.width / 2);
-            expect(rayY).toBeGreaterThan(JOURNEY.floorY - ARRIVAL_ENTRY.height);
-            expect(rayY).toBeLessThan(JOURNEY.floorY);
+            const { radius, width: doorWidth, height: doorHeight } = ARRIVAL_ENTRY;
+            const dx = Math.abs(rayX - JOURNEY.roadX) - (doorWidth / 2 - radius);
+            const dy = Math.abs(rayY - JOURNEY.floorY + doorHeight / 2) - (doorHeight / 2 - radius);
+            expect(Math.hypot(Math.max(dx, 0), Math.max(dy, 0))).toBeLessThan(radius);
           }
         }
       }

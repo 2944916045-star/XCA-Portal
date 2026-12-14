@@ -1,0 +1,125 @@
+/* Legal text uses the page canvas rather than glass so long prose keeps full contrast.
+   法律正文使用页面画布而非玻璃材质，保证长文阅读的对比度。 */
+.legal-page {
+  padding-block: var(--neoverse-space-12) var(--neoverse-space-20);
+}
+
+.legal-header,
+.legal-draft,
+.legal-prose,
+.legal-skeleton {
+  width: min(100%, 46rem);
+  margin-inline: auto;
+}
+
+.legal-header {
+  margin-block-end: var(--neoverse-space-8);
+}
+
+.legal-title {
+  margin: 0;
+  font-size: var(--neoverse-font-size-3xl);
+  font-weight: var(--neoverse-font-weight-display);
+  line-height: var(--neoverse-line-height-tight);
+}
+
+.legal-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--neoverse-space-2);
+  margin: var(--neoverse-space-3) 0 0;
+  color: var(--neoverse-color-text-muted);
+  font-size: var(--neoverse-font-size-sm);
+}
+
+.legal-draft {
+  margin-block-end: var(--neoverse-space-8);
+}
+
+.legal-skeleton {
+  display: grid;
+  gap: var(--neoverse-space-3);
+}
+
+.legal-prose {
+  font-size: var(--neoverse-font-size-md);
+  line-height: var(--neoverse-line-height-relaxed);
+}
+
+/* Section spacing keeps numbered clauses scannable without a second heading scale.
+   章节间距让编号条款便于扫读，不引入第二套标题层级。 */
+.legal-prose h2 {
+  margin-block: var(--neoverse-space-10) var(--neoverse-space-3);
+  font-size: var(--neoverse-font-size-2xl);
+  line-height: var(--neoverse-line-height-snug);
+}
+
+.legal-prose h2:first-child {
+  margin-block-start: 0;
+}
+
+.legal-prose h3 {
+  margin-block: var(--neoverse-space-6) var(--neoverse-space-2);
+  font-size: var(--neoverse-font-size-lg);
+  line-height: var(--neoverse-line-height-snug);
+}
+
+.legal-prose p,
+.legal-prose ul,
+.legal-prose ol,
+.legal-prose table {
+  margin-block: var(--neoverse-space-3);
+}
+
+.legal-prose ul,
+.legal-prose ol {
+  padding-inline-start: var(--neoverse-space-5);
+}
+
+.legal-prose li + li {
+  margin-block-start: var(--neoverse-space-1);
+}
+
+.legal-prose table {
+  width: 100%;
+  font-size: var(--neoverse-font-size-sm);
+}
+
+.legal-prose th,
+.legal-prose td {
+  padding: var(--neoverse-space-2) var(--neoverse-space-3);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.legal-prose th {
+  font-weight: var(--neoverse-font-weight-semibold);
+}
+
+.legal-prose td:first-child {
+  white-space: nowrap;
+}
+
+@media (max-width: 48rem) {
+  .legal-page {
+    padding-block: var(--neoverse-space-8) var(--neoverse-space-16);
+  }
+
+  .legal-title {
+    font-size: var(--neoverse-font-size-2xl);
+  }
+
+  .legal-prose table {
+    font-size: var(--neoverse-font-size-xs);
+  }
+
+  .legal-prose th,
+  .legal-prose td {
+    padding: var(--neoverse-space-1) var(--neoverse-space-2);
+  }
+
+  .legal-prose td:first-child {
+    white-space: normal;
+  }
+}

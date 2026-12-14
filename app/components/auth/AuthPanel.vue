@@ -18,15 +18,19 @@ import "./auth-panel.css";
 
 const {
   capabilities,
+  checkingCapabilities,
+  signedInWith,
   qa = false,
   embedded = false,
 } = defineProps<{
   capabilities?: { management: boolean; authentication: boolean };
+  checkingCapabilities?: boolean;
+  signedInWith?: string;
   qa?: boolean;
   embedded?: boolean;
 }>();
 
-const emit = defineEmits<{ busy: [value: boolean]; recovery: [value: boolean] }>();
+const emit = defineEmits<{ busy: [value: boolean]; recovery: [value: boolean]; retry: [] }>();
 const { t } = useSiteLocale();
 const email = ref("");
 const invitation = ref("");
@@ -37,7 +41,7 @@ const snapshot = ref<AuthSnapshot>({
   needsReconciliation: false,
 });
 const inventory = usePasskeyInventory(
-  () => (snapshot.value.status === "authenticated" ? snapshot.value.identity?.user : undefined),
+  () => (snapshot.value.status === "authenticated" ? snapshot.value.identity?.user_id : undefined),
   () => capabilities?.management === true,
 );
 const { credentials, state: credentialState } = inventory;
@@ -276,10 +280,10 @@ onMounted(async () => {
     conditionalAvailable.value = available;
   });
   unsubscribe = auth.subscribe((next) => {
-    const prior = snapshot.value.identity?.user;
+    const prior = snapshot.value.identity?.user_id;
     snapshot.value = next;
-    if (next.status === "guest" || prior !== next.identity?.user) inventory.reset();
-    if (next.status === "authenticated" && next.identity?.user !== prior) {
+    if (next.status === "guest" || prior !== next.identity?.user_id) inventory.reset();
+    if (next.status === "authenticated" && next.identity?.user_id !== prior) {
       // A sibling tab may have completed authentication while this ceremony was idle.
       // 另一标签页可能在本标签页等待期间完成认证。
       if (running.value === "login" && cancelable.value) cancel();
@@ -332,18 +336,24 @@ if (!embedded) {
     :class="embedded ? 'passkey-qa--embedded' : 'page-container'"
     :data-web-authn="supported === undefined ? 'checking' : supported ? 'supported' : 'unsupported'"
   >
-    <UiCard as="article" surface="auto" class="passkey-qa__card" aria-labelledby="passkey-qa-title">
-      <header class="passkey-qa__header">
+    <UiCard
+      as="article"
+      surface="auto"
+      class="passkey-qa__card"
+      :aria-labelledby="embedded ? 'workspace-title' : 'passkey-qa-title'"
+    >
+      <header v-if="!embedded" class="passkey-qa__header">
         <p v-if="qa" class="passkey-qa__flag">{{ t("passkeyQa.optIn") }}</p>
-        <h2 v-if="embedded" id="passkey-qa-title">{{ t("accountCenter.security") }}</h2>
-        <h1 v-else id="passkey-qa-title">{{ t(qa ? "passkeyQa.title" : "account.title") }}</h1>
-        <p v-if="!embedded" class="passkey-qa__hint">
+        <h1 id="passkey-qa-title">{{ t(qa ? "passkeyQa.title" : "account.title") }}</h1>
+        <p class="passkey-qa__hint">
           {{ t(qa ? "passkeyQa.description" : "account.description") }}
         </p>
       </header>
 
       <UiNotice
-        v-if="supported === false && (qa || capabilities?.authentication)"
+        v-if="
+          supported === false && (qa || capabilities?.authentication || capabilities?.management)
+        "
         class="passkey-qa__unsupported"
         variant="danger"
         role="alert"
@@ -353,6 +363,7 @@ if (!embedded) {
 
       <AuthSessionStatus
         :snapshot="snapshot"
+        :signed-in-with="signedInWith"
         :running="Boolean(running)"
         :writes-ready="writesReady"
         :qa="qa"
@@ -403,15 +414,14 @@ if (!embedded) {
       />
 
       <section
-        v-if="snapshot.status === 'authenticated' && capabilities?.management"
+        v-if="snapshot.status === 'authenticated' && (embedded || capabilities?.management)"
         class="passkey-qa__section"
         aria-labelledby="passkey-qa-passkey"
       >
-        <h2 id="passkey-qa-passkey">{{ t("passkeyQa.passkeyTitle") }}</h2>
-        <UiNotice v-if="activationGuide" variant="info">{{
-          t("account.activationGuide")
-        }}</UiNotice>
-        <div class="passkey-qa__actions">
+        <div class="passkey-qa__section-heading">
+          <h2 id="passkey-qa-passkey">
+            {{ t(embedded ? "accountCenter.passkey" : "passkeyQa.passkeyTitle") }}
+          </h2>
           <UiButton
             v-if="capabilities?.management"
             data-testid="qa-register"
@@ -419,46 +429,37 @@ if (!embedded) {
             :loading="running === 'register'"
             @click="register"
           >
-            {{ t("passkeyQa.register") }}
+            {{ t(embedded ? "accountCenter.passkeyRegister" : "passkeyQa.register") }}
           </UiButton>
         </div>
-        <p class="passkey-qa__hint">{{ t("passkeyQa.cancelHint") }}</p>
+        <UiNotice v-if="activationGuide" variant="info">{{
+          t("account.activationGuide")
+        }}</UiNotice>
+        <p v-if="checkingCapabilities" class="passkey-qa__hint" role="status">
+          {{ t("accountCenter.checkingPasskeys") }}
+        </p>
+        <p v-else-if="capabilities?.management === false" class="passkey-qa__hint" role="status">
+          {{ t("accountCenter.passkeyManagementOff") }}
+        </p>
+        <div v-else-if="!capabilities?.management" class="passkey-qa__actions">
+          <span role="status">{{ t("accountCenter.passkeyCheckFailed") }}</span>
+          <UiButton variant="secondary" size="sm" @click="emit('retry')">
+            {{ t("accountCenter.retry") }}
+          </UiButton>
+        </div>
+        <p v-else-if="qa" class="passkey-qa__hint">{{ t("passkeyQa.cancelHint") }}</p>
       </section>
 
-      <section
+      <PasskeyCredentialList
         v-if="snapshot.status === 'authenticated' && capabilities?.management"
-        class="passkey-qa__section"
-        aria-labelledby="passkey-qa-credentials"
-      >
-        <div class="passkey-qa__section-heading">
-          <h2 id="passkey-qa-credentials">{{ t("passkeyQa.credentials") }}</h2>
-          <UiButton
-            data-testid="qa-refresh"
-            variant="ghost"
-            size="sm"
-            :disabled="Boolean(running)"
-            :loading="credentialState === 'loading'"
-            @click="loadCredentials(true)"
-          >
-            {{ t("passkeyQa.refresh") }}
-          </UiButton>
-        </div>
-        <p v-if="credentialState !== 'ready'" class="passkey-qa__hint" role="status">
-          {{
-            t(
-              credentialState === "unavailable"
-                ? "accountCenter.passkeysUnavailable"
-                : "accountCenter.checkingPasskeys",
-            )
-          }}
-        </p>
-        <PasskeyCredentialList
-          v-else
-          :credentials="credentials ?? []"
-          :running="Boolean(running) || writesReady !== true"
-          @revoke="revoke"
-        />
-      </section>
+        :credentials="credentials"
+        :state="credentialState"
+        :running="Boolean(running)"
+        :read-only="writesReady !== true"
+        :embedded="embedded"
+        @refresh="loadCredentials(true)"
+        @revoke="revoke"
+      />
 
       <UiButton
         v-if="
@@ -487,9 +488,7 @@ if (!embedded) {
         data-testid="qa-message"
         :data-code="notice.code"
         :data-tone="notice.tone"
-        :variant="
-          notice.tone === 'error' ? 'danger' : notice.tone === 'success' ? 'success' : 'info'
-        "
+        :variant="notice.tone === 'error' ? 'danger' : notice.tone"
         :role="notice.tone === 'error' ? 'alert' : 'status'"
         aria-live="polite"
       >

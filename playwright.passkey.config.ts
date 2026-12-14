@@ -16,6 +16,13 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${port}`,
     browserName: "chromium",
+    // Keep the isolated authentication chain independent of the public footer's font servers.
+    // 隔离认证链不依赖公共页脚引用的外部字体服务。
+    launchOptions: {
+      args: [
+        "--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND",
+      ],
+    },
     headless: true,
     viewport: { width: 1280, height: 900 },
     trace: "retain-on-failure",

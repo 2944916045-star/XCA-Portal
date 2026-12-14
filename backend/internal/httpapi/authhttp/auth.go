@@ -182,7 +182,23 @@ func (h *handler) logout(w http.ResponseWriter, r *http.Request) {
 		transport.WriteError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
-	if err := h.sessions.RevokeWithOperation(r.Context(), h.cookie.Token(r), operationID); err != nil {
+	token := h.cookie.Token(r)
+	if expected := r.Header.Values("X-XCA-Expected-User"); len(expected) > 0 {
+		if len(expected) != 1 || !session.ValidOperationID(expected[0]) {
+			transport.WriteError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		owner, err := h.sessions.ResolvePrincipal(r.Context(), token)
+		if err != nil {
+			transport.WriteError(w, http.StatusServiceUnavailable, "service_unavailable")
+			return
+		}
+		if owner == nil || owner.UserID != expected[0] {
+			transport.WriteError(w, http.StatusUnauthorized, "authentication_required")
+			return
+		}
+	}
+	if err := h.sessions.RevokeWithOperation(r.Context(), token, operationID); err != nil {
 		if errors.Is(err, auth.ErrOperationAbandoned) {
 			transport.WriteError(w, http.StatusBadRequest, "invalid_request")
 		} else {

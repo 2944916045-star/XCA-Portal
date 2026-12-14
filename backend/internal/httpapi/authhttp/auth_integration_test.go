@@ -102,6 +102,9 @@ func TestAuthenticationHTTPLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		response.Body.Close()
+		if response.Header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s returned a cacheable private response", path)
+		}
 		response.Body = io.NopCloser(bytes.NewReader(data))
 		contractRequest := r.Clone(ctx)
 		contractURL := *r.URL
@@ -149,20 +152,33 @@ func TestAuthenticationHTTPLifecycle(t *testing.T) {
 	}
 	payload, _ = json.Marshal(map[string]string{"flow_id": accepted.FlowID, "code": message.Code})
 	response = do("POST", "/api/v1/auth/email/verify", string(payload), nil)
-	var result struct {
+	type sessionResponse struct {
 		Identity struct {
-			User string `json:"user"`
+			UserID string `json:"user_id"`
+			User   string `json:"user"`
 		} `json:"identity"`
 	}
+	var result sessionResponse
 	if response.StatusCode != 200 || json.NewDecoder(response.Body).Decode(&result) != nil || result.Identity.User != "http-member" {
 		t.Fatal("verification failed")
 	}
 	response.Body.Close()
-	cookies := response.Cookies()
-	if len(cookies) != 1 || cookies[0].Name != "__Host-xca_session" || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].Path != "/" || cookies[0].Domain != "" || cookies[0].SameSite != http.SameSiteLaxMode {
-		t.Fatal("invalid session cookie")
+	var memberID string
+	if err := pool.QueryRow(ctx, `SELECT id::text FROM users WHERE login_name = 'http-member'`).Scan(&memberID); err != nil {
+		t.Fatal(err)
 	}
-	cookie := cookies[0]
+	if result.Identity.UserID != memberID {
+		t.Fatal("verified identity does not identify the activated account")
+	}
+	sessionCookie := func(response *http.Response) *http.Cookie {
+		t.Helper()
+		cookies := response.Cookies()
+		if len(cookies) != 1 || cookies[0].Name != "__Host-xca_session" || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].Path != "/" || cookies[0].Domain != "" || cookies[0].SameSite != http.SameSiteLaxMode {
+			t.Fatal("invalid session cookie")
+		}
+		return cookies[0]
+	}
+	cookie := sessionCookie(response)
 	for _, attempt := range []struct{ path, body string }{
 		{"/api/v1/auth/email/code", `{"email":"http@example.invalid"}`},
 		{"/api/v1/auth/email/verify", string(payload)},
@@ -175,19 +191,31 @@ func TestAuthenticationHTTPLifecycle(t *testing.T) {
 		}
 	}
 	response = do("GET", "/api/v1/auth/session", "", cookie)
-	var body bytes.Buffer
-	_, _ = body.ReadFrom(response.Body)
+	var current sessionResponse
+	err = json.NewDecoder(response.Body).Decode(&current)
 	response.Body.Close()
-	if response.StatusCode != 200 || !strings.Contains(body.String(), `"user":"http-member"`) {
-		t.Fatal("session not authenticated")
+	if response.StatusCode != 200 || err != nil || current != result {
+		t.Fatal("session does not identify the account that completed verification")
+	}
+	response = do("GET", "/api/v1/account/permissions", "", cookie)
+	var permissions struct {
+		UserID string `json:"user_id"`
+	}
+	err = json.NewDecoder(response.Body).Decode(&permissions)
+	response.Body.Close()
+	if response.StatusCode != 200 || err != nil || permissions.UserID != current.Identity.UserID {
+		t.Fatal("permissions do not identify the current session's account")
 	}
 	response = do("POST", "/api/v1/auth/logout", "{}", cookie)
 	response.Body.Close()
 	if response.StatusCode != 204 {
 		t.Fatal("logout failed")
 	}
+	if cleared := sessionCookie(response); cleared.MaxAge >= 0 || cleared.Value != "" {
+		t.Fatal("logout did not clear the session cookie")
+	}
 	response = do("GET", "/api/v1/auth/session", "", cookie)
-	body.Reset()
+	var body bytes.Buffer
 	_, _ = body.ReadFrom(response.Body)
 	response.Body.Close()
 	if response.StatusCode != 200 || !strings.Contains(body.String(), `"identity":null`) {
@@ -198,5 +226,10 @@ func TestAuthenticationHTTPLifecycle(t *testing.T) {
 	response.Body.Close()
 	if response.StatusCode != 503 {
 		t.Fatal("database failure was mistaken for guest")
+	}
+	response = do("GET", "/api/v1/account/permissions", "", cookie)
+	response.Body.Close()
+	if response.StatusCode != 503 {
+		t.Fatal("database failure returned a permissions snapshot or authentication decision")
 	}
 }
