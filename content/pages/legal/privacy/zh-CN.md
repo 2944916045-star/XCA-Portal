@@ -28,7 +28,7 @@ status: effective
 
 ### 1.2 处理者
 
-门户由 XCA（西安财经大学计算机学社，XAUFE-CA）运营，个人信息处理者为 XCA。
+门户由 XCA 计算机学社（XAUFE-CA）运营，个人信息处理者为 XCA。
 
 ### 1.3 外部站点与应用
 

@@ -28,7 +28,7 @@ This Policy applies to the public pages, browser terminal, account and authentic
 
 ### 1.2 Controller
 
-The Portal is operated by XCA (XAUFE Computer Association, Xi'an University of Finance and Economics). XCA is the controller of personal information under this Policy.
+The Portal is operated by XCA (XAUFE Computer Association). XCA is the controller of personal information under this Policy.
 
 ### 1.3 External sites and applications
 

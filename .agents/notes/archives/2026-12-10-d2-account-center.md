@@ -1,6 +1,8 @@
-# D2 用户、成员与个人中心
+# D2 用户、成员与个人中心（2026-12-12 归档）
 
-Status: implemented locally
+Status: historical
+
+更新日期：2026-12-12。本地实施已完成并归档，后续随 `ef3528d` 提交；现行行为以 [账号、成员与个人中心](../../../docs/architecture/accounts.md) 与 [D2 数据库升级检查](../../../docs/architecture/backend-deployment.md#d2-数据库升级检查) 为准，本文保留实施范围、本地验证结果与部署交接作为历史依据。
 
 基线包含 `f69bccb`。本地验收期间，D1 独立 Nitro 冒烟修复 `de99ae5` 已按用户单独授权推送；该提交不包含 D2。D2 保留工作区改动，不提交、推送或部署。
 

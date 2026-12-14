@@ -1,8 +1,10 @@
-# Go 后端认证实施计划
+# Go 后端认证实施计划（2026-12-12 归档）
 
-Status: in progress
+Status: historical
 
-更新日期：2026-11-15。复核本地 `main`（`da029d0`）与真实 Docker Engine，补全认证返回值、终端计时、数据库限流、环境配置和分批实施方案。原有技术路线不变，第一批基础设施开始实施。
+更新日期：2026-12-12。1A/1B 已交付，学校统一身份认证（CAS）决定不接入。本文归档为历史设计；现行行为以 [Go 后端](../../../docs/architecture/backend.md)、[Passkey 管理](../../../docs/architecture/backend.md#passkey-管理) 与 [D1 部署手册](../../../deploy/RUNBOOK-D1.md) 为准，D1-13 的在线验收项由部署手册第 11 节承接。
+
+2026-11-15 复核记录：本地 `main`（`da029d0`）与真实 Docker Engine，补全认证返回值、终端计时、数据库限流、环境配置和分批实施方案。原有技术路线不变，第一批基础设施开始实施。
 
 本次复核依据：`app/features/terminal/core/session.ts`（统一计时与敏感命令的错误映射）、`app/features/terminal/client-session.ts` 与 `app/components/home/HeroSection.vue`（装配点）、`playwright.config.ts`（单一测试服务器）、`.github/workflows/quality.yml` 与 `scripts/gates/run-gates.ts`（CI 与门禁范围）、[测试注册表](../../../docs/testing/README.md)与 `scripts/tests/test-plan.ts`（测试执行）、`docs/AGENTS.md` 与 `docs/terminology/terms.md`（文档与术语登记）。
 
@@ -10,15 +12,13 @@ Status: in progress
 
 第一阶段只实现认证完整流程，采用绑定邮箱的邀请制，不开放自由注册或申请审核流程。Go 服务使用模块化单体和 PostgreSQL，放在当前仓库的 `backend/`，不拆微服务，暂不引入 Redis。
 
-账户只维护一套 `users`。邮箱 OTP、Passkey 和学校统一身份认证都是账户的认证方式，不分别建立用户体系。邀请只授予门户账户激活资格，不作为 XCA 成员资格凭证。学校统一身份认证成功同样不等于自动取得 XCA 成员资格，成员认定规则在对应功能计划中另行确定。
+账户只维护一套 `users`。邮箱 OTP 与 Passkey 都是账户的认证方式，不分别建立用户体系。邀请只授予门户账户激活资格，不作为 XCA 成员资格凭证。
 
 实施顺序调整为：
 
 1. 1A：邀请、邮箱 OTP、门户会话及终端接入。
 2. 1B：Passkey 绑定与登录。
-3. 1C：学校统一身份认证，等待学校侧应用注册和联调条件。
-
-学校侧尚未联系。学校统一身份认证不作为 1A 的依赖。
+3. 1C：学校统一身份认证。2026-12-12 决定现阶段不接入 CAS；原评估条件仅保留在文末作为历史记录。
 
 本计划不修改 [根工作规范](../../../AGENTS.md) 的当前项目范围。开始 1A 实现时，必须在同一变更中调整“当前只提供公开内容、不引入登录后端和独立 API 服务”的限制，并同步现行架构文档。
 
@@ -66,7 +66,7 @@ Status: in progress
 - 角色权限系统、成员资料扩展和社区内容。
 - 迁移现有 Nuxt Content 正文、首页轮播语句或站点配置。
 - 远程 Shell、服务端终端命令执行、服务器文件读取和终端历史保存。
-- Passkey 和学校统一身份认证，分别由 1B、1C 处理。
+- Passkey 由 1B 处理，学校统一身份认证（CAS）不接入。
 - Redis、消息队列、微服务和独立实时连接服务。
 
 ## 服务结构
@@ -157,7 +157,7 @@ HTTP 层只处理请求、响应和身份上下文。认证规则放在应用用
 
 邀请激活和会话建立在同一事务中完成。并发使用同一邀请或同一 OTP 时，最多一个请求成功。撤销邀请不影响已激活账户，停用账户与撤销会话是两个独立操作。
 
-1B 新增 `passkey_credentials`，1C 新增外部身份绑定表。1A 不提前创建角色、成员资料或外部身份空表。
+1B 新增 `passkey_credentials`。1A 不提前创建角色、成员资料或外部身份空表。
 
 ## 1A HTTP 接口
 
@@ -452,7 +452,7 @@ type AuthResult<T> =
 
 1B 拆为数据库基础、管理接口、登录接口与浏览器联调。当前管理接口包括注册选项、注册验证、凭据查询与软撤销；只在隔离测试环境显式启用。生产 RP ID 和 HTTPS 来源尚未确定。现行配置、事务及取消语义见 [Passkey 管理](../../../docs/architecture/backend.md#passkey-管理)。
 
-可发现凭据登录的服务端接口只在隔离测试环境显式启用，见 [Passkey 登录](../../../docs/architecture/backend.md#passkey-登录)。Phase D 验证浏览器转换、会话 Cookie 顺序和取消。Phase E 验证正式 RP ID、HTTPS、认证器兼容性和部署限流。Passkey 不改变邀请激活方式，不要求学校统一身份认证可用。
+可发现凭据登录的服务端接口只在隔离测试环境显式启用，见 [Passkey 登录](../../../docs/architecture/backend.md#passkey-登录)。Phase D 验证浏览器转换、会话 Cookie 顺序和取消。Phase E 验证正式 RP ID、HTTPS、认证器兼容性和部署限流。Passkey 不改变邀请激活方式。
 
 ### 登录服务端验证进度
 
@@ -483,25 +483,14 @@ Linux 同样使用解包产物复测，1A 认证 E2E 5 项与 Passkey 虚拟认�
 
 Linux 普通浏览器计划共有 194 项，单进程执行在第 147 次尝试后达到本地命令超时。首段 145 项通过，其中菜单图片复制和主题过渡各在一次重试后通过。停止超时后留存的本次预览进程，再从被中断的文件继续，50 项通过，与首段重叠 1 项。两段覆盖全部 194 项，不是一次完整的远端 CI 运行。未扩大忽略范围或修改截图基线。
 
-## 1C：学校统一身份认证
+## 1C：学校统一身份认证（已决定不接入）
 
-学校公开入口为 [西安财经大学统一身份认证](https://cas.xaufe.edu.cn/login)。公开页面可见账号登录和扫码登录，但票据校验端点、返回属性和应用接入要求尚未验证。
+2026-12-12 决定现阶段不接入学校统一身份认证（CAS），不进行应用注册、票据校验或外部身份绑定实现。
 
-实施前取得以下学校侧条件：
-
-- 门户回调地址完成应用注册和白名单配置。
-- 确认使用 `/serviceValidate` 还是 `/p3/serviceValidate`。
-- 确认稳定身份字段、可用属性和个人信息使用限制。
-- 确认扫码登录也能完成标准服务票据流程。
-
-Go 后端直接校验服务票据并核对 `service`，不接受前端提交的学号或姓名。学校身份通过独立外部身份表绑定到 `users`，邀请仍决定是否允许首次激活。服务票据不进入日志。
-
-认证页优先使用新窗口，完成后由同源回调页通知原窗口重新查询会话，避免整页跳转丢失浏览器内存中的终端历史和草稿。通知只包含成功或失败，不包含会话凭证。门户注销默认只撤销门户会话，不主动退出全校统一身份认证。
-
-学校侧条件未满足前，1C 保持未验证状态，不用模拟学校响应宣称接入完成。标准协议核对可参考 [Apereo CAS Protocol Specification](https://apereo.github.io/cas/development/protocol/CAS-Protocol-Specification)。
+此前评估的公开入口为 [西安财经大学统一身份认证](https://cas.xaufe.edu.cn/login)，但票据校验端点、返回属性和应用接入要求未验证。如未来重启，需重新评估应用注册、票据校验端点、稳定身份字段与个人信息使用限制，不以模拟学校响应宣称接入完成。标准协议可参考 [Apereo CAS Protocol Specification](https://apereo.github.io/cas/development/protocol/CAS-Protocol-Specification)。
 
 ## 后续扩展条件
 
 社区内容、成员资料、报名或投稿分别建立新计划。只有确认非开发者需要维护正文时，才评估把 Nuxt Content 内容迁入数据库。`/community` 后续只能映射受控内容 ID，不能映射服务器磁盘路径。
 
-本计划完成后只表示认证能力经过对应验证，不代表社区功能、管理后台或学校统一身份认证已经开放。
+本计划完成后只表示认证能力经过对应验证，不代表社区功能或管理后台已经开放。
