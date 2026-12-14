@@ -323,6 +323,42 @@ func TestLogoutMatchesClientAndSessionAndRejectsConcurrentReplay(t *testing.T) {
 	}
 }
 
+func TestLogoutHintOnlyLeavesTheSelectedRPForItsProvider(t *testing.T) {
+	p := newProvider(t)
+	first := p.login(t, p.begin(t, primary, "one"))
+	want := p.response.Load().raw
+	second := p.login(t, p.begin(t, other, "two"))
+	for _, path := range []string{"/logout-hint-get", "/logout-hint-post"} {
+		if p.request(t, path, first, nil, second).Code != http.StatusForbidden {
+			t.Fatal("hint released without a same-origin navigation")
+		}
+		if p.request(t, path+"?id_token_hint=untrusted", first, nil).Code != http.StatusBadRequest {
+			t.Fatal("browser-supplied hint accepted")
+		}
+	}
+	r := httptest.NewRequest(http.MethodGet, origin+"/logout-hint-get", nil)
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	r.Header.Set("Sec-Fetch-Dest", "document")
+	r.AddCookie(first)
+	r.AddCookie(second)
+	w := httptest.NewRecorder()
+	p.party.ServeHTTP(w, r)
+	target, err := url.Parse(w.Header().Get("Location"))
+	if err != nil || w.Code != http.StatusSeeOther || target.Scheme+"://"+target.Host+target.Path != p.issuer+"/end" {
+		t.Fatal("hint sent to unexpected destination")
+	}
+	params := target.Query()
+	if len(params) != 3 || params.Has("client_id") || params.Get("id_token_hint") != want ||
+		params.Get("post_logout_redirect_uri") != origin+"/signed-out" || len(params.Get("state")) < 22 {
+		t.Fatal("wrong hint, client or callback parameters")
+	}
+	if w.Body.Len() != 0 || len(w.Result().Cookies()) != 0 || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatal("unsafe hint redirect")
+	}
+	p.checkSession(t, first, primary)
+	p.checkSession(t, second, other)
+}
+
 func TestLocalSessionOutlivesBearerForConfirmedLogout(t *testing.T) {
 	p := newProvider(t)
 	cookie := p.login(t, p.begin(t, primary, "one"))

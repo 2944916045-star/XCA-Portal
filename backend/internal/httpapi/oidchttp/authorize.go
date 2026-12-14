@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/audit"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/session"
@@ -18,7 +20,7 @@ import (
 )
 
 var (
-	correlation = regexp.MustCompile(`^[\x21-\x7e]{16,512}$`)
+	stateValue  = regexp.MustCompile(`^[\x20-\x7e]{0,512}$`)
 	age         = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})$`)
 	errConflict = errors.New("interaction invalid")
 )
@@ -60,18 +62,22 @@ func (s subject) recheck(ctx context.Context, tx pgx.Tx) error {
 	return nil
 }
 
+func validNonce(value string) bool {
+	return len(value) <= 512 && utf8.ValidString(value) && !strings.ContainsFunc(value, unicode.IsControl)
+}
+
 func validateRequest(c *client, a *oidc.AuthRequest, f url.Values) error {
 	if f.Get("response_type") != "code" {
 		return &oidc.Error{ErrorType: "unsupported_response_type"}
 	}
-	if !correlation.MatchString(a.State) || !correlation.MatchString(a.Nonce) || a.CodeChallengeMethod != oidc.CodeChallengeMethodS256 {
+	if f.Has("request") {
+		return oidc.ErrRequestNotSupported()
+	}
+	if !validNonce(a.Nonce) || a.CodeChallengeMethod != oidc.CodeChallengeMethodS256 {
 		return oidc.ErrInvalidRequest()
 	}
 	if _, ok := session.Digest(a.CodeChallenge); !ok {
 		return oidc.ErrInvalidRequest()
-	}
-	if f.Has("request") {
-		return oidc.ErrRequestNotSupported()
 	}
 	if f.Has("request_uri") || f.Has("claims") || f.Has("id_token_hint") || f.Has("registration") || f.Has("resource") || f.Has("authorization_details") {
 		return oidc.ErrInvalidRequest()

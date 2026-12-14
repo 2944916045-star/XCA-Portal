@@ -234,8 +234,9 @@ func TestAuthorizationBoundary(t *testing.T) {
 		q := authParams()
 		q.Set("redirect_uri", uri)
 		w := f.authorize(q, nil)
-		if w.Code != 400 || w.Header().Get("Location") != "" {
-			t.Fatal("untrusted redirect accepted")
+		body := expectStatus(t, w, 400)
+		if w.Header().Get("Location") != "" || body["error"] != "invalid_request" || body["error_description"] != "Invalid redirect_uri" {
+			t.Fatal("untrusted redirect did not produce a local, non-reflecting redirect_uri error")
 		}
 	}
 	q := authParams()
@@ -244,7 +245,7 @@ func TestAuthorizationBoundary(t *testing.T) {
 	if w.Code != 400 || w.Header().Get("Location") != "" {
 		t.Fatal("unknown client redirected")
 	}
-	for _, tc := range [][2]string{{"state", ""}, {"nonce", ""}, {"state", "short"}, {"code_challenge_method", ""}, {"code_challenge_method", "plain"}, {"code_challenge", ""}, {"code_challenge", "incorrect"}, {"scope", "profile"}, {"scope", "openid admin"}, {"scope", "openid openid"}, {"prompt", "none consent"}, {"prompt", "select_account"}, {"max_age", "-1"}, {"max_age", "invalid"}, {"response_type", "token"}, {"response_mode", "fragment"}} {
+	for _, tc := range [][2]string{{"state", strings.Repeat("x", 513)}, {"state", "x\n"}, {"state", "é"}, {"nonce", strings.Repeat("é", 257)}, {"nonce", "x\x00"}, {"nonce", "\xff"}, {"code_challenge_method", ""}, {"code_challenge_method", "plain"}, {"code_challenge", ""}, {"code_challenge", "incorrect"}, {"scope", "profile"}, {"scope", "openid admin"}, {"scope", "openid openid"}, {"prompt", "none consent"}, {"prompt", "select_account"}, {"max_age", "-1"}, {"max_age", "invalid"}, {"response_type", "token"}, {"response_mode", "fragment"}} {
 		q := authParams()
 		if tc[1] == "" {
 			q.Del(tc[0])

@@ -94,7 +94,10 @@ func (p *provider) CodeExchange(ctx context.Context, r *op.ClientRequest[oidc.Ac
 		return nil, oidc.ErrServerError()
 	}
 	now := time.Now().UTC()
-	claims := map[string]any{"iss": p.cfg.OIDCIssuer, "sub": owner.UserID, "aud": c.id, "iat": now.Unix(), "exp": now.Add(c.IDTokenLifetime()).Unix(), "nonce": nonce, "auth_time": authTime.Unix(), "sid": sid}
+	claims := map[string]any{"iss": p.cfg.OIDCIssuer, "sub": owner.UserID, "aud": c.id, "iat": now.Unix(), "exp": now.Add(c.IDTokenLifetime()).Unix(), "auth_time": authTime.Unix(), "sid": sid}
+	if nonce != "" {
+		claims["nonce"] = nonce
+	}
 	switch amr {
 	case "email_otp":
 		claims["amr"] = []string{"otp"}

@@ -3,6 +3,7 @@ package oidchttp
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"time"
 
@@ -17,11 +18,35 @@ import (
 
 const hintLifetime = 24 * time.Hour
 
+// Never leave an error document at a hint-bearing URL. The local page without a handle cannot confirm logout.
+// 携带退出提示的地址不展示错误正文，无句柄的本地页面不能确认退出。
+type logoutNavigation struct {
+	http.ResponseWriter
+	rejected bool
+}
+
+func (w *logoutNavigation) WriteHeader(status int) {
+	if status >= 400 {
+		w.rejected = true
+		w.Header().Del("Content-Length")
+		w.Header().Set("Location", "/auth/logout#")
+		status = http.StatusSeeOther
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *logoutNavigation) Write(body []byte) (int, error) {
+	if w.rejected {
+		return len(body), nil
+	}
+	return w.ResponseWriter.Write(body)
+}
+
 type logoutHint struct {
 	jwt.Claims
-	SID   string `json:"sid"`
-	Nonce string `json:"nonce"`
-	Party string `json:"azp"`
+	SID   string  `json:"sid"`
+	Nonce *string `json:"nonce"`
+	Party string  `json:"azp"`
 	kid   string
 }
 
@@ -37,7 +62,10 @@ func (p *provider) verifyHint(ctx context.Context, tx pgx.Tx, raw, expected stri
 	}
 	h := &logoutHint{kid: token.Headers[0].KeyID}
 	key := keys.Key(h.kid)
-	if len(key) != 1 || token.Claims(key[0].Key, h) != nil || len(h.Audience) != 1 || h.Subject == "" || h.SID == "" || h.Nonce == "" || h.IssuedAt == nil || h.Expiry == nil {
+	if len(key) != 1 || token.Claims(key[0].Key, h) != nil || len(h.Audience) != 1 || h.Subject == "" || h.SID == "" || h.IssuedAt == nil || h.Expiry == nil {
+		return nil, bad
+	}
+	if h.Nonce != nil && (*h.Nonce == "" || !validNonce(*h.Nonce)) {
 		return nil, bad
 	}
 	clientID := h.Audience[0]
@@ -59,7 +87,7 @@ func (p *provider) verifyHint(ctx context.Context, tx pgx.Tx, raw, expected stri
 
 func (p *provider) EndSession(ctx context.Context, r *op.Request[oidc.EndSessionRequest]) (*op.Redirect, error) {
 	a := r.Data
-	if a.LogoutHint != "" || (a.State != "" && !correlation.MatchString(a.State)) || (a.ClientID == "" && a.IdTokenHint == "") {
+	if a.LogoutHint != "" || (a.ClientID == "" && a.IdTokenHint == "") {
 		return nil, oidc.ErrInvalidRequest()
 	}
 	tx, err := p.db.Begin(ctx)

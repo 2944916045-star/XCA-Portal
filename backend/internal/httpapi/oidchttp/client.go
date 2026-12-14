@@ -77,7 +77,7 @@ func (p *provider) VerifyAuthRequest(ctx context.Context, r *op.Request[oidc.Aut
 		return nil, err
 	}
 	if !slices.Contains(c.redirects, r.Data.RedirectURI) {
-		return nil, oidc.ErrInvalidRequestRedirectURI()
+		return nil, oidc.ErrInvalidRequestRedirectURI().WithDescription("Invalid redirect_uri")
 	}
 	if r.Data.ResponseMode != "" && r.Data.ResponseMode != oidc.ResponseModeQuery {
 		return nil, oidc.ErrInvalidRequest()

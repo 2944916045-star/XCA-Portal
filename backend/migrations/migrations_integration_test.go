@@ -20,6 +20,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+const latestMigration = 9
+
 func connect(t *testing.T, dsn string) *pgx.Conn {
 	t.Helper()
 	conn, err := pgx.Connect(context.Background(), dsn)
@@ -63,9 +65,9 @@ func TestMigrationUpDown(t *testing.T) {
 		}
 	}
 	conn := connect(t, dsn)
-	assertMigrationVersion(t, conn, 8)
+	assertMigrationVersion(t, conn, latestMigration)
 	assertAuthTables(t, conn, 6, 4)
-	for version := 7; version >= 2; version-- {
+	for version := latestMigration - 1; version >= 2; version-- {
 		if err := migrations.Down(dsn); err != nil {
 			t.Fatalf("down to %d: %v", version, err)
 		}
@@ -84,7 +86,7 @@ func TestMigrationUpDown(t *testing.T) {
 	if err := migrations.Up(dsn); err != nil {
 		t.Fatalf("up after down: %v", err)
 	}
-	assertMigrationVersion(t, conn, 8)
+	assertMigrationVersion(t, conn, latestMigration)
 	assertAuthTables(t, conn, 6, 4)
 }
 
@@ -204,7 +206,7 @@ func TestConcurrentMigration(t *testing.T) {
 		}
 	}
 	conn := connect(t, dsn)
-	assertMigrationVersion(t, conn, 8)
+	assertMigrationVersion(t, conn, latestMigration)
 }
 
 func TestPasskeyMigrationPreservesLegacySessionsAndFences(t *testing.T) {

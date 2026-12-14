@@ -26,7 +26,7 @@ func (g schemaGuard) Version() (int, bool, error) {
 	}
 	switch version {
 	case database.NilVersion, 1, 2, 3:
-	case 4, 5, 6, 7, 8:
+	case 4, 5, 6, 7, 8, 9:
 		err = g.checkAccountProfileVersion()
 		if err == nil && version >= 5 {
 			err = g.checkRBACSchema(version)
@@ -35,6 +35,48 @@ func (g schemaGuard) Version() (int, bool, error) {
 		err = fmt.Errorf("no migration found for version %d; refusing to change an unrecognized database", version)
 	}
 	return version, dirty, err
+}
+
+// Reject incompatible rows before marking the target dirty, while the migration lock is held.
+// 在迁移锁内、目标版本标记为未完成之前拒绝无法保留的记录。
+func (g schemaGuard) SetVersion(version int, dirty bool) error {
+	if dirty && (version == 8 || version == 9) {
+		current, _, err := g.Driver.Version()
+		if err != nil {
+			return err
+		}
+		if err := g.checkOIDCTransition(current, version); err != nil {
+			return err
+		}
+	}
+	return g.Driver.SetVersion(version, dirty)
+}
+
+func (g schemaGuard) checkOIDCTransition(current, target int) error {
+	var query, reason string
+	switch {
+	case current == 8 && target == 9:
+		query = `SELECT EXISTS (SELECT FROM %[1]s.oidc_requests WHERE NOT (` + oidcStateRule + ` AND ` + oidcNonceRule + `))
+			OR EXISTS (SELECT FROM %[1]s.oidc_codes WHERE NOT (` + oidcNonceRule + `))
+			OR EXISTS (SELECT FROM %[1]s.oidc_logouts WHERE NOT (` + oidcStateRule + `))`
+		reason = "incompatible OIDC state or nonce for migration 000009; drain existing flows and allow expiry cleanup before retrying"
+	case current == 9 && target == 8:
+		query = `SELECT EXISTS (SELECT FROM %[1]s.oidc_requests WHERE state = '' OR nonce = '')
+			OR EXISTS (SELECT FROM %[1]s.oidc_codes WHERE nonce = '')`
+		reason = "incompatible OIDC requests or codes for migration 000008; stop new flows and allow request, code and token expiry cleanup before retrying"
+	default:
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var incompatible bool
+	if err := g.db.QueryRowContext(ctx, fmt.Sprintf(query, pgx.Identifier{g.schema}.Sanitize())).Scan(&incompatible); err != nil {
+		return fmt.Errorf("cannot check OIDC data for migration %06d: %w", target, err)
+	}
+	if incompatible {
+		return errors.New(reason)
+	}
+	return nil
 }
 
 // Both the abandoned profile-only v5 and the old RBAC v6 predate the current chain.
@@ -77,7 +119,7 @@ func (g schemaGuard) checkRBACSchema(version int) error {
 	if err := verify(invitationStructureFingerprint, g.schema, invitations); err != nil {
 		return err
 	}
-	return verify(oidcStructureFingerprint, g.schema, oidc)
+	return verify(oidcStructureFingerprint, g.schema, oidc, version >= 9)
 }
 
 func (g schemaGuard) checkAccountProfileVersion() error {

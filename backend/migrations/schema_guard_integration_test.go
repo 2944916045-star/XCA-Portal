@@ -54,7 +54,14 @@ func TestSquashedAccountMigrationRejectsIncompatibleRecordedSchemas(t *testing.T
 		{"missing OTP isolation", "ALTER TABLE email_challenges DROP COLUMN reauth_request", "without the expected D5 OIDC schema", 8, 8, true},
 		{"missing authentication time", "ALTER TABLE oidc_codes DROP COLUMN reauthenticated_at", "without the expected D5 OIDC schema", 8, 8, true},
 		{"obsolete D5 layout", "DROP TABLE oidc_provider", "without the expected D5 OIDC schema", 8, 8, true},
-		{"future 000009", "UPDATE schema_migrations SET version = 9", "no migration found for version 9", 8, 9, true},
+		{"missing legacy nonce check", "ALTER TABLE oidc_codes DROP CONSTRAINT oidc_codes_nonce_check", "without the expected D5 OIDC schema", 8, 8, true},
+		{"mislabelled 000009", "UPDATE schema_migrations SET version = 9", "without the expected D5 OIDC schema", 8, 9, true},
+		{"mislabelled correlation rollback", "UPDATE schema_migrations SET version = 8", "without the expected D5 OIDC schema", 9, 8, true},
+		{"missing logout state check", "ALTER TABLE oidc_logouts DROP CONSTRAINT oidc_logouts_state_check", "without the expected D5 OIDC schema", 9, 9, true},
+		{"legacy request state check", "ALTER TABLE oidc_requests DROP CONSTRAINT oidc_requests_state_check, ADD CONSTRAINT oidc_requests_state_check CHECK (state <> '')", "without the expected D5 OIDC schema", 9, 9, true},
+		{"unbounded request nonce", "ALTER TABLE oidc_requests DROP CONSTRAINT oidc_requests_nonce_check, ADD CONSTRAINT oidc_requests_nonce_check CHECK (nonce IS NOT NULL)", "without the expected D5 OIDC schema", 9, 9, true},
+		{"unchecked code controls", "ALTER TABLE oidc_codes DROP CONSTRAINT oidc_codes_nonce_check, ADD CONSTRAINT oidc_codes_nonce_check CHECK (octet_length(nonce) <= 512)", "without the expected D5 OIDC schema", 9, 9, true},
+		{"future 000010", "UPDATE schema_migrations SET version = 10", "no migration found for version 10", 9, 10, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

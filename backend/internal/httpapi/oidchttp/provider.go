@@ -91,6 +91,9 @@ func (p *provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 	path := r.URL.Path
+	if path == base+"logout" && r.Method == "GET" && r.URL.RawQuery != "" && strings.Contains(r.Header.Get("Accept"), "text/html") {
+		w = &logoutNavigation{ResponseWriter: w}
+	}
 	methods := "GET"
 	budget := 0
 	switch path {
@@ -134,9 +137,6 @@ func (p *provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(ctx)
 	r.Body = http.MaxBytesReader(w, r.Body, min(p.cfg.MaxBodyBytes, 16384))
 	switch path {
-	case discovery, metadata, base + "openid-configuration", base + "oauth-authorization-server":
-		p.metadata(w)
-		return
 	case base + "interaction", base + "decision", base + "applications", passkeyOptions, passkeyVerify, otpRequest, otpVerify:
 		p.portal(w, r, ip)
 		return
@@ -144,7 +144,12 @@ func (p *provider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !prepareProtocol(w, r) {
 		return
 	}
-	p.protocol.ServeHTTP(protocolWriter{w, path}, r)
+	switch path {
+	case discovery, metadata, base + "openid-configuration", base + "oauth-authorization-server":
+		p.metadata(w)
+	default:
+		p.protocol.ServeHTTP(protocolWriter{w, path}, r)
+	}
 }
 
 type protocolWriter struct {
@@ -183,9 +188,35 @@ func prepareProtocol(w http.ResponseWriter, r *http.Request) bool {
 		return invalid()
 	}
 	for k, v := range r.Form {
-		if len(v) != 1 || (r.Method == "GET" && (k == "id_token_hint" || k == "access_token" || k == "token" || k == "code_verifier" || k == "client_secret")) {
+		if len(v) != 1 {
 			return invalid()
 		}
+		name := strings.ToLower(k)
+		if name != k {
+			switch name {
+			case "state", "nonce", "id_token_hint", "client_id", "post_logout_redirect_uri", "redirect_uri", "code_challenge", "code_challenge_method":
+				return invalid()
+			}
+		}
+		if r.Method == "GET" {
+			switch name {
+			case "access_token", "token", "code", "code_verifier", "client_secret", "client_assertion", "refresh_token", "id_token", "logout_token", "password":
+				return invalid()
+			case "id_token_hint":
+				if r.URL.Path != base+"logout" {
+					return invalid()
+				}
+			}
+		}
+	}
+	// Validate before the library can reflect state in an error redirect. Empty means omitted.
+	// 在协议库把状态写入错误回调前校验，空值按缺省处理。
+	if !stateValue.MatchString(r.Form.Get("state")) {
+		return invalid()
+	}
+	if r.URL.Path == base+"logout" && r.Method == "GET" {
+		r.URL.RawQuery = ""
+		r.RequestURI = r.URL.RequestURI()
 	}
 	switch r.URL.Path {
 	case base + "token", base + "revoke":

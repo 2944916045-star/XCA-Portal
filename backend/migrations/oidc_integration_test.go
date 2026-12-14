@@ -3,6 +3,7 @@
 package migrations_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/testdb"
@@ -78,7 +79,7 @@ func TestOIDCUpgradeAndDowngradePreserveD4(t *testing.T) {
 		if err := migrations.Up(dsn); err != nil {
 			t.Fatal(err)
 		}
-		assertMigrationVersion(t, c, 8)
+		assertMigrationVersion(t, c, latestMigration)
 		if snapshot() != before {
 			t.Fatal("upgrade changed existing sessions, invitations, proofs or D4 events")
 		}
@@ -87,17 +88,127 @@ func TestOIDCUpgradeAndDowngradePreserveD4(t *testing.T) {
 			AND NOT EXISTS (SELECT FROM oidc_grants) AND NOT EXISTS (SELECT FROM oidc_sessions)`)
 		if i == 0 {
 			execOIDC(t, c, oidcRegistration+oidcConsent+oidcRequests+oidcExchange+`UPDATE oidc_grants SET revoked_at=clock_timestamp()`)
-			if err := migrations.Down(dsn); err != nil {
-				t.Fatal(err)
-			}
-			assertMigrationVersion(t, c, 7)
-			if snapshot() != before {
-				t.Fatal("downgrade changed D4 state")
+			for version := latestMigration - 1; version >= 7; version-- {
+				if err := migrations.Down(dsn); err != nil {
+					t.Fatal(err)
+				}
+				assertMigrationVersion(t, c, version)
+				if snapshot() != before {
+					t.Fatalf("downgrade to %d changed D4 state", version)
+				}
 			}
 			requireOIDC(t, c, "downgrade left provider state", `SELECT to_regclass('oidc_audit') IS NULL
 				AND to_regclass('oidc_outbox') IS NULL AND to_regclass('sessions_oidc_owner') IS NULL
 				AND to_regprocedure('oidc_revoke()') IS NULL AND to_regprocedure('oidc_audit_change()') IS NULL`)
 			assertPostgresCode(t, c, "23514", `DELETE FROM audit_events`)
+		}
+	}
+}
+
+func TestOIDCCorrelationMigration(t *testing.T) {
+	dsn := testdb.New(t)
+	if err := migrations.MigrateTo(dsn, 8); err != nil {
+		t.Fatal(err)
+	}
+	c := connect(t, dsn)
+	execOIDC(t, c, oidcAccount+oidcRegistration+oidcConsent+oidcRequests+oidcExchange)
+	snapshot := func() string {
+		t.Helper()
+		var rows string
+		err := c.QueryRow(t.Context(), `SELECT jsonb_build_array(
+			(SELECT jsonb_agg(r ORDER BY digest) FROM oidc_requests r),
+			(SELECT jsonb_agg(l ORDER BY digest) FROM oidc_logouts l),
+			(SELECT jsonb_agg(c ORDER BY digest) FROM oidc_codes c),
+			(SELECT jsonb_agg(t ORDER BY digest) FROM oidc_tokens t),
+			(SELECT jsonb_agg(s ORDER BY sid) FROM oidc_sessions s),
+			(SELECT jsonb_agg(a ORDER BY id) FROM oidc_audit a))::text`).Scan(&rows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	refuse := func(run func(string) error, version int) {
+		t.Helper()
+		before := snapshot()
+		if err := run(dsn); err == nil || !strings.Contains(err.Error(), "incompatible OIDC") || strings.Contains(err.Error(), dsn) {
+			t.Fatalf("expected a safe OIDC compatibility error, got %v", err)
+		}
+		assertMigrationVersion(t, c, version)
+		if snapshot() != before {
+			t.Fatal("refused migration changed OIDC data")
+		}
+	}
+	execOIDC(t, c, `UPDATE oidc_logouts SET state='非 ASCII'`)
+	refuse(migrations.Up, 8)
+	execOIDC(t, c, `UPDATE oidc_logouts SET state=''`)
+	before := snapshot()
+	if err := migrations.Up(dsn); err != nil {
+		t.Fatal(err)
+	}
+	assertMigrationVersion(t, c, 9)
+	if snapshot() != before {
+		t.Fatal("upgrade changed OIDC data")
+	}
+
+	execOIDC(t, c, `UPDATE oidc_requests SET state='' WHERE reauth`)
+	refuse(migrations.Down, 9)
+	execOIDC(t, c, `DELETE FROM oidc_requests WHERE state='';
+		UPDATE oidc_requests SET nonce='' WHERE user_id IS NULL`)
+	refuse(migrations.Down, 9)
+	execOIDC(t, c, `DELETE FROM oidc_requests WHERE nonce='';
+		INSERT INTO oidc_codes(digest,sid,redirect_uri,challenge,nonce,scopes)
+		SELECT decode(repeat('25',32),'hex'),sid,redirect_uri,challenge,'',scopes FROM oidc_codes`)
+	refuse(migrations.Down, 9)
+	execOIDC(t, c, `UPDATE oidc_codes SET used_at=now()-interval '2 minutes',expires_at=now()-interval '1 minute' WHERE nonce='';
+		INSERT INTO oidc_tokens(digest,code_digest) SELECT decode(repeat('26',32),'hex'),digest FROM oidc_codes WHERE nonce=''`)
+	refuse(migrations.Down, 9)
+	execOIDC(t, c, `UPDATE oidc_tokens SET expires_at=now()-interval '1 second' WHERE digest=decode(repeat('26',32),'hex');
+		DELETE FROM oidc_codes c USING oidc_tokens t WHERE c.digest=t.code_digest AND c.expires_at<=now() AND t.expires_at<=now()`)
+
+	before = snapshot()
+	if err := migrations.Down(dsn); err != nil {
+		t.Fatal(err)
+	}
+	assertMigrationVersion(t, c, 8)
+	if snapshot() != before {
+		t.Fatal("downgrade changed compatible requests, tokens or audit history")
+	}
+	assertPostgresCode(t, c, "23514", `UPDATE oidc_requests SET state=''`)
+	assertPostgresCode(t, c, "23514", `UPDATE oidc_requests SET nonce=''`)
+	assertPostgresCode(t, c, "23514", `UPDATE oidc_codes SET nonce=''`)
+	if err := migrations.Up(dsn); err != nil {
+		t.Fatal(err)
+	}
+	assertMigrationVersion(t, c, 9)
+}
+
+func TestOIDCCorrelationBounds(t *testing.T) {
+	dsn := testdb.New(t)
+	if err := migrations.Up(dsn); err != nil {
+		t.Fatal(err)
+	}
+	c := connect(t, dsn)
+	execOIDC(t, c, oidcAccount+oidcRegistration+oidcConsent+oidcRequests+oidcExchange)
+	for _, tc := range []struct {
+		updates []string
+		limit   string
+		invalid []string
+	}{
+		{[]string{`UPDATE oidc_requests SET state=$1`, `UPDATE oidc_logouts SET state=$1`},
+			" " + strings.Repeat("~", 511), []string{"非", "\u00a0"}},
+		{[]string{`UPDATE oidc_requests SET nonce=$1`, `UPDATE oidc_codes SET nonce=$1`},
+			strings.Repeat("é", 256), []string{"a\u0080", "\u0085", "\u009f"}},
+	} {
+		for _, query := range tc.updates {
+			for _, value := range []string{"", " ", "a +~", tc.limit} {
+				if _, err := c.Exec(t.Context(), query, value); err != nil {
+					t.Fatalf("%s rejected valid %d-byte value: %v", query, len(value), err)
+				}
+			}
+			assertPostgresCode(t, c, "23502", query, nil)
+			for _, value := range append(tc.invalid, tc.limit+"a", "a\n", "\x01", "\x1f", "\x7f") {
+				assertPostgresCode(t, c, "23514", query, value)
+			}
 		}
 	}
 }

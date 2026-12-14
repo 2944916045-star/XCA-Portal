@@ -6,7 +6,7 @@ Status: adopted
 
 ## 部署架构与域名规划
 
-可选的[同源身份提供方](oidc-operations.md)要求先升级 `000008_oidc` 并更新运行和运维角色权限，再按环境独立初始化签名密钥与客户端。两个标准发现路径和 `/api/v1/oidc/` 必须经同一门户来源转发，不能把内部回源域名当成 Issuer。
+可选的[同源身份提供方](oidc-operations.md)要求先升级至 `000009_oidc_correlation` 并更新运行和运维角色权限，再按环境独立初始化签名密钥与客户端。两个标准发现路径和 `/api/v1/oidc/` 必须经同一门户来源转发，不能把内部回源域名当成 Issuer。
 
 - 前端：Nuxt 4 与 Nitro 部署至 EdgeOne Makers，经 `server/api/v1/[...path].ts` 将 `/api/v1/` 同源转发至 `NUXT_BACKEND_API`，保留现有 OpenAPI 契约与 Host-only Session Cookie。
 - 后端：Go 服务通过 Docker Compose 部署在腾讯云 Ubuntu 26.04 LTS（`x86_64`、4 核 4 GB、70 GB 磁盘）服务器，由既有宝塔 Nginx 终止公网 HTTPS 并反代至本机回环端口。

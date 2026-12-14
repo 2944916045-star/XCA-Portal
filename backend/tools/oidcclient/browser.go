@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"html/template"
 	"maps"
 	"net/http"
 	"net/url"
@@ -20,6 +21,12 @@ const (
 )
 
 var crossOrigin = http.NewCrossOriginProtection()
+
+var logoutForm = template.Must(template.New("logout").Parse(`<!doctype html>
+<html lang="en"><title>Test RP logout</title>
+<form method="post" action="{{.Endpoint}}" autocomplete="off">
+{{range $name, $values := .Params}}<input type="hidden" name="{{$name}}" value="{{index $values 0}}">
+{{end}}<button type="submit">Continue</button></form></html>`))
 
 type visitKey struct {
 	client, value string
@@ -292,14 +299,35 @@ func (rp *relyingParty) browser(w http.ResponseWriter, r *http.Request, q url.Va
 	case "/stats":
 		_ = json.NewEncoder(w).Encode(map[string]int{"notifications": s.notifications})
 		return
-	case "/logout":
+	case "/logout", "/logout-hint-get", "/logout-hint-post":
+		if r.URL.Path != "/logout" && (r.Header.Get("Sec-Fetch-Site") != "same-origin" || r.Header.Get("Sec-Fetch-Dest") != "document") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		if active == nil {
 			redirect(w, "/error")
 			return
 		}
 		state := oauth2.GenerateVerifier()
 		s.visits[key] = &visit{session: active, logout: state, expires: now.Add(flowTTL)}
-		params := url.Values{"client_id": {active.identity.ClientID}, "post_logout_redirect_uri": {origin + "/signed-out"}, "state": {state}}
+		params := url.Values{"post_logout_redirect_uri": {origin + "/signed-out"}, "state": {state}}
+		// GET must rely on the signed audience; POST exercises the explicit client match.
+		// GET 只依赖签名受众识别客户端，POST 同时核对显式客户端标识。
+		if r.URL.Path != "/logout-hint-get" {
+			params.Set("client_id", active.identity.ClientID)
+		}
+		if r.URL.Path != "/logout" {
+			params.Set("id_token_hint", active.logoutHint)
+		}
+		if r.URL.Path == "/logout-hint-post" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action "+rp.metadata.Logout)
+			_ = logoutForm.Execute(w, struct {
+				Endpoint string
+				Params   url.Values
+			}{rp.metadata.Logout, params})
+			return
+		}
 		redirect(w, rp.metadata.Logout+"?"+params.Encode())
 		return
 	case "/signed-out":
@@ -352,7 +380,7 @@ func (rp *relyingParty) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	client := primary
 	switch path {
 	case "/login", "/callback", "/signed-out":
-	case "/session", "/userinfo", "/logout", "/local-logout", "/revoke":
+	case "/session", "/userinfo", "/logout", "/logout-hint-get", "/logout-hint-post", "/local-logout", "/revoke":
 		if q.Has("client") {
 			client = q.Get("client")
 			q.Del("client")

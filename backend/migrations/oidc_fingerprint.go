@@ -1,5 +1,10 @@
 package migrations
 
+const (
+	oidcStateRule = `octet_length(state) <= 512 AND state COLLATE "C" !~ '[^ -~]'`
+	oidcNonceRule = `octet_length(nonce) <= 512 AND nonce COLLATE "C" !~ '[\u0001-\u001F\u007F-\u009F]'`
+)
+
 // The column signatures use catalog type names, '?' for nullable and '=' for a database default.
 // 列签名使用系统目录类型名，问号表示可空，等号表示数据库提供默认值。
 const oidcStructureFingerprint = `WITH objects AS (
@@ -37,6 +42,8 @@ const oidcStructureFingerprint = `WITH objects AS (
 ), checks AS (
 	SELECT o.relname, k.conname, pg_catalog.pg_get_constraintdef(k.oid) AS definition
 	FROM objects o JOIN pg_catalog.pg_constraint k ON k.conrelid = o.oid WHERE k.contype = 'c' AND k.convalidated
+), correlations(table_name, field) AS (VALUES
+	('oidc_requests','state'), ('oidc_requests','nonce'), ('oidc_codes','nonce'), ('oidc_logouts','state')
 ), hooks_expected(table_name, trigger_name, kind, recorder) AS (VALUES
 	('oidc_clients','oidc_audit_client',29,'oidc_audit_change'), ('oidc_keys','oidc_audit_key',29,'oidc_audit_change'),
 	('oidc_grants','oidc_audit_grant',29,'oidc_audit_change'), ('oidc_sessions','oidc_audit_session',29,'oidc_audit_change'),
@@ -53,6 +60,16 @@ SELECT CASE WHEN NOT $2 THEN
 ELSE
 	NOT EXISTS (SELECT FROM tables_expected e WHERE NOT EXISTS (
 		SELECT FROM signatures s WHERE s.relname = e.table_name AND s.signature = e.signature))
+	AND NOT EXISTS (SELECT FROM correlations e JOIN objects o ON o.relname = e.table_name
+		JOIN pg_catalog.pg_attribute a ON a.attrelid = o.oid AND a.attname = e.field AND NOT a.attisdropped
+		LEFT JOIN pg_catalog.pg_constraint k ON k.conrelid = o.oid AND k.contype = 'c' AND a.attnum = ANY(k.conkey)
+		WHERE NOT k.convalidated OR k.conname <> concat(e.table_name, '_', e.field, '_check')
+			OR translate(replace(pg_catalog.pg_get_expr(k.conbin, k.conrelid), '::text', ''), '()', '')
+				IS DISTINCT FROM translate(CASE
+					WHEN $3 AND e.field = 'state' THEN $rule$` + oidcStateRule + `$rule$
+					WHEN $3 THEN $rule$` + oidcNonceRule + `$rule$
+					WHEN e.table_name <> 'oidc_logouts' THEN format($rule$%s <> ''$rule$, e.field)
+				END, '()', ''))
 	AND (EXISTS (SELECT FROM checks WHERE relname='email_challenges' AND conname='email_challenges_purpose'
 		AND strpos(definition,'reauth_request') > 0 AND strpos(definition,'invitation_id IS NULL') > 0))
 	AND (EXISTS (SELECT FROM checks WHERE relname='passkey_step_up' AND conname='passkey_step_up_intent'

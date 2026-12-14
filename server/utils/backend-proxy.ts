@@ -119,7 +119,24 @@ function protectResponse(event: H3Event) {
   setResponseHeader(event, "Referrer-Policy", "no-referrer");
 }
 
-export async function sendBackendProxy(event: H3Event, config: ProxyConfig, path = event.path) {
+// Keep the original query only in the upstream target, not in H3 error and response hooks.
+// 仅为上游保留原始查询，避免 H3 在处理错误和响应时记录退出提示。
+function redactProxyQuery(event: H3Event) {
+  const end = event.path.indexOf("?");
+  if (end < 0) return;
+  const pathname = event.path.slice(0, end);
+  event._path = pathname;
+  event.node.req.url = pathname;
+  event.node.req.originalUrl = pathname;
+  event.web = undefined;
+}
+
+export async function sendBackendProxy(
+  event: H3Event,
+  config: ProxyConfig,
+  path = event.node.req.url ?? event.path,
+) {
+  redactProxyQuery(event);
   protectResponse(event);
   const unavailable = () => {
     setResponseStatus(event, 503, "Service Unavailable");

@@ -128,7 +128,7 @@ node deploy/scripts/deploy.mjs rollback --config-file /etc/xca/api-staging.env -
 
 ## 6. OIDC 部署交接
 
-默认将 `OIDC_ISSUER`、`OIDC_KEY_ENCRYPTION_KEY` 同时留空。启用前须获授权，在隔离副本演练备份、迁移至 v8 和恢复。预览与正式环境分别使用独立的客户端、密钥、数据库和回调地址。暂停与永久下线遵循[运维规程](../docs/architecture/oidc-operations.md)，不能直接清空运行配置。
+默认将 `OIDC_ISSUER`、`OIDC_KEY_ENCRYPTION_KEY` 同时留空。启用前须获授权，在隔离副本演练备份、迁移至 v9 和恢复。预览与正式环境分别使用独立的客户端、密钥、数据库和回调地址。暂停与永久下线遵循[运维规程](../docs/architecture/oidc-operations.md)，不能直接清空运行配置。
 
 - 在受控运行配置中将 `OIDC_ISSUER` 设为与 `PUBLIC_ORIGIN` 完全相同的 HTTPS 门户来源，不含路径、尾斜杠或默认端口。不得改为回源 API 地址。不要跨环境重定向协议、确认页或带授权参数的请求。
 - `OIDC_KEY_ENCRYPTION_KEY` 使用密钥管理系统独立生成的 32 字节随机数，按标准 Base64 编码。不得复用任何当前或历史 HMAC 密钥。仅 `api` 与 `xcactl` 接收此配置。加密密钥与数据库分开备份，恢复时须匹配原 Issuer 和密钥。`rotate-key` 轮换签名密钥，不更换加密密钥。

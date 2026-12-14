@@ -81,6 +81,14 @@ func TestOIDCHintTimeKeyAndDevice(t *testing.T) {
 	})
 	second := &http.Cookie{Name: f.cookie.Name, Value: token}
 	reject(post(hint, second))
+	for _, raw := range []string{hint + "x", "wrong", hint} {
+		query := url.Values{"id_token_hint": {raw}, "post_logout_redirect_uri": {logoutURL}}
+		r := f.request("logout?"+query.Encode(), "")
+		if raw == hint {
+			r.AddCookie(second)
+		}
+		reject(r)
+	}
 	f.rotate()
 	flow := f.flow(f.call(post(hint, nil)), "logout")
 	wrong := f.decision(flow, true)
@@ -92,8 +100,14 @@ func TestOIDCHintTimeKeyAndDevice(t *testing.T) {
 	expectStatus(t, f.call(f.decision(flow, true)), 409)
 	reject(post(hint, nil))
 	hint = sign(nil)
-	flow = f.flow(f.call(post(hint, f.cookie)), "logout")
-	if res := expectStatus(t, f.call(f.decision(flow, true)), 200); redirectParams(t, res["redirect_uri"].(string), logoutURL).Get("state") != rpState {
+	query := url.Values{"id_token_hint": {hint}, "post_logout_redirect_uri": {logoutURL}, "state": {"a+b &%"}}
+	query.Set("post_logout_redirect_uri", logoutURL+"/")
+	reject(f.request("logout?"+query.Encode(), ""))
+	query.Set("post_logout_redirect_uri", logoutURL)
+	get := f.request("logout?"+query.Encode(), "")
+	get.AddCookie(f.cookie)
+	flow = f.flow(f.call(get), "logout")
+	if res := expectStatus(t, f.call(f.decision(flow, true)), 200); redirectParams(t, res["redirect_uri"].(string), logoutURL).Get("state") != "a+b &%" {
 		t.Fatal("long-lived RP lost logout state")
 	}
 	reject(post(hint, nil))

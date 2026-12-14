@@ -33,6 +33,7 @@ type identity struct {
 type session struct {
 	identity    identity
 	sid         string
+	logoutHint  string
 	access      string
 	accessUntil time.Time
 	expires     time.Time
@@ -172,9 +173,12 @@ func (rp *relyingParty) exchange(ctx context.Context, a *authorization, code str
 		AuthTime: extra.AuthTime, Methods: extra.Methods,
 		Name: claims["name"], Username: claims["preferred_username"], Email: claims["email"],
 	}
-	// Local logout is still available after both tokens expire. Never pass the ID token through the browser.
-	// 两种令牌过期后仍可发起退出，不通过浏览器传递身份令牌。
-	return &session{identity: user, sid: extra.SID, access: token.AccessToken, accessUntil: token.Expiry, expires: time.Now().Add(8 * time.Hour)}
+	// Only this in-memory RP session retains the verified ID token for explicit hint tests.
+	// 仅在测试客户端的本地内存会话中保留已验证的身份令牌，供显式退出提示用例使用。
+	return &session{
+		identity: user, sid: extra.SID, logoutHint: raw,
+		access: token.AccessToken, accessUntil: token.Expiry, expires: time.Now().Add(8 * time.Hour),
+	}
 }
 
 func (rp *relyingParty) revoke(ctx context.Context, s *session) bool {

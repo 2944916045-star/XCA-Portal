@@ -214,7 +214,7 @@ func (p *testProvider) beginWith(t *testing.T, client, sid string, options url.V
 	if q.Get("client_id") != client || q.Get("prompt") != options.Get("prompt") || q.Get("max_age") != options.Get("max_age") {
 		t.Fatal("authorization request lost its client or freshness requirement")
 	}
-	if q.Get("code_challenge_method") != "S256" || q.Has("code_verifier") || q.Get("nonce") == "" || q.Get("state") == "" || q.Get("state") == q.Get("nonce") || q.Get("response_type") != "code" {
+	if q.Get("code_challenge_method") != "S256" || q.Has("code_verifier") || min(len(q.Get("nonce")), len(q.Get("state"))) < 22 || q.Get("state") == q.Get("nonce") || q.Get("response_type") != "code" {
 		t.Fatal("missing code flow protections")
 	}
 	now := time.Now().Unix()

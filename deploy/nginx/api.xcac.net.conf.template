@@ -38,6 +38,8 @@ server {
     listen [::]:80;
     server_name api.xcac.net;
     server_tokens off;
+    add_header Cache-Control "no-store" always;
+    add_header Referrer-Policy "no-referrer" always;
     access_log __ACCESS_LOG__ xca_prod_safe;
     access_log __ERROR_LOG__ xca_prod_safe if=$xca_prod_error;
     error_log /dev/null;
@@ -66,6 +68,7 @@ server {
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
+    add_header Cache-Control "no-store" always;
     add_header Referrer-Policy "no-referrer" always;
     add_header X-Robots-Tag "noindex, nofollow" always;
 
@@ -103,6 +106,8 @@ server {
         proxy_redirect off;
         proxy_ignore_headers X-Accel-Redirect;
         proxy_hide_header X-Powered-By;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header Referrer-Policy;
         proxy_buffering off;
         proxy_request_buffering off;
         proxy_cache off;
