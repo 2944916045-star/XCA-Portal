@@ -6,22 +6,27 @@ D3 在已有账户、学社成员及部门模型上增加全局授权。认证�
 
 [OIDC](oidc.md) 的数据范围不是管理权限，也不判定应用准入。两种管理员均无权在后台管理客户端、签名密钥或查询身份提供方运维审计。管理接口不接受应用的访问令牌。
 
-| 权限 | 权限管理员 `access_admin` | 成员管理员 `membership_admin` |
-| --- | --- | --- |
-| `membership.read` | 否 | 全局 |
-| `membership.status.manage` | 否 | 全局 |
-| `department.assignment.manage` | 否 | 全局 |
-| `rbac.catalog.read` | 全局 | 否 |
-| `rbac.assignment.read` | 全局 | 否 |
-| `rbac.assignment.grant` | 全局，可委派的角色 | 否 |
-| `rbac.assignment.revoke` | 全局，可委派的角色 | 否 |
-| `invitation.read` | 否 | 全局，邮箱脱敏 |
-| `invitation.create` | 否 | 全局，凭据只显示一次 |
-| `invitation.revoke` | 否 | 全局，仅有效待用邀请 |
-| `audit.membership.read` | 否 | 全局成员审计 |
-| `audit.rbac.read` | 全局权限审计 | 否 |
+| 权限 | 权限管理员 `access_admin` | 成员管理员 `membership_admin` | 活动管理员 `activity_admin` |
+| --- | --- | --- | --- |
+| `membership.read` | 否 | 全局 | 否 |
+| `membership.status.manage` | 否 | 全局 | 否 |
+| `department.assignment.manage` | 否 | 全局 | 否 |
+| `rbac.catalog.read` | 全局 | 否 | 否 |
+| `rbac.assignment.read` | 全局 | 否 | 否 |
+| `rbac.assignment.grant` | 全局，可委派的角色 | 否 | 否 |
+| `rbac.assignment.revoke` | 全局，可委派的角色 | 否 | 否 |
+| `invitation.read` | 否 | 全局，邮箱脱敏 | 否 |
+| `invitation.create` | 否 | 全局，凭据只显示一次 | 否 |
+| `invitation.revoke` | 否 | 全局，仅有效待用邀请 | 否 |
+| `audit.membership.read` | 否 | 全局成员审计 | 否 |
+| `audit.rbac.read` | 全局权限审计 | 否 | 否 |
+| `activity.manage` | 否 | 否 | 全局 |
+| `activity.publish` | 否 | 否 | 全局 |
+| `activity.registration.manage` | 否 | 否 | 全局 |
+| `activity.attendance.manage` | 否 | 否 | 全局 |
+| `activity.audit.read` | 否 | 否 | 全局活动审计 |
 
-权限管理员只要求有效账户；成员管理员同时要求 active 成员资格。持有多个有效角色时权限取并集；未知权限、未知角色或不支持的作用域一律拒绝。全局作用域不带资源 ID，不分配部门负责人或部门管理员。[管理后台](admin.md)按实际业务权限显示模块，没有单独的后台访问角色。
+权限管理员只要求有效账户；成员管理员与活动管理员同时要求 active 成员资格，均可由权限管理员通过 Web 工作流委派与撤销。持有多个有效角色时权限取并集；未知权限、未知角色或不支持的作用域一律拒绝。全局作用域不带资源 ID，不分配部门负责人或部门管理员。活动负责人关系与资源级授权见 [活动中心与 XCA Pulse](activities.md)。[管理后台](admin.md)按实际业务权限显示模块，没有单独的后台访问角色。
 
 变更静态目录须新增迁移，不改写已应用的迁移。同时更新 Go 权限常量、[OpenAPI](../../backend/api/openapi.yaml) 的枚举及 `listRBACRoles` 中的 `global` 示例、浏览器解析规则、两种语言的角色文案与本表。目录示例只用于文档和跨层回归，不参与授权。PostgreSQL 中的分配、账户、成员与会话才决定实际结果。
 
@@ -52,7 +57,7 @@ status, err := authorization.WithAuthorizedWrite(ctx, roles, token,
     })
 ```
 
-仅在 `err == nil` 时返回 `status`。新增领域操作应在受限句柄上实现并明确所需权限、目标及锁顺序，不向调用方公开数据库事务。
+仅在 `err == nil` 时返回 `status`。新增领域操作应在受限句柄上实现并明确所需权限、目标及锁顺序，不向调用方公开数据库事务。D6 活动管理同样沿用该模式：高风险写操作（取消、归档、负责人增删、人工补签与签到撤销）在 `ActivityAdminWriteTx` 句柄边界内直接按实际操作参数核对并一次性消费目标绑定证明，锁顺序保持无环且提交前复核权限、成员资格、会话与证明；详情见 [活动中心与 XCA Pulse](activities.md)。
 
 成员状态的 `change` 包含目标状态、成员版本和原因。证明同时绑定目标账户、规范化原因、目标状态与预期版本；不接受角色用途的证明。部门修改提交完整部门集合和预期版本，服务端只写入实际差异。两类写入均禁止操作者修改自己。
 

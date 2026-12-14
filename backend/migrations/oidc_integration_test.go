@@ -142,7 +142,7 @@ func TestOIDCCorrelationMigration(t *testing.T) {
 	refuse(migrations.Up, 8)
 	execOIDC(t, c, `UPDATE oidc_logouts SET state=''`)
 	before := snapshot()
-	if err := migrations.Up(dsn); err != nil {
+	if err := migrations.MigrateTo(dsn, 9); err != nil {
 		t.Fatal(err)
 	}
 	assertMigrationVersion(t, c, 9)
@@ -176,7 +176,7 @@ func TestOIDCCorrelationMigration(t *testing.T) {
 	assertPostgresCode(t, c, "23514", `UPDATE oidc_requests SET state=''`)
 	assertPostgresCode(t, c, "23514", `UPDATE oidc_requests SET nonce=''`)
 	assertPostgresCode(t, c, "23514", `UPDATE oidc_codes SET nonce=''`)
-	if err := migrations.Up(dsn); err != nil {
+	if err := migrations.MigrateTo(dsn, 9); err != nil {
 		t.Fatal(err)
 	}
 	assertMigrationVersion(t, c, 9)

@@ -15,7 +15,7 @@ export async function startAdmin(
   page: Page,
   context: BrowserContext,
   request: APIRequestContext,
-  role: "membership_admin" | "access_admin",
+  role: "membership_admin" | "access_admin" | "activity_admin",
 ) {
   resetPasskeyState();
   await installVirtualAuthenticator(context);

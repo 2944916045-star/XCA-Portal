@@ -15,8 +15,9 @@ import (
 // schemaGuard 在迁移进程持有咨询锁时核对各版本的结构指纹。
 type schemaGuard struct {
 	database.Driver
-	db     *sql.DB
-	schema string
+	db                 *sql.DB
+	schema             string
+	allowLegacyV10Down bool
 }
 
 func (g schemaGuard) Version() (int, bool, error) {
@@ -26,7 +27,7 @@ func (g schemaGuard) Version() (int, bool, error) {
 	}
 	switch version {
 	case database.NilVersion, 1, 2, 3:
-	case 4, 5, 6, 7, 8, 9:
+	case 4, 5, 6, 7, 8, 9, 10:
 		err = g.checkAccountProfileVersion()
 		if err == nil && version >= 5 {
 			err = g.checkRBACSchema(version)
@@ -84,9 +85,11 @@ func (g schemaGuard) checkOIDCTransition(current, target int) error {
 func (g schemaGuard) checkRBACSchema(version int) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	audit, invitations, oidc := version >= 6, version >= 7, version >= 8
+	audit, invitations, oidc, activities := version >= 6, version >= 7, version >= 8, version >= 10
 	stage := "D3 RBAC"
-	if oidc {
+	if activities {
+		stage = "D6 activity"
+	} else if oidc {
 		stage = "D5 OIDC"
 	} else if invitations {
 		stage = "D4 invitation audit"
@@ -103,7 +106,7 @@ func (g schemaGuard) checkRBACSchema(version int) error {
 		}
 		return nil
 	}
-	if err := verify(rbacStructureFingerprint, g.schema, audit, invitations); err != nil {
+	if err := verify(rbacStructureFingerprint, g.schema, audit, invitations, activities); err != nil {
 		return err
 	}
 	// Compare only the immutable permission directory, never assignments or audit records.
@@ -119,7 +122,21 @@ func (g schemaGuard) checkRBACSchema(version int) error {
 	if err := verify(invitationStructureFingerprint, g.schema, invitations); err != nil {
 		return err
 	}
-	return verify(oidcStructureFingerprint, g.schema, oidc, version >= 9)
+	if err := verify(oidcStructureFingerprint, g.schema, oidc, version >= 9); err != nil {
+		return err
+	}
+	if err := verify(activityStructureFingerprint, g.schema, activities); err != nil {
+		// Explicit down migration may roll back the exact pre-hardening local v10 draft without weakening Up or corruption checks.
+		// 显式回退允许识别并恢复精确匹配的硬化前本地旧版 v10 草案，但不放宽升级或损坏结构检查。
+		if g.allowLegacyV10Down && version == 10 {
+			var legacy bool
+			if qErr := g.db.QueryRowContext(ctx, activityLegacyV10Fingerprint, g.schema).Scan(&legacy); qErr == nil && legacy {
+				return nil
+			}
+		}
+		return err
+	}
+	return nil
 }
 
 func (g schemaGuard) checkAccountProfileVersion() error {

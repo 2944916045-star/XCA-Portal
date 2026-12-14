@@ -68,7 +68,11 @@ export function boundIntent(input: AssignmentRequest): BoundIntent {
   return input.action === "grant"
     ? {
         purpose: "rbac_grant",
-        target: { user_id: input.userId, role: "membership_admin", scope: "global" },
+        target: {
+          user_id: input.userId,
+          role: input.role ?? "membership_admin",
+          scope: "global",
+        },
       }
     : { purpose: "rbac_revoke", target: { assignment_id: input.assignmentId } };
 }

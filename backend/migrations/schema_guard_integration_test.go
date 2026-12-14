@@ -61,7 +61,12 @@ func TestSquashedAccountMigrationRejectsIncompatibleRecordedSchemas(t *testing.T
 		{"legacy request state check", "ALTER TABLE oidc_requests DROP CONSTRAINT oidc_requests_state_check, ADD CONSTRAINT oidc_requests_state_check CHECK (state <> '')", "without the expected D5 OIDC schema", 9, 9, true},
 		{"unbounded request nonce", "ALTER TABLE oidc_requests DROP CONSTRAINT oidc_requests_nonce_check, ADD CONSTRAINT oidc_requests_nonce_check CHECK (nonce IS NOT NULL)", "without the expected D5 OIDC schema", 9, 9, true},
 		{"unchecked code controls", "ALTER TABLE oidc_codes DROP CONSTRAINT oidc_codes_nonce_check, ADD CONSTRAINT oidc_codes_nonce_check CHECK (octet_length(nonce) <= 512)", "without the expected D5 OIDC schema", 9, 9, true},
-		{"future 000010", "UPDATE schema_migrations SET version = 10", "no migration found for version 10", 9, 10, true},
+		{"mislabelled 000010", "UPDATE schema_migrations SET version = 10", "without the expected D6 activity schema", 9, 10, true},
+		{"downgraded activity number only", "UPDATE schema_migrations SET version = 9", "without the expected D5 OIDC schema", 10, 9, true},
+		{"missing activity audit rls", "ALTER TABLE activity_audit_events DISABLE ROW LEVEL SECURITY", "without the expected D6 activity schema", 10, 10, true},
+		{"disabled activity lifecycle trigger", "ALTER TABLE activities DISABLE TRIGGER activities_enforce_lifecycle", "without the expected D6 activity schema", 10, 10, true},
+		{"missing projection token expires_at", "ALTER TABLE activity_projection_tokens DROP COLUMN expires_at", "without the expected D6 activity schema", 10, 10, true},
+		{"future 000011", "UPDATE schema_migrations SET version = 11", "no migration found for version 11", 10, 11, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -30,7 +30,7 @@ func (o Operation) Valid() bool {
 	case "bootstrap", "recover", "disable-account":
 		return validUser && o.AssignmentID == "" && o.Role == ""
 	case "grant":
-		return validUser && o.AssignmentID == "" && (o.Role == AccessAdmin || o.Role == MembershipAdmin)
+		return validUser && o.AssignmentID == "" && (o.Role == AccessAdmin || o.Role == MembershipAdmin || o.Role == ActivityAdmin)
 	case "revoke":
 		return validAssignment && o.UserID == "" && o.Role == ""
 	default:
@@ -129,7 +129,7 @@ func operationalGrant(ctx context.Context, tx pgx.Tx, o Operation, reason string
 			}
 		}
 	}
-	if role == MembershipAdmin {
+	if role == MembershipAdmin || role == ActivityAdmin {
 		if err := checkMember(ctx, tx, o.UserID); err != nil {
 			return entry, err
 		}

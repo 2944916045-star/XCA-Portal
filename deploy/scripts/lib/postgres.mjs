@@ -143,6 +143,10 @@ BEGIN
     REVOKE ALL ON TABLE public.audit_events FROM PUBLIC, "${appRole}";
     GRANT SELECT ON TABLE public.audit_events TO "${appRole}";
   END IF;
+  IF to_regclass('public.activity_audit_events') IS NOT NULL THEN
+    REVOKE ALL ON TABLE public.activity_audit_events FROM PUBLIC, "${appRole}";
+    GRANT SELECT ON TABLE public.activity_audit_events TO "${appRole}";
+  END IF;
   IF to_regclass('public.oidc_provider') IS NOT NULL THEN
     REVOKE ALL ON TABLE public.oidc_provider FROM PUBLIC, "${appRole}";
     GRANT SELECT, UPDATE (singleton) ON TABLE public.oidc_provider TO "${appRole}";

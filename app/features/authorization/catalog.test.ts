@@ -56,8 +56,25 @@ test("the published PostgreSQL catalog is accepted by the portal and names every
     for (const permission of invitationPermissions) {
       expect(permissions.includes(permission)).toBe(role === "membership_admin");
     }
-    const otherAudit = role === "access_admin" ? "audit.membership.read" : "audit.rbac.read";
-    const wrongDomain = permissions.map((id) => (id.startsWith("audit.") ? otherAudit : id));
+    const activityPermissions = [
+      "activity.manage",
+      "activity.publish",
+      "activity.registration.manage",
+      "activity.attendance.manage",
+      "activity.audit.read",
+    ] as const;
+    for (const permission of activityPermissions) {
+      expect(permissions.includes(permission)).toBe(role === "activity_admin");
+    }
+    const otherAudit =
+      role === "access_admin"
+        ? "audit.membership.read"
+        : role === "membership_admin"
+          ? "audit.rbac.read"
+          : "audit.rbac.read";
+    const wrongDomain = permissions.map((id) =>
+      id.startsWith("audit.") || id === "activity.audit.read" ? otherAudit : id,
+    );
     expect(parsePermissions({ ...snapshot, permissions: wrongDomain })).toBeUndefined();
     expect(
       parsePermissions({ ...snapshot, roles: [{ role, scope: { type: "department" } }] }),

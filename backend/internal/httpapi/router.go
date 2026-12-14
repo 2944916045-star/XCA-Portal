@@ -4,12 +4,14 @@ import (
 	"net/http"
 
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/account"
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/activity"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/emailcode"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/passkey"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/session"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/authorization"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/config"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/accounthttp"
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/activityhttp"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/authhttp"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/internal/transport"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/oidchttp"
@@ -19,12 +21,13 @@ import (
 )
 
 type router struct {
-	accounts http.Handler
-	provider http.Handler
-	auth     http.Handler
-	passkeys http.Handler
-	probes   http.Handler
-	rbac     http.Handler
+	accounts   http.Handler
+	activities http.Handler
+	provider   http.Handler
+	auth       http.Handler
+	passkeys   http.Handler
+	probes     http.Handler
+	rbac       http.Handler
 }
 
 func NewAuthHandler(pool *pgxpool.Pool, service *emailcode.Service, cfg config.Config) (http.Handler, error) {
@@ -34,19 +37,26 @@ func NewAuthHandler(pool *pgxpool.Pool, service *emailcode.Service, cfg config.C
 	}
 	cookies := transport.NewSessionCookie(cfg.Environment == "production", cfg.SessionTTL)
 	sessions := session.NewSessions(pool, cfg.SessionTTL)
+	authz := authorization.NewWithProof(pool, passkeys.ConsumeBoundStepUp)
+	activities := activity.New(authz, cfg.OTPHMACKey, cfg.PublicOrigin)
 	return &router{
-		provider: oidchttp.New(pool, cookies, &cfg, service, passkeys),
-		rbac:     rbachttp.New(authorization.NewWithProof(pool, passkeys.ConsumeBoundStepUp), passkeys, cookies, &cfg),
-		accounts: accounthttp.New(account.New(pool), cookies, cfg.PublicOrigin, cfg.MaxBodyBytes),
-		auth:     authhttp.New(service, sessions, passkeys.ManagementEnabled(), &cfg, cookies),
-		passkeys: passkeyhttp.New(passkeys, &cfg, cookies, sessions),
-		probes:   NewHandler(pool.Ping, cfg.DependencyTimeout, cfg.MaxBodyBytes),
+		provider:   oidchttp.New(pool, cookies, &cfg, service, passkeys),
+		activities: activityhttp.New(activities, passkeys, cookies, &cfg),
+		rbac:       rbachttp.New(authz, passkeys, cookies, &cfg),
+		accounts:   accounthttp.New(account.New(pool), cookies, cfg.PublicOrigin, cfg.MaxBodyBytes),
+		auth:       authhttp.New(service, sessions, passkeys.ManagementEnabled(), &cfg, cookies),
+		passkeys:   passkeyhttp.New(passkeys, &cfg, cookies, sessions),
+		probes:     NewHandler(pool.Ping, cfg.DependencyTimeout, cfg.MaxBodyBytes),
 	}, nil
 }
 
 func (h *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.provider != nil && oidchttp.Matches(r.URL.Path) {
 		h.provider.ServeHTTP(w, r)
+		return
+	}
+	if h.activities != nil && activityhttp.Matches(r.URL.Path) {
+		h.activities.ServeHTTP(w, r)
 		return
 	}
 	if rbachttp.Matches(r.URL.Path) {

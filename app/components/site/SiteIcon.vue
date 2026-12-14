@@ -12,6 +12,8 @@ const icons = {
   organization: "M3 9l9-6 9 6H3Zm3 3v6m4-6v6m4-6v6m4-6v6M3 21h18",
   security: "M12 2l8 4v5q0 7-8 11-8-4-8-11V6l8-4ZM9 12l2 2 4-5",
   applications: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 18l2.5 2.5L22 14",
+  activities:
+    "M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5",
   metrics: "M4 20V11m8 9V4m8 16v-6",
   invitations: "M3 5h18v14H3z M3 6l9 7 9-7",
   members: "M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 20q0-6 7-6t7 6M17 5q5 3 0 6m2 3q3 2 3 6",

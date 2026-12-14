@@ -25,7 +25,9 @@ func validBoundIntent(purpose, target string) bool {
 		return false
 	}
 	switch purpose {
-	case "rbac_grant", "rbac_revoke", "membership_status", "invitation_create", "invitation_revoke":
+	case "rbac_grant", "rbac_revoke", "membership_status", "invitation_create", "invitation_revoke",
+		"activity_cancel", "activity_archive", "activity_organizer", "activity_attendance_override",
+		"activity_checkin":
 		var digest [32]byte
 		_, err := hex.Decode(digest[:], []byte(target))
 		return err == nil
@@ -51,7 +53,7 @@ func (p *Passkeys) VerifyBoundStepUp(ctx context.Context, token, purpose, target
 // BoundOTPProof issues an explicit, one-use proof from the existing recent OTP policy.
 // BoundOTPProof 根据既有近期 OTP 策略按明确用途签发一次性证明。
 func (p *Passkeys) BoundOTPProof(ctx context.Context, token, purpose, target string) (string, error) {
-	if !validBoundIntent(purpose, target) {
+	if !validBoundIntent(purpose, target) || purpose == "activity_checkin" {
 		return "", auth.ErrInvalidRequest
 	}
 	if err := p.reserveStepUp(ctx, token, purpose, "", nil); err != nil {

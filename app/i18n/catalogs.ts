@@ -1,3 +1,5 @@
+import activityEn from "./activity/activity.en.json";
+import activityZh from "./activity/activity.zh-CN.json";
 import auditEn from "./admin/audit.en.json";
 import auditZh from "./admin/audit.zh-CN.json";
 import invitationsEn from "./admin/invitations.en.json";
@@ -18,6 +20,7 @@ export const zh = {
   ...rolesZh,
   ...auditZh,
   ...invitationsZh,
+  ...activityZh,
 };
 export const en = {
   ...portalEn,
@@ -26,4 +29,5 @@ export const en = {
   ...rolesEn,
   ...auditEn,
   ...invitationsEn,
+  ...activityEn,
 } satisfies Record<keyof typeof zh, string>;

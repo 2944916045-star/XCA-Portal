@@ -376,3 +376,57 @@ describe("Nitro trusted forwarding", () => {
     expect(spoofed["x-forwarded-for"]).toBeUndefined();
   });
 });
+
+describe("Activity and Pulse proxy boundaries", () => {
+  test("Pulse display header is scoped to display endpoints and CSV Content-Disposition is preserved", async () => {
+    const incoming: Record<string, string> = {
+      "x-xca-pulse-display": "display-secret-token",
+      origin: "https://portal.xcac.net",
+    };
+    const displayHeaders = buildForwardHeaders({
+      pathname: "/api/v1/activities/demo-slug/pulse/display",
+      getHeader: (name) => incoming[name],
+      trustEdgeOneIp: false,
+    });
+    expect(displayHeaders["x-xca-pulse-display"]).toBe("display-secret-token");
+
+    const otherHeaders = buildForwardHeaders({
+      pathname: "/api/v1/admin/activities",
+      getHeader: (name) => incoming[name],
+      trustEdgeOneIp: false,
+    });
+    expect(otherHeaders["x-xca-pulse-display"]).toBeUndefined();
+
+    const upstream = createServer((_, response) => {
+      response.writeHead(200, {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="demo-registrations.csv"',
+      });
+      response.end("login_name\nalice\n");
+    });
+    const res = await relay(
+      upstream,
+      new Request("https://portal.xcac.net/api/v1/admin/activities/id/export?kind=registrations"),
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-disposition")).toBe(
+      'attachment; filename="demo-registrations.csv"',
+    );
+    expectPrivate(res);
+
+    const app = createApp()
+      .use(protectPage)
+      .use(defineEventHandler(() => "page"));
+    const request = toWebHandler(app);
+    for (const path of [
+      "/activities/demo/checkin",
+      "/activities/demo/console",
+      "/activities/demo/pulse",
+    ]) {
+      const pageRes = await request(new Request(`https://portal.xcac.net${path}`));
+      expect(pageRes.headers.get("cache-control")).toBe("private, no-store");
+      expect(pageRes.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(pageRes.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    }
+  });
+});

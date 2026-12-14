@@ -15,7 +15,7 @@ import { invalidatePermissions } from "../auth/session/tab-sync";
 import type { Permission } from "../authorization/client";
 import type { PermissionController } from "../authorization/controller";
 import { forSubject } from "../authorization/subject-fetch";
-import { allowsModule } from "./modules";
+import { adminModules, allowsModule } from "./modules";
 
 export interface AdminContext {
   actor: ComputedRef<string>;
@@ -31,7 +31,9 @@ export interface AdminContext {
 function adminContext(actor: ComputedRef<string>, controller: PermissionController) {
   const notice = shallowRef<MessageKey>();
   const can = (permission: Permission) => controller.can(permission, { type: "global" });
-  const live = computed(() => !!actor.value && allowsModule("overview", can));
+  const live = computed(
+    () => !!actor.value && adminModules.some((item) => allowsModule(item.name, can)),
+  );
   let lifetime = new AbortController();
   const reset = () => {
     lifetime.abort();

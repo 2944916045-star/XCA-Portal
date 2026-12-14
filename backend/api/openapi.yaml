@@ -80,6 +80,16 @@ paths:
                           - rbac.assignment.read
                           - rbac.assignment.revoke
                           - rbac.catalog.read
+                      - role: activity_admin
+                        scope: { type: global }
+                        web_delegable: true
+                        requires_active_member: true
+                        permissions:
+                          - activity.attendance.manage
+                          - activity.audit.read
+                          - activity.manage
+                          - activity.publish
+                          - activity.registration.manage
                       - role: membership_admin
                         scope: { type: global }
                         web_delegable: true
@@ -974,6 +984,11 @@ paths:
         - $ref: "#/components/parameters/ExpectedUser"
         - $ref: "#/components/parameters/OptionalOrigin"
         - $ref: "#/components/parameters/DirectorySearch"
+        - name: role
+          in: query
+          description: Delegable global role to query eligible candidates for. Defaults to membership_admin.
+          schema:
+            $ref: "#/components/schemas/DelegableRBACRole"
         - $ref: "#/components/parameters/DirectoryCursor"
         - $ref: "#/components/parameters/AdminPageLimit"
       responses:
@@ -1834,6 +1849,906 @@ paths:
           $ref: "#/components/responses/TooLarge"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /api/v1/activities:
+    get:
+      operationId: listPublicActivities
+      summary: List published, completed, and archived activities visible to the viewer
+      security:
+        - {}
+        - sessionCookie: []
+      parameters:
+        - name: scope
+          in: query
+          schema: { type: string, enum: [upcoming, ongoing, past, all] }
+        - name: category
+          in: query
+          schema: { $ref: "#/components/schemas/ActivityCategory" }
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 64 }
+        - name: featured
+          in: query
+          schema: { type: boolean }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [starts_asc, starts_desc] }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100 }
+      responses:
+        "200":
+          description: Visible activity summaries.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivitySummaryList" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/activities/{slug}:
+    get:
+      operationId: getPublicActivity
+      summary: Read full detail for a visible activity by slug
+      security:
+        - {}
+        - sessionCookie: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string, minLength: 3, maxLength: 80 }
+      responses:
+        "200":
+          description: Activity detail with visibility-filtered online URL and caller participation state.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityDetail" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/activities/{id}/register:
+    post:
+      operationId: registerForActivity
+      summary: Register or join the waitlist for an activity
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "201":
+          description: Registration or waitlist entry created.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityRegistration" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/ActivityError" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "409": { $ref: "#/components/responses/ActivityError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    delete:
+      operationId: cancelActivityRegistration
+      summary: Cancel caller registration and promote the next waitlisted member if applicable
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Updated cancelled registration.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityRegistration" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "409": { $ref: "#/components/responses/ActivityError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/activities/pulse/context:
+    post:
+      operationId: resolvePulseContext
+      summary: Read-only lookup of XCA Pulse check-in context without side effects
+      security:
+        - {}
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PulseContextRequest" }
+      responses:
+        "200":
+          description: Current check-in context and challenge validity.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PulseScanContext" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/activities/pulse/checkin:
+    post:
+      operationId: submitPulseCheckIn
+      summary: Submit an explicit XCA Pulse check-in using a dynamic QR challenge or manual code
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PulseCheckInRequest" }
+      responses:
+        "201":
+          description: Check-in recorded and updated Activity Pass returned.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityPass" }
+        "400": { $ref: "#/components/responses/ActivityError" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/ActivityError" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "409": { $ref: "#/components/responses/ActivityError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/activities/{id}/pulse/display:
+    get:
+      operationId: getPulseDisplay
+      summary: Read-only projection display state authenticated by a display token header or organizer session
+      security:
+        - {}
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: checkpoint_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: X-XCA-Pulse-Display
+          in: header
+          schema: { type: string }
+      responses:
+        "200":
+          description: Projection display payload containing only public metadata, live challenge, and aggregate statistics.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PulseDisplayState" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/ActivityError" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/activities/step-up/options:
+    post:
+      operationId: activityStepUpOptions
+      summary: Issue target-bound step-up options for high-risk activity operations or Passkey-enhanced check-in
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityStepUpRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/BoundStepUpOptions" }
+        "400": { $ref: "#/components/responses/ActivityError" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/ActivityError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/activities/step-up/verify:
+    post:
+      operationId: activityStepUpVerify
+      summary: Verify a Passkey assertion for a target-bound activity step-up challenge
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityStepUpVerify" }
+      responses:
+        "204":
+          description: Bound step-up proof verified.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+        "400": { $ref: "#/components/responses/ActivityError" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/ActivityError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/account/activities/passport:
+    get:
+      operationId: getMyActivityPassport
+      summary: Read the caller's Activity Passport with real registrations, attendance marks, and summary counts
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+      responses:
+        "200":
+          description: Personal Activity Passport.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PassportSummary" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/account/activities/{id}/pass:
+    get:
+      operationId: getMyActivityPass
+      summary: Read the caller's Portal-verifiable Activity Pass for a specific activity
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Activity Pass reflecting live server attendance state.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityPass" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities:
+    get:
+      operationId: listAdminActivities
+      summary: List activities manageable by the caller (global activity_admin or assigned organizer)
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/ActivityStatus" }
+        - name: category
+          in: query
+          schema: { $ref: "#/components/schemas/ActivityCategory" }
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 64 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100 }
+      responses:
+        "200":
+          description: Manageable activity summaries.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivitySummaryList" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      operationId: createAdminActivity
+      summary: Create a new draft activity with a default check-in checkpoint
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityInput" }
+      responses:
+        "201":
+          description: Created draft activity.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityDetail" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "409": { $ref: "#/components/responses/ActivityError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/audit:
+    get:
+      operationId: listActivityAudit
+      summary: List activity domain audit events
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: activity_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: operation
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100 }
+      responses:
+        "200":
+          description: Activity audit events.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityAuditPage" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}:
+    get:
+      operationId: getAdminActivity
+      summary: Read full administrative detail for an activity
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Administrative activity detail.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityDetail" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    put:
+      operationId: updateAdminActivity
+      summary: Update an activity with optimistic version checking
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityUpdateInput" }
+      responses:
+        "200":
+          description: Updated activity detail.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityDetail" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "409": { $ref: "#/components/responses/ActivityError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}/publish:
+    post:
+      operationId: publishAdminActivity
+      summary: Publish a draft activity
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityVersionRequest" }
+      responses:
+        "200":
+          description: Published activity.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityDetail" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "409": { $ref: "#/components/responses/ActivityError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}/complete:
+    post:
+      operationId: completeAdminActivity
+      summary: Mark a published activity completed and close active Pulse sessions
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityVersionRequest" }
+      responses:
+        "200":
+          description: Completed activity.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityDetail" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "409": { $ref: "#/components/responses/ActivityError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}/cancel:
+    post:
+      operationId: cancelAdminActivity
+      summary: Cancel a published activity with bound step-up confirmation
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityStepUpLifecycleRequest" }
+      responses:
+        "200":
+          description: Cancelled activity.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityDetail" }
+        "400": { $ref: "#/components/responses/ActivityError" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "409": { $ref: "#/components/responses/ActivityError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}/archive:
+    post:
+      operationId: archiveAdminActivity
+      summary: Archive a completed or cancelled activity with bound step-up confirmation
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityStepUpLifecycleRequest" }
+      responses:
+        "200":
+          description: Archived activity.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityDetail" }
+        "400": { $ref: "#/components/responses/ActivityError" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "409": { $ref: "#/components/responses/ActivityError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}/organizers:
+    post:
+      operationId: addActivityOrganizer
+      summary: Assign an active member as organizer for a specific activity
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityOrganizerAddRequest" }
+      responses:
+        "201":
+          description: Organizer assigned.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityOrganizer" }
+        "400": { $ref: "#/components/responses/ActivityError" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/ActivityError" }
+        "409": { $ref: "#/components/responses/ActivityError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}/organizers/{userId}:
+    delete:
+      operationId: revokeActivityOrganizer
+      summary: Revoke an organizer assignment for a specific activity
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityReasonStepUpRequest" }
+      responses:
+        "204":
+          description: Organizer revoked.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+        "400": { $ref: "#/components/responses/ActivityError" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}/checkpoints:
+    post:
+      operationId: createActivityCheckpoint
+      summary: Create a Pulse check-in, checkpoint, or check-out node for an activity
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityCheckpointInput" }
+      responses:
+        "201":
+          description: Checkpoint created.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityCheckpoint" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}/checkpoints/{checkpointId}:
+    put:
+      operationId: updateActivityCheckpoint
+      summary: Update a Pulse checkpoint configuration
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: checkpointId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityCheckpointInput" }
+      responses:
+        "200":
+          description: Checkpoint updated.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityCheckpoint" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}/registrations:
+    get:
+      operationId: listActivityRegistrations
+      summary: List registrations for an activity
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/RegistrationStatus" }
+      responses:
+        "200":
+          description: Activity registrations.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminRegistrationList" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}/registrations/{userId}:
+    put:
+      operationId: adjustActivityRegistration
+      summary: Adjust a participant's registration status with audit trail
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminRegistrationAdjustRequest" }
+      responses:
+        "200":
+          description: Adjusted registration.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminActivityRegistration" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "409": { $ref: "#/components/responses/ActivityError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}/pulse:
+    get:
+      operationId: getPulseConsole
+      summary: Read live XCA Pulse console state for an activity
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: checkpoint_id
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Live Pulse console state.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PulseConsoleState" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}/pulse/checkpoints/{checkpointId}/{action}:
+    post:
+      operationId: controlPulseSession
+      summary: Open, pause, resume, or close a Pulse check-in session for a checkpoint
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: checkpointId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: action
+          in: path
+          required: true
+          schema: { type: string, enum: [open, pause, resume, close] }
+      responses:
+        "200":
+          description: Updated Pulse session.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PulseSession" }
+        "201":
+          description: Opened Pulse session.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PulseSession" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "409": { $ref: "#/components/responses/ActivityError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}/pulse/projection-token:
+    post:
+      operationId: rotatePulseProjectionToken
+      summary: Issue or rotate the read-only Pulse projection display token (shown once)
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "201":
+          description: Newly issued read-only projection display token.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PulseProjectionTokenResponse" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    delete:
+      operationId: revokePulseProjectionToken
+      summary: Revoke the active Pulse projection display token
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Projection display token revoked.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}/attendance/manual:
+    post:
+      operationId: manualActivityAttendance
+      summary: Record an audited manual check-in with bound step-up confirmation
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ManualAttendanceRequest" }
+      responses:
+        "201":
+          description: Manual attendance recorded.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AttendanceRecord" }
+        "400": { $ref: "#/components/responses/ActivityError" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "409": { $ref: "#/components/responses/ActivityError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}/attendance/{attendanceId}/revoke:
+    post:
+      operationId: revokeActivityAttendance
+      summary: Soft-revoke an attendance record while preserving immutable history
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: attendanceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityReasonStepUpRequest" }
+      responses:
+        "200":
+          description: Revoked attendance record.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AttendanceRecord" }
+        "400": { $ref: "#/components/responses/ActivityError" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activities/{id}/export:
+    get:
+      operationId: exportActivityCSV
+      summary: Download an audited, formula-safe CSV export scoped to a single activity
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: kind
+          in: query
+          required: true
+          schema: { type: string, enum: [registrations, attendance, summary] }
+      responses:
+        "200":
+          description: Formula-safe CSV export.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content:
+            text/csv:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 components:
   securitySchemes:
     sessionCookie:
@@ -2388,7 +3303,10 @@ components:
             - type: "null"
     RBACRole:
       type: string
-      enum: [access_admin, membership_admin]
+      enum: [access_admin, membership_admin, activity_admin]
+    DelegableRBACRole:
+      type: string
+      enum: [membership_admin, activity_admin]
     RBACPermission:
       type: string
       enum:
@@ -2405,6 +3323,11 @@ components:
           rbac.assignment.revoke,
           audit.membership.read,
           audit.rbac.read,
+          activity.manage,
+          activity.publish,
+          activity.registration.manage,
+          activity.attendance.manage,
+          activity.audit.read,
         ]
     RBACScope:
       type: object
@@ -2502,7 +3425,7 @@ components:
       required: [user_id, role, scope]
       properties:
         user_id: { type: string, format: uuid }
-        role: { type: string, const: membership_admin }
+        role: { $ref: "#/components/schemas/DelegableRBACRole" }
         scope: { type: string, const: global }
     RBACRevokeTarget:
       type: object
@@ -2516,7 +3439,7 @@ components:
       required: [user_id, role, scope, reason, step_up_id]
       properties:
         user_id: { type: string, format: uuid }
-        role: { type: string, const: membership_admin }
+        role: { $ref: "#/components/schemas/DelegableRBACRole" }
         scope: { type: string, const: global }
         reason: { type: string, minLength: 1, maxLength: 240 }
         step_up_id: { $ref: "#/components/schemas/PasskeyBase64url" }
@@ -3148,7 +4071,886 @@ components:
             code:
               type: string
               enum: [service_unavailable]
+    ActivityCategory:
+      type: string
+      enum: [tech_talk, workshop, competition, club_meeting, joint_event, other]
+    ActivityFormat:
+      type: string
+      enum: [offline, online, hybrid]
+    ActivityVisibility:
+      type: string
+      enum: [public, authenticated, member]
+    ActivityEligibility:
+      type: string
+      enum: [authenticated, active_member]
+    ActivityOnlineAccessPolicy:
+      type: string
+      enum: [public, authenticated, registered]
+    ActivityStatus:
+      type: string
+      enum: [draft, published, completed, cancelled, archived]
+    RegistrationStatus:
+      type: string
+      enum: [registered, waitlisted, cancelled, rejected]
+    CheckpointKind:
+      type: string
+      enum: [check_in, checkpoint, check_out]
+    PulseSessionStatus:
+      type: string
+      enum: [open, paused, closed]
+    AttendanceMethod:
+      type: string
+      enum: [qr, code, qr_passkey, code_passkey, manual]
+    ActivitySpeaker:
+      type: object
+      additionalProperties: false
+      required: [name, role, bio]
+      properties:
+        name: { type: string }
+        role: { type: string }
+        bio: { type: string }
+    ActivityAgendaItem:
+      type: object
+      additionalProperties: false
+      required: [time, title, speaker, description]
+      properties:
+        time: { type: string }
+        title: { type: string }
+        speaker: { type: string }
+        description: { type: string }
+    ActivityResourceLink:
+      type: object
+      additionalProperties: false
+      required: [title, url, kind]
+      properties:
+        title: { type: string }
+        url: { type: string }
+        kind: { type: string }
+    ActivityOrganizer:
+      type: object
+      additionalProperties: false
+      required: [id, user_id, login_name, display_name, assigned_at]
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        login_name: { type: string }
+        display_name: { type: string }
+        assigned_at: { type: string, format: date-time }
+    ActivityCheckpoint:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          activity_id,
+          kind,
+          title,
+          sort_order,
+          required_for_completion,
+          allow_qr,
+          allow_code,
+          require_passkey,
+          require_registration,
+          rotation_seconds,
+          grace_seconds,
+          opens_at,
+          closes_at,
+          late_after,
+          session_status,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        activity_id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/CheckpointKind" }
+        title: { type: string }
+        sort_order: { type: integer }
+        required_for_completion: { type: boolean }
+        allow_qr: { type: boolean }
+        allow_code: { type: boolean }
+        require_passkey: { type: boolean }
+        require_registration: { type: boolean }
+        rotation_seconds: { type: integer }
+        grace_seconds: { type: integer }
+        opens_at: { type: [string, "null"], format: date-time }
+        closes_at: { type: [string, "null"], format: date-time }
+        late_after: { type: [string, "null"], format: date-time }
+        session_status: { type: [string, "null"], enum: [open, paused, closed, null] }
+    ActivityCheckpointInput:
+      type: object
+      additionalProperties: false
+      required: [kind, title, allow_qr, allow_code]
+      properties:
+        kind: { $ref: "#/components/schemas/CheckpointKind" }
+        title: { type: string }
+        sort_order: { type: integer }
+        required_for_completion: { type: boolean }
+        allow_qr: { type: boolean }
+        allow_code: { type: boolean }
+        require_passkey: { type: boolean }
+        require_registration: { type: boolean }
+        rotation_seconds: { type: integer, minimum: 15, maximum: 120 }
+        grace_seconds: { type: integer, minimum: 0, maximum: 30 }
+        opens_at: { type: [string, "null"], format: date-time }
+        closes_at: { type: [string, "null"], format: date-time }
+        late_after: { type: [string, "null"], format: date-time }
+    CheckpointMark:
+      type: object
+      additionalProperties: false
+      required:
+        [checkpoint_id, kind, title, required, status, verification_method, checked_in_at, is_late]
+      properties:
+        checkpoint_id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/CheckpointKind" }
+        title: { type: string }
+        required: { type: boolean }
+        status: { type: string, enum: [valid, revoked, pending] }
+        verification_method:
+          { type: [string, "null"], enum: [qr, code, qr_passkey, code_passkey, manual, null] }
+        checked_in_at: { type: [string, "null"], format: date-time }
+        is_late: { type: boolean }
+    ActivityRegistration:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          activity_id,
+          user_id,
+          status,
+          waitlist_position,
+          registered_at,
+          promoted_at,
+          cancelled_at,
+          note,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        activity_id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/RegistrationStatus" }
+        waitlist_position: { type: [integer, "null"] }
+        registered_at: { type: string, format: date-time }
+        promoted_at: { type: [string, "null"], format: date-time }
+        cancelled_at: { type: [string, "null"], format: date-time }
+        note: { type: [string, "null"] }
+    AdminActivityRegistration:
+      allOf:
+        - $ref: "#/components/schemas/ActivityRegistration"
+        - type: object
+          required: [login_name, display_name, attendance_count]
+          properties:
+            login_name: { type: string }
+            display_name: { type: string }
+            attendance_count: { type: integer }
+    AdminRegistrationList:
+      type: object
+      additionalProperties: false
+      required: [registrations]
+      properties:
+        registrations:
+          type: array
+          items: { $ref: "#/components/schemas/AdminActivityRegistration" }
+    AdminRegistrationAdjustRequest:
+      type: object
+      additionalProperties: false
+      required: [status, reason]
+      properties:
+        status: { $ref: "#/components/schemas/RegistrationStatus" }
+        reason: { type: string, minLength: 1, maxLength: 240 }
+    ActivitySummary:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          slug,
+          title,
+          summary,
+          cover_url,
+          category,
+          department_slug,
+          organizer_label,
+          format,
+          location,
+          starts_at,
+          ends_at,
+          registration_opens_at,
+          registration_closes_at,
+          visibility,
+          eligibility,
+          featured,
+          capacity,
+          waitlist_enabled,
+          status,
+          version,
+          registered_count,
+          waitlisted_count,
+          registration_open,
+          ongoing,
+          pulse_open,
+          my_registration_status,
+          can_manage,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        cover_url: { type: [string, "null"] }
+        category: { $ref: "#/components/schemas/ActivityCategory" }
+        department_slug: { type: [string, "null"] }
+        organizer_label: { type: string }
+        format: { $ref: "#/components/schemas/ActivityFormat" }
+        location: { type: string }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        registration_opens_at: { type: [string, "null"], format: date-time }
+        registration_closes_at: { type: [string, "null"], format: date-time }
+        visibility: { $ref: "#/components/schemas/ActivityVisibility" }
+        eligibility: { $ref: "#/components/schemas/ActivityEligibility" }
+        featured: { type: boolean }
+        capacity: { type: [integer, "null"] }
+        waitlist_enabled: { type: boolean }
+        status: { $ref: "#/components/schemas/ActivityStatus" }
+        version: { type: integer }
+        registered_count: { type: integer }
+        waitlisted_count: { type: integer }
+        registration_open: { type: boolean }
+        ongoing: { type: boolean }
+        pulse_open: { type: boolean }
+        my_registration_status:
+          { type: [string, "null"], enum: [registered, waitlisted, cancelled, rejected, null] }
+        can_manage: { type: boolean }
+    ActivitySummaryList:
+      type: object
+      additionalProperties: false
+      required: [activities]
+      properties:
+        activities:
+          type: array
+          items: { $ref: "#/components/schemas/ActivitySummary" }
+    ActivityDetail:
+      allOf:
+        - $ref: "#/components/schemas/ActivitySummary"
+        - type: object
+          required:
+            [
+              description_md,
+              speakers,
+              online_url,
+              online_access_policy,
+              agenda,
+              resources,
+              recap_md,
+              checkpoints,
+              my_attendance_count,
+              my_completed,
+              published_at,
+              completed_at,
+              cancelled_at,
+              archived_at,
+              created_at,
+              updated_at,
+              attendance_count,
+              eligible_for_register,
+              my_registration,
+              my_checkpoints,
+            ]
+          properties:
+            description_md: { type: string }
+            speakers: { type: array, items: { $ref: "#/components/schemas/ActivitySpeaker" } }
+            online_url: { type: [string, "null"] }
+            online_access_policy: { $ref: "#/components/schemas/ActivityOnlineAccessPolicy" }
+            agenda: { type: array, items: { $ref: "#/components/schemas/ActivityAgendaItem" } }
+            resources: { type: array, items: { $ref: "#/components/schemas/ActivityResourceLink" } }
+            recap_md: { type: string }
+            checkpoints: { type: array, items: { $ref: "#/components/schemas/ActivityCheckpoint" } }
+            organizers: { type: array, items: { $ref: "#/components/schemas/ActivityOrganizer" } }
+            my_attendance_count: { type: integer }
+            my_completed: { type: boolean }
+            has_projection_token: { type: boolean }
+            projection_expires_at: { type: [string, "null"], format: date-time }
+            published_at: { type: [string, "null"], format: date-time }
+            completed_at: { type: [string, "null"], format: date-time }
+            cancelled_at: { type: [string, "null"], format: date-time }
+            archived_at: { type: [string, "null"], format: date-time }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+            attendance_count: { type: integer }
+            eligible_for_register: { type: boolean }
+            my_registration:
+              anyOf:
+                - $ref: "#/components/schemas/ActivityRegistration"
+                - type: "null"
+            my_checkpoints: { type: array, items: { $ref: "#/components/schemas/CheckpointMark" } }
+    ActivityInput:
+      type: object
+      additionalProperties: false
+      required: [slug, title, category, format, starts_at, ends_at, visibility, eligibility]
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        description_md: { type: string }
+        cover_url: { type: [string, "null"] }
+        category: { $ref: "#/components/schemas/ActivityCategory" }
+        department_slug: { type: [string, "null"] }
+        organizer_label: { type: string }
+        speakers: { type: array, items: { $ref: "#/components/schemas/ActivitySpeaker" } }
+        format: { $ref: "#/components/schemas/ActivityFormat" }
+        location: { type: string }
+        online_url: { type: [string, "null"] }
+        online_access_policy: { $ref: "#/components/schemas/ActivityOnlineAccessPolicy" }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        registration_opens_at: { type: [string, "null"], format: date-time }
+        registration_closes_at: { type: [string, "null"], format: date-time }
+        visibility: { $ref: "#/components/schemas/ActivityVisibility" }
+        eligibility: { $ref: "#/components/schemas/ActivityEligibility" }
+        featured: { type: boolean }
+        capacity: { type: [integer, "null"] }
+        waitlist_enabled: { type: boolean }
+        agenda: { type: array, items: { $ref: "#/components/schemas/ActivityAgendaItem" } }
+        resources: { type: array, items: { $ref: "#/components/schemas/ActivityResourceLink" } }
+        recap_md: { type: string }
+    ActivityUpdateInput:
+      allOf:
+        - $ref: "#/components/schemas/ActivityInput"
+        - type: object
+          required: [version]
+          properties:
+            version: { type: integer, minimum: 1 }
+    ActivityVersionRequest:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: { type: integer, minimum: 1 }
+    ActivityStepUpLifecycleRequest:
+      type: object
+      additionalProperties: false
+      required: [version, reason, step_up_id]
+      properties:
+        version: { type: integer, minimum: 1 }
+        reason: { type: string, minLength: 1, maxLength: 240 }
+        step_up_id: { $ref: "#/components/schemas/PasskeyBase64url" }
+    ActivityOrganizerAddRequest:
+      type: object
+      additionalProperties: false
+      required: [user_id, reason, step_up_id]
+      properties:
+        user_id: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 240 }
+        step_up_id: { $ref: "#/components/schemas/PasskeyBase64url" }
+    ActivityReasonStepUpRequest:
+      type: object
+      additionalProperties: false
+      required: [reason, step_up_id]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 240 }
+        step_up_id: { $ref: "#/components/schemas/PasskeyBase64url" }
+    ManualAttendanceRequest:
+      type: object
+      additionalProperties: false
+      required: [checkpoint_id, user_id, is_late, reason, step_up_id]
+      properties:
+        checkpoint_id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        is_late: { type: boolean }
+        reason: { type: string, minLength: 1, maxLength: 240 }
+        step_up_id: { $ref: "#/components/schemas/PasskeyBase64url" }
+    AttendanceRecord:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          activity_id,
+          checkpoint_id,
+          checkpoint_title,
+          checkpoint_kind,
+          user_id,
+          login_name,
+          display_name,
+          status,
+          verification_method,
+          is_late,
+          checked_in_at,
+          override_reason,
+          revoked_at,
+          revoke_reason,
+          supersedes_id,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        activity_id: { type: string, format: uuid }
+        checkpoint_id: { type: string, format: uuid }
+        checkpoint_title: { type: string }
+        checkpoint_kind: { $ref: "#/components/schemas/CheckpointKind" }
+        user_id: { type: string, format: uuid }
+        login_name: { type: string }
+        display_name: { type: string }
+        status: { type: string, enum: [valid, revoked] }
+        verification_method: { $ref: "#/components/schemas/AttendanceMethod" }
+        is_late: { type: boolean }
+        checked_in_at: { type: string, format: date-time }
+        override_reason: { type: [string, "null"] }
+        revoked_at: { type: [string, "null"], format: date-time }
+        revoke_reason: { type: [string, "null"] }
+        supersedes_id: { type: [string, "null"], format: uuid }
+    PulseSession:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          activity_id,
+          checkpoint_id,
+          status,
+          rotation_seconds,
+          grace_seconds,
+          opened_at,
+          paused_at,
+          closed_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        activity_id: { type: string, format: uuid }
+        checkpoint_id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/PulseSessionStatus" }
+        rotation_seconds: { type: integer }
+        grace_seconds: { type: integer }
+        opened_at: { type: string, format: date-time }
+        paused_at: { type: [string, "null"], format: date-time }
+        closed_at: { type: [string, "null"], format: date-time }
+    PulseLiveChallenge:
+      type: object
+      additionalProperties: false
+      required:
+        [sequence_no, qr_url, manual_code, issued_at, expires_at, grace_until, rotation_seconds]
+      properties:
+        sequence_no: { type: integer }
+        qr_url: { type: string }
+        manual_code: { type: string }
+        issued_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        grace_until: { type: string, format: date-time }
+        rotation_seconds: { type: integer }
+    PulseStats:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          registered_count,
+          eligible_count,
+          checked_in_count,
+          pending_count,
+          late_count,
+          absent_count,
+          revoked_count,
+          attendance_rate,
+        ]
+      properties:
+        registered_count: { type: integer }
+        eligible_count: { type: [integer, "null"] }
+        checked_in_count: { type: integer }
+        pending_count: { type: [integer, "null"] }
+        late_count: { type: integer }
+        absent_count: { type: [integer, "null"] }
+        revoked_count: { type: integer }
+        attendance_rate: { type: [number, "null"] }
+    PulseConsoleState:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          activity_id,
+          activity_slug,
+          activity_title,
+          activity_status,
+          server_now,
+          checkpoints,
+          active_checkpoint_id,
+          session,
+          challenge,
+          stats,
+          has_projection_token,
+          projection_expires_at,
+          attendance,
+        ]
+      properties:
+        activity_id: { type: string, format: uuid }
+        activity_slug: { type: string }
+        activity_title: { type: string }
+        activity_status: { $ref: "#/components/schemas/ActivityStatus" }
+        server_now: { type: string, format: date-time }
+        checkpoints: { type: array, items: { $ref: "#/components/schemas/ActivityCheckpoint" } }
+        active_checkpoint_id: { type: string }
+        session:
+          anyOf:
+            - $ref: "#/components/schemas/PulseSession"
+            - type: "null"
+        challenge:
+          anyOf:
+            - $ref: "#/components/schemas/PulseLiveChallenge"
+            - type: "null"
+        stats: { $ref: "#/components/schemas/PulseStats" }
+        has_projection_token: { type: boolean }
+        projection_expires_at: { type: [string, "null"], format: date-time }
+        attendance: { type: array, items: { $ref: "#/components/schemas/AttendanceRecord" } }
+    PulseDisplayState:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          activity_id,
+          activity_slug,
+          activity_title,
+          activity_status,
+          category,
+          location,
+          starts_at,
+          ends_at,
+          checkpoint_id,
+          checkpoint_title,
+          checkpoint_kind,
+          session_status,
+          server_now,
+          challenge,
+          stats,
+        ]
+      properties:
+        activity_id: { type: string, format: uuid }
+        activity_slug: { type: string }
+        activity_title: { type: string }
+        activity_status: { $ref: "#/components/schemas/ActivityStatus" }
+        category: { $ref: "#/components/schemas/ActivityCategory" }
+        location: { type: string }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        checkpoint_id: { type: string }
+        checkpoint_title: { type: string }
+        checkpoint_kind: { type: string }
+        session_status: { $ref: "#/components/schemas/PulseSessionStatus" }
+        server_now: { type: string, format: date-time }
+        token_expires_at: { type: [string, "null"], format: date-time }
+        challenge:
+          anyOf:
+            - $ref: "#/components/schemas/PulseLiveChallenge"
+            - type: "null"
+        stats: { $ref: "#/components/schemas/PulseStats" }
+    PulseProjectionTokenResponse:
+      type: object
+      additionalProperties: false
+      required: [display_token, expires_at]
+      properties:
+        display_token: { type: string }
+        expires_at: { type: string, format: date-time }
+    PulseContextRequest:
+      type: object
+      additionalProperties: false
+      required: [slug]
+      properties:
+        slug: { type: string }
+        checkpoint_id: { type: string }
+        qr_token: { type: string }
+        code: { type: string }
+    PulseScanContext:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          activity_id,
+          activity_slug,
+          activity_title,
+          activity_status,
+          category,
+          location,
+          starts_at,
+          ends_at,
+          checkpoint_id,
+          checkpoint_title,
+          checkpoint_kind,
+          session_status,
+          allow_qr,
+          allow_code,
+          require_passkey,
+          require_registration,
+          authenticated,
+          user_display_name,
+          user_login_name,
+          my_registration_status,
+          eligible,
+          already_checked_in,
+          challenge_valid,
+          expires_at,
+          server_now,
+        ]
+      properties:
+        activity_id: { type: string, format: uuid }
+        activity_slug: { type: string }
+        activity_title: { type: string }
+        activity_status: { $ref: "#/components/schemas/ActivityStatus" }
+        category: { $ref: "#/components/schemas/ActivityCategory" }
+        location: { type: string }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        checkpoint_id: { type: string, format: uuid }
+        checkpoint_title: { type: string }
+        checkpoint_kind: { $ref: "#/components/schemas/CheckpointKind" }
+        session_status: { $ref: "#/components/schemas/PulseSessionStatus" }
+        allow_qr: { type: boolean }
+        allow_code: { type: boolean }
+        require_passkey: { type: boolean }
+        require_registration: { type: boolean }
+        authenticated: { type: boolean }
+        user_display_name: { type: [string, "null"] }
+        user_login_name: { type: [string, "null"] }
+        my_registration_status: { type: [string, "null"] }
+        eligible: { type: boolean }
+        already_checked_in: { type: boolean }
+        challenge_valid: { type: boolean }
+        expires_at: { type: [string, "null"], format: date-time }
+        server_now: { type: string, format: date-time }
+    PulseCheckInRequest:
+      type: object
+      additionalProperties: false
+      required: [activity_id, checkpoint_id]
+      properties:
+        activity_id: { type: string, format: uuid }
+        checkpoint_id: { type: string, format: uuid }
+        qr_token: { type: string }
+        code: { type: string }
+        step_up_id: { type: string }
+    ActivityStepUpTarget:
+      type: object
+      additionalProperties: false
+      required: [activity_id]
+      properties:
+        activity_id: { type: string, format: uuid }
+        version: { type: integer }
+        action: { type: string }
+        user_id: { type: string, format: uuid }
+        checkpoint_id: { type: string, format: uuid }
+        attendance_id: { type: string, format: uuid }
+        is_late: { type: boolean }
+        reason: { type: string }
+        qr_token: { type: string }
+        code: { type: string }
+    ActivityStepUpRequest:
+      type: object
+      additionalProperties: false
+      required: [purpose, method, target]
+      properties:
+        purpose:
+          type: string
+          enum:
+            [
+              activity_cancel,
+              activity_archive,
+              activity_organizer,
+              activity_attendance_override,
+              activity_checkin,
+            ]
+        method: { type: string, enum: [passkey, email_otp] }
+        target: { $ref: "#/components/schemas/ActivityStepUpTarget" }
+    ActivityStepUpVerify:
+      type: object
+      additionalProperties: false
+      required: [purpose, flow_id, target, credential]
+      properties:
+        purpose:
+          type: string
+          enum:
+            [
+              activity_cancel,
+              activity_archive,
+              activity_organizer,
+              activity_attendance_override,
+              activity_checkin,
+            ]
+        flow_id: { $ref: "#/components/schemas/PasskeyBase64url" }
+        target: { $ref: "#/components/schemas/ActivityStepUpTarget" }
+        credential: { $ref: "#/components/schemas/PasskeyAssertionCredential" }
+    ActivityPass:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          activity_id,
+          activity_slug,
+          activity_title,
+          category,
+          location,
+          starts_at,
+          ends_at,
+          activity_status,
+          user_id,
+          display_name,
+          login_name,
+          registration_status,
+          completed,
+          required_count,
+          completed_count,
+          first_checked_in_at,
+          checkpoints,
+        ]
+      properties:
+        activity_id: { type: string, format: uuid }
+        activity_slug: { type: string }
+        activity_title: { type: string }
+        category: { $ref: "#/components/schemas/ActivityCategory" }
+        location: { type: string }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        activity_status: { $ref: "#/components/schemas/ActivityStatus" }
+        user_id: { type: string, format: uuid }
+        display_name: { type: string }
+        login_name: { type: string }
+        registration_status: { type: [string, "null"] }
+        completed: { type: boolean }
+        required_count: { type: integer }
+        completed_count: { type: integer }
+        first_checked_in_at: { type: [string, "null"], format: date-time }
+        checkpoints: { type: array, items: { $ref: "#/components/schemas/CheckpointMark" } }
+    PassportItem:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          activity_id,
+          activity_slug,
+          activity_title,
+          category,
+          location,
+          format,
+          starts_at,
+          ends_at,
+          activity_status,
+          registration_status,
+          waitlist_position,
+          registered_at,
+          completed,
+          required_count,
+          completed_count,
+          checkpoints,
+          upcoming,
+        ]
+      properties:
+        activity_id: { type: string, format: uuid }
+        activity_slug: { type: string }
+        activity_title: { type: string }
+        category: { $ref: "#/components/schemas/ActivityCategory" }
+        location: { type: string }
+        format: { $ref: "#/components/schemas/ActivityFormat" }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        activity_status: { $ref: "#/components/schemas/ActivityStatus" }
+        registration_status: { type: [string, "null"] }
+        waitlist_position: { type: [integer, "null"] }
+        registered_at: { type: [string, "null"], format: date-time }
+        completed: { type: boolean }
+        required_count: { type: integer }
+        completed_count: { type: integer }
+        checkpoints: { type: array, items: { $ref: "#/components/schemas/CheckpointMark" } }
+        upcoming: { type: boolean }
+    PassportSummary:
+      type: object
+      additionalProperties: false
+      required:
+        [total_registered, total_waitlisted, total_attended, total_completed, upcoming_count, items]
+      properties:
+        total_registered: { type: integer }
+        total_waitlisted: { type: integer }
+        total_attended: { type: integer }
+        total_completed: { type: integer }
+        upcoming_count: { type: integer }
+        items: { type: array, items: { $ref: "#/components/schemas/PassportItem" } }
+    ActivityAuditEvent:
+      type: object
+      additionalProperties: false
+      required:
+        [
+          id,
+          occurred_at,
+          correlation_id,
+          operation,
+          actor_source,
+          actor_id,
+          activity_id,
+          target_type,
+          target_id,
+          target_user_id,
+          before_state,
+          after_state,
+          reason,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        occurred_at: { type: string, format: date-time }
+        correlation_id: { type: string, format: uuid }
+        operation: { type: string }
+        actor_source: { type: string, enum: [web, system] }
+        actor_id: { type: [string, "null"], format: uuid }
+        activity_id: { type: string, format: uuid }
+        target_type: { type: string }
+        target_id: { type: [string, "null"], format: uuid }
+        target_user_id: { type: [string, "null"], format: uuid }
+        before_state: { type: [string, "null"] }
+        after_state: { type: string }
+        reason: { type: [string, "null"] }
+    ActivityAuditPage:
+      type: object
+      additionalProperties: false
+      required: [events]
+      properties:
+        events: { type: array, items: { $ref: "#/components/schemas/ActivityAuditEvent" } }
+    ActivityErrorBody:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code]
+          properties:
+            code:
+              type: string
+              enum:
+                [
+                  invalid_request,
+                  authentication_required,
+                  permission_denied,
+                  not_eligible,
+                  recent_otp_required,
+                  activity_not_found,
+                  version_conflict,
+                  activity_full,
+                  registration_closed,
+                  already_checked_in,
+                  activity_conflict,
+                  invalid_or_expired_challenge,
+                  passkey_required,
+                  invalid_or_expired_step_up,
+                  rate_limited,
+                  service_unavailable,
+                ]
   responses:
+    ActivityNotFound:
+      description: Activity, checkpoint, registration, or record was not found or is not visible.
+      headers:
+        Cache-Control: { $ref: "#/components/headers/NoStore" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ActivityErrorBody" }
+    ActivityError:
+      description: Activity domain or Pulse validation error.
+      headers:
+        Cache-Control: { $ref: "#/components/headers/NoStore" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ActivityErrorBody" }
     BoundStepUpOptions:
       description: A Passkey challenge or, when explicitly requested, a single-use proof of recent OTP verification.
       headers:

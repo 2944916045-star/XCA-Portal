@@ -4,6 +4,7 @@
   "admin.members": "Members",
   "admin.roles": "Roles",
   "admin.invitations": "Invitations",
+  "admin.activities": "Activities",
   "adminOverview.activeInvitations": "Active invitations",
   "admin.audit": "Audit log",
   "admin.nav": "Administration navigation",

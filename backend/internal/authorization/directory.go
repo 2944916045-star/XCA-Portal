@@ -86,7 +86,7 @@ func (s *Service) Assignments(ctx context.Context, token string, filter Filter) 
 }
 
 func validFilter(filter Filter) bool {
-	if filter.Limit < 1 || filter.Limit > 100 || (filter.Role != "" && filter.Role != AccessAdmin && filter.Role != MembershipAdmin) {
+	if filter.Limit < 1 || filter.Limit > 100 || (filter.Role != "" && filter.Role != AccessAdmin && filter.Role != MembershipAdmin && filter.Role != ActivityAdmin) {
 		return false
 	}
 	for _, value := range []string{filter.UserID, filter.Cursor} {

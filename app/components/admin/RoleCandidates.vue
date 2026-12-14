@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { UiButton, UiCard, UiField, UiSearchBox, UiTable } from "@neoverse-ui/vue";
+import { UiButton, UiCard, UiField, UiSearchBox, UiSelect, UiTable } from "@neoverse-ui/vue";
 import { computed, ref, watch } from "vue";
 import { useSiteLocale } from "~/composables/useSiteLocale";
 import { useAdmin } from "~/features/admin/context";
 import type { RoleSelection } from "~/features/admin/role-change";
 import { useRolePage } from "~/features/admin/role-paging";
 import { parseRoleCandidates } from "~/features/admin/role-records";
+import type { DelegableRole } from "~/features/authorization/assignment-records";
 import RoleReadControls from "./RoleReadControls.vue";
 
 const emit = defineEmits<{ select: [target: RoleSelection]; clear: [] }>();
@@ -13,10 +14,16 @@ const { t } = useSiteLocale();
 const admin = useAdmin();
 const draft = ref("");
 const search = ref("");
+const targetRole = ref<DelegableRole>("membership_admin");
+const delegableOptions = computed(() => [
+  { value: "membership_admin", label: t("accountPermissions.membership_admin") },
+  { value: "activity_admin", label: t("accountPermissions.activity_admin") },
+]);
 const valid = computed(() => /^[^\p{Cc}]{0,64}$/u.test(draft.value.trim()));
 const base = () => {
   if (!admin.can("rbac.assignment.grant")) return;
   const params = new URLSearchParams({ limit: "25" });
+  if (targetRole.value !== "membership_admin") params.set("role", targetRole.value);
   if (search.value) params.set("q", search.value);
   return `/api/v1/rbac/candidates?${params}`;
 };
@@ -36,6 +43,19 @@ function applySearch() {
         <p>{{ t("adminRoles.candidatesHint") }}</p>
       </div>
       <form class="admin-toolbar" @submit.prevent="applySearch">
+        <UiField control-id="role-candidate-target" :label="t('adminRoles.role')">
+          <template #default="{ controlAttrs }">
+            <UiSelect
+              v-bind="controlAttrs"
+              id="role-candidate-target"
+              :model-value="targetRole"
+              :options="delegableOptions"
+              @update:model-value="
+                targetRole = $event === 'activity_admin' ? 'activity_admin' : 'membership_admin'
+              "
+            />
+          </template>
+        </UiField>
         <UiField
           control-id="role-search"
           :label="t('adminRoles.searchLabel')"
@@ -78,6 +98,7 @@ function applySearch() {
                   emit('select', {
                     action: 'grant',
                     userId: row.user_id,
+                    role: targetRole,
                     login: row.login_name,
                     name: row.display_name,
                   })

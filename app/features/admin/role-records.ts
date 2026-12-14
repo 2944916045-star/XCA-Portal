@@ -21,10 +21,15 @@ export const permissionLabels = {
   "rbac.assignment.revoke": "adminRoles.permission.rbac.assignment.revoke",
   "audit.membership.read": "adminRoles.permission.audit.membership.read",
   "audit.rbac.read": "adminRoles.permission.audit.rbac.read",
+  "activity.manage": "adminRoles.permission.activity.manage",
+  "activity.publish": "adminRoles.permission.activity.publish",
+  "activity.registration.manage": "adminRoles.permission.activity.registration.manage",
+  "activity.attendance.manage": "adminRoles.permission.activity.attendance.manage",
+  "activity.audit.read": "adminRoles.permission.activity.audit.read",
 } as const satisfies Record<Permission, string>;
 
 function role(value: unknown): value is Role {
-  return value === "access_admin" || value === "membership_admin";
+  return value === "access_admin" || value === "membership_admin" || value === "activity_admin";
 }
 
 function globalScope(value: unknown) {

@@ -72,6 +72,10 @@ test("PostgreSQL templates protect schema_migrations before default privileges a
   );
   expect(postSql).toContain("ALTER TABLE public.%I OWNER TO %I");
   expect(postSql).toContain("REVOKE ALL ON TABLE public.schema_migrations");
+  expect(postSql).toContain("REVOKE ALL ON TABLE public.activity_audit_events");
+  expect(postSql).toContain(
+    'GRANT SELECT ON TABLE public.activity_audit_events TO "xca_staging_app"',
+  );
 });
 
 test("deployment flags and peer mapping distinguish the OS user and database role", () => {

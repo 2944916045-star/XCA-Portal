@@ -49,12 +49,13 @@ function unavailable(code: AssignmentCode): AssignmentOperation {
 }
 
 function copyIntent(request: AssignmentRequest): AssignmentRequest | undefined {
-  const { userId, action } = request;
+  const { userId, action, role } = request;
   const reason = request.reason.trim();
+  if (role && role !== "membership_admin" && role !== "activity_admin") return;
   if (!isUUID(userId) || !validAdminReason(reason)) return;
-  if (action === "grant") return { action, userId, reason };
+  if (action === "grant") return { action, userId, role, reason };
   if (action === "revoke" && isUUID(request.assignmentId))
-    return { action, userId, reason, assignmentId: request.assignmentId };
+    return { action, userId, role, reason, assignmentId: request.assignmentId };
 }
 
 class Attempt {
@@ -166,7 +167,7 @@ class Attempt {
       ? ({
           ...body,
           user_id: input.userId,
-          role: "membership_admin",
+          role: input.role ?? "membership_admin",
           scope: "global",
         } satisfies components["schemas"]["RBACGrant"])
       : body;

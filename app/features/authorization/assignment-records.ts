@@ -1,9 +1,12 @@
+import type { components } from "../../../backend/api/openapi.generated";
 import { isUUID } from "../../utils/uuid";
 import { type Fetcher, send } from "../auth/session/http";
 
+export type DelegableRole = components["schemas"]["DelegableRBACRole"];
+
 export type AssignmentRequest = Readonly<
-  | { action: "grant"; userId: string; reason: string }
-  | { action: "revoke"; userId: string; assignmentId: string; reason: string }
+  | { action: "grant"; userId: string; role?: DelegableRole; reason: string }
+  | { action: "revoke"; userId: string; role?: DelegableRole; assignmentId: string; reason: string }
 >;
 
 export type AssignmentObservation =
@@ -16,12 +19,12 @@ export function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function assignmentRow(value: unknown, userId: string) {
+function assignmentRow(value: unknown, userId: string, role: DelegableRole) {
   if (
     !record(value) ||
     !isUUID(value.id) ||
     value.user_id !== userId ||
-    value.role !== "membership_admin" ||
+    value.role !== role ||
     !record(value.scope) ||
     value.scope.type !== "global" ||
     Object.keys(value.scope).length !== 1 ||
@@ -33,7 +36,7 @@ function assignmentRow(value: unknown, userId: string) {
 }
 
 export function confirmedAssignment(value: unknown, input: AssignmentRequest, actor: string) {
-  const row = assignmentRow(value, input.userId);
+  const row = assignmentRow(value, input.userId, input.role ?? "membership_admin");
   if (!row || !record(value)) return;
   if (input.action === "grant")
     return row.active &&
@@ -59,9 +62,10 @@ export async function observeAssignment(
   signal: AbortSignal,
   activeOnly: boolean,
 ): Promise<AssignmentObservation> {
+  const role = input.role ?? "membership_admin";
   const query = new URLSearchParams({
     user_id: input.userId,
-    role: "membership_admin",
+    role,
     active_only: String(activeOnly),
     limit: activeOnly ? "1" : "100",
   });
@@ -80,7 +84,7 @@ export async function observeAssignment(
     )
       return { state: "unknown" };
     for (const entry of assignments) {
-      const row = assignmentRow(entry, input.userId);
+      const row = assignmentRow(entry, input.userId, role);
       if (!row || (activeOnly && !row.active)) return { state: "unknown" };
       if (input.action === "grant" || row.id === input.assignmentId)
         return { state: row.active ? "active" : "revoked", assignmentId: row.id };

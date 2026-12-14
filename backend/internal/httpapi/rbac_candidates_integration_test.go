@@ -20,7 +20,9 @@ func TestRBACCandidatesHTTPBoundsAndAccess(t *testing.T) {
 	f.request(t, f.manager, f.managerID, "GET", candidatePath, "", "", 403)
 	f.request(t, f.access, f.managerID, "GET", candidatePath, "", "", 401)
 	f.request(t, f.access, f.accessID, "POST", candidatePath, "", adminOrigin, 405)
-	for _, raw := range []string{"status=active", "role=membership_admin", "user_id=" + f.ordinaryID, "limit=0", "limit=51", "cursor=invalid", "q=", "q=x&q=y", "q=%FF", "q=%00", "q=%20", "q=" + url.QueryEscape(strings.Repeat("界", 65))} {
+	f.request(t, f.access, f.accessID, "GET", candidatePath+"?role=membership_admin", "", "", 200)
+	f.request(t, f.access, f.accessID, "GET", candidatePath+"?role=activity_admin", "", "", 200)
+	for _, raw := range []string{"status=active", "role=access_admin", "role=unknown", "role=", "role=membership_admin&role=activity_admin", "user_id=" + f.ordinaryID, "limit=0", "limit=51", "cursor=invalid", "q=", "q=x&q=y", "q=%FF", "q=%00", "q=%20", "q=" + url.QueryEscape(strings.Repeat("界", 65))} {
 		f.request(t, f.access, f.accessID, "GET", candidatePath+"?"+raw, "", "", 400)
 	}
 }

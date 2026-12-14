@@ -22,8 +22,11 @@ const BROWSER_HEADERS = [
   "x-xca-auth-operation",
   "x-xca-expected-user",
 ];
+const PULSE_DISPLAY_HEADERS = [...BROWSER_HEADERS, "x-xca-pulse-display"];
+const PULSE_DISPLAY_ROUTE = /^\/api\/v1\/activities\/[^/]+\/pulse\/display$/;
 const RESPONSE_HEADERS: Record<string, true> = {
   allow: true,
+  "content-disposition": true,
   "content-security-policy": true,
   "content-type": true,
   location: true,
@@ -42,7 +45,8 @@ export function oidcMetadataTarget(path: string) {
 
 function requestHeaders(pathname: string) {
   if (CLIENT_ENDPOINTS.includes(pathname)) return CLIENT_HEADERS;
-  return PUBLIC_ENDPOINTS.includes(pathname) ? PUBLIC_HEADERS : BROWSER_HEADERS;
+  if (PUBLIC_ENDPOINTS.includes(pathname)) return PUBLIC_HEADERS;
+  return PULSE_DISPLAY_ROUTE.test(pathname) ? PULSE_DISPLAY_HEADERS : BROWSER_HEADERS;
 }
 
 // Resolves and validates a same-origin /api/v1/ upstream URL while blocking path traversal.
@@ -152,7 +156,8 @@ export async function sendBackendProxy(
     proxySecret: config.backendProxySecret,
     trustEdgeOneIp: String(config.trustEdgeoneIp) === "true",
   });
-  const browser = requestHeaders(target.pathname) === BROWSER_HEADERS;
+  const allowlisted = requestHeaders(target.pathname);
+  const browser = allowlisted === BROWSER_HEADERS || allowlisted === PULSE_DISPLAY_HEADERS;
   try {
     const body = getRequestWebStream(event);
     // Unlike proxyRequest, sendProxy does not merge the incoming headers back into the request.

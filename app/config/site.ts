@@ -12,10 +12,11 @@ export const SITE = {
     mark: "/brand/ca-mark.svg",
     sharedUiMark: "/brand/neoverse-wordmark.svg",
   },
-  routes: { home: "/", about: "/about" },
+  routes: { home: "/", about: "/about", activities: "/activities" },
   themes: ["light", "dark", "system"],
   navigation: [
     { route: "home", label: "nav.home" },
+    { route: "activities", label: "nav.activities" },
     { route: "about", label: "nav.about" },
   ],
   links: {

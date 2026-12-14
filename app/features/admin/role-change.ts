@@ -1,15 +1,22 @@
 import type { MessageKey } from "../../i18n";
+import type { DelegableRole } from "../authorization/assignment-records";
 import type { AssignmentCode } from "../authorization/assignment-step-up";
 import type { AssignmentRequest } from "../authorization/assignments";
 
 export type RoleSelection =
-  | { action: "grant"; userId: string; login: string; name: string }
-  | { action: "revoke"; userId: string; assignmentId: string };
+  | { action: "grant"; userId: string; role?: DelegableRole; login: string; name: string }
+  | { action: "revoke"; userId: string; role?: DelegableRole; assignmentId: string };
 
 export function roleIntent(target: RoleSelection, reason: string): AssignmentRequest {
   return target.action === "grant"
-    ? { action: "grant", userId: target.userId, reason }
-    : { action: "revoke", userId: target.userId, assignmentId: target.assignmentId, reason };
+    ? { action: "grant", userId: target.userId, role: target.role, reason }
+    : {
+        action: "revoke",
+        userId: target.userId,
+        role: target.role,
+        assignmentId: target.assignmentId,
+        reason,
+      };
 }
 
 export const assignmentErrors = {

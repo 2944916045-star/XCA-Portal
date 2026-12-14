@@ -6,7 +6,7 @@ XCA Portal 是 [XAUFE-CA](https://github.com/XAUFE-CA) 官方门户。改代码�
 - [测试注册表](docs/testing/README.md)：测试层级、执行计划与注册表核对。
 - [Go 后端](docs/architecture/backend.md)：配置、健康检查、接口定义与本地依赖。
 - [OIDC 接入](docs/architecture/oidc.md)、[密钥与退出运维](docs/architecture/oidc-operations.md)：固定同源 Issuer、协议边界和独立客户端验收。
-- [授权体系](docs/architecture/authorization.md)、[管理后台与操作审计](docs/architecture/admin.md)：事务授权、管理边界与私有数据。
+- [授权体系](docs/architecture/authorization.md)、[管理后台与操作审计](docs/architecture/admin.md)、[活动中心与 XCA Pulse](docs/architecture/activities.md)：事务授权、管理边界、活动与动态签到。
 - [终端扩展接口](docs/architecture/terminal-extending.md)：修改 `app/features/terminal/` 前必读。
 - [首页入场](docs/architecture/home-intro.md)、[入场场景](docs/architecture/intro-scene.md) 与 [站点框架](docs/architecture/site-shell/README.md)：首页动画、场景绘制与站点框架。
 - [docs/AGENTS.md](docs/AGENTS.md)：文档写法。
@@ -25,6 +25,7 @@ app/                    门户应用（Nuxt 4 srcDir）
   config/               站点标识、路由与导航配置
   data/                 结构化数据与终端虚拟文件
   features/             自包含交互特性，一个特性一个目录
+    activity/           活动中心、报名候补、XCA Pulse 动态签到与个人活动档案
     admin/              按账户隔离的后台查询、成员和邀请变更、角色委派与审计展示
     auth/               应用级会话与 Passkey 流程
     authorization/      当前账号权限读取、状态与展示控制
@@ -36,6 +37,7 @@ app/                    门户应用（Nuxt 4 srcDir）
   i18n/                 翻译入口与双语资源
   layouts/              门户布局
   pages/                路由，只做组合
+    activities/         公开活动中心、详情、XCA Pulse 签到、控制台与全屏投影路由
     account/admin/      个人中心内的 /admin 路由，共用侧栏、窄屏抽屉与移动端 Dock
   plugins/              客户端插件
   utils/                共享工具函数

@@ -19,6 +19,14 @@ const access: Permission[] = [
   "audit.rbac.read",
 ];
 
+const activityGrants: Permission[] = [
+  "activity.manage",
+  "activity.publish",
+  "activity.registration.manage",
+  "activity.attendance.manage",
+  "activity.audit.read",
+];
+
 test("navigation and member deep links follow the current effective grants, not previous access", () => {
   let grants: readonly Permission[] = members;
   const can = (p: Permission) => grants.includes(p);
@@ -30,8 +38,11 @@ test("navigation and member deep links follow the current effective grants, not 
   grants = access;
   expect(visible()).toEqual(["overview", "roles", "audit"]);
   expect(allowsModule(member, can)).toBe(false);
-  grants = [...members, ...access];
-  expect(visible()).toEqual(["overview", "members", "invitations", "roles", "audit"]);
+  grants = activityGrants;
+  expect(visible()).toEqual(["activities"]);
+  expect(allowsModule(member, can)).toBe(false);
+  grants = [...members, ...access, ...activityGrants];
+  expect(visible()).toEqual(["overview", "members", "invitations", "activities", "roles", "audit"]);
   grants = [];
   expect(visible()).toEqual([]);
 });

@@ -26,17 +26,19 @@ func TestD3UpgradeGrantsOnlyTheTwelveGlobalPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertMigrationVersion(t, c, latestMigration)
-	var access, member string
+	var access, member, activity string
 	var exact bool
 	err := c.QueryRow(ctx, `SELECT
 		string_agg(permission_id, ',' ORDER BY permission_id COLLATE "C") FILTER (WHERE role_id='access_admin'),
 		string_agg(permission_id, ',' ORDER BY permission_id COLLATE "C") FILTER (WHERE role_id='membership_admin'),
-		count(*)=12 AND (SELECT count(*) FROM permissions)=12 AND (SELECT count(*) FROM roles)=2
+		string_agg(permission_id, ',' ORDER BY permission_id COLLATE "C") FILTER (WHERE role_id='activity_admin'),
+		count(*)=17 AND (SELECT count(*) FROM permissions)=17 AND (SELECT count(*) FROM roles)=3
 		AND NOT EXISTS (SELECT FROM role_assignments) AND NOT EXISTS (SELECT FROM audit_events)
-		FROM role_permissions`).Scan(&access, &member, &exact)
+		FROM role_permissions`).Scan(&access, &member, &activity, &exact)
 	if err != nil || !exact || access != "audit.rbac.read,rbac.assignment.grant,rbac.assignment.read,rbac.assignment.revoke,rbac.catalog.read" ||
-		member != "audit.membership.read,department.assignment.manage,invitation.create,invitation.read,invitation.revoke,membership.read,membership.status.manage" {
-		t.Fatalf("unexpected role matrix or synthetic history: %q %q %v: %v", access, member, exact, err)
+		member != "audit.membership.read,department.assignment.manage,invitation.create,invitation.read,invitation.revoke,membership.read,membership.status.manage" ||
+		activity != "activity.attendance.manage,activity.audit.read,activity.manage,activity.publish,activity.registration.manage" {
+		t.Fatalf("unexpected role matrix or synthetic history: %q %q %q %v: %v", access, member, activity, exact, err)
 	}
 	for _, permission := range strings.Split(access+","+member, ",") {
 		assertPostgresCode(t, c, "23514", `UPDATE role_permissions SET role_id=CASE role_id

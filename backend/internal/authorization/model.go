@@ -21,21 +21,33 @@ type Scope struct {
 func Global() Scope { return Scope{Type: "global"} }
 
 const (
-	AccessAdmin         Role       = "access_admin"
-	MembershipAdmin     Role       = "membership_admin"
-	MembershipRead      Permission = "membership.read"
-	MembershipManage    Permission = "membership.status.manage"
-	DepartmentManage    Permission = "department.assignment.manage"
-	InvitationRead      Permission = "invitation.read"
-	InvitationCreate    Permission = "invitation.create"
-	InvitationRevoke    Permission = "invitation.revoke"
-	CatalogRead         Permission = "rbac.catalog.read"
-	AssignmentRead      Permission = "rbac.assignment.read"
-	AssignmentGrant     Permission = "rbac.assignment.grant"
-	AssignmentRevoke    Permission = "rbac.assignment.revoke"
-	AuditMembershipRead Permission = "audit.membership.read"
-	AuditRBACRead       Permission = "audit.rbac.read"
+	AccessAdmin                Role       = "access_admin"
+	MembershipAdmin            Role       = "membership_admin"
+	ActivityAdmin              Role       = "activity_admin"
+	MembershipRead             Permission = "membership.read"
+	MembershipManage           Permission = "membership.status.manage"
+	DepartmentManage           Permission = "department.assignment.manage"
+	InvitationRead             Permission = "invitation.read"
+	InvitationCreate           Permission = "invitation.create"
+	InvitationRevoke           Permission = "invitation.revoke"
+	CatalogRead                Permission = "rbac.catalog.read"
+	AssignmentRead             Permission = "rbac.assignment.read"
+	AssignmentGrant            Permission = "rbac.assignment.grant"
+	AssignmentRevoke           Permission = "rbac.assignment.revoke"
+	AuditMembershipRead        Permission = "audit.membership.read"
+	AuditRBACRead              Permission = "audit.rbac.read"
+	ActivityManage             Permission = "activity.manage"
+	ActivityPublish            Permission = "activity.publish"
+	ActivityRegistrationManage Permission = "activity.registration.manage"
+	ActivityAttendanceManage   Permission = "activity.attendance.manage"
+	ActivityAuditRead          Permission = "activity.audit.read"
 )
+
+// IsWebDelegable reports whether access_admin may grant or revoke this role through the web workflow.
+// IsWebDelegable 返回权限管理员是否可通过网页工作流委派或撤销该角色。
+func IsWebDelegable(role Role) bool {
+	return role == MembershipAdmin || role == ActivityAdmin
+}
 
 var (
 	ErrUnauthenticated = errors.New("authentication_required")
@@ -98,7 +110,7 @@ func (i Intent) Binding() (string, error) {
 	switch i.Purpose {
 	case "rbac_grant":
 		id, ok := canonicalID(i.UserID)
-		if !ok || i.Role != MembershipAdmin || i.Scope != Global() || i.AssignmentID != "" {
+		if !ok || !IsWebDelegable(i.Role) || i.Scope != Global() || i.AssignmentID != "" {
 			return "", ErrInvalid
 		}
 		target = id + ":" + string(i.Role) + ":global"
@@ -134,7 +146,8 @@ func supported(permission Permission) bool {
 	switch permission {
 	case MembershipRead, MembershipManage, DepartmentManage, AuditMembershipRead,
 		InvitationRead, InvitationCreate, InvitationRevoke,
-		CatalogRead, AssignmentRead, AssignmentGrant, AssignmentRevoke, AuditRBACRead:
+		CatalogRead, AssignmentRead, AssignmentGrant, AssignmentRevoke, AuditRBACRead,
+		ActivityManage, ActivityPublish, ActivityRegistrationManage, ActivityAttendanceManage, ActivityAuditRead:
 		return true
 	default:
 		return false

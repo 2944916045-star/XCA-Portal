@@ -793,6 +793,503 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/activities": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List published, completed, and archived activities visible to the viewer */
+    get: operations["listPublicActivities"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/activities/{slug}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read full detail for a visible activity by slug */
+    get: operations["getPublicActivity"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/activities/{id}/register": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Register or join the waitlist for an activity */
+    post: operations["registerForActivity"];
+    /** Cancel caller registration and promote the next waitlisted member if applicable */
+    delete: operations["cancelActivityRegistration"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/activities/pulse/context": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Read-only lookup of XCA Pulse check-in context without side effects */
+    post: operations["resolvePulseContext"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/activities/pulse/checkin": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Submit an explicit XCA Pulse check-in using a dynamic QR challenge or manual code */
+    post: operations["submitPulseCheckIn"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/activities/{id}/pulse/display": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read-only projection display state authenticated by a display token header or organizer session */
+    get: operations["getPulseDisplay"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/activities/step-up/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Issue target-bound step-up options for high-risk activity operations or Passkey-enhanced check-in */
+    post: operations["activityStepUpOptions"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/activities/step-up/verify": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Verify a Passkey assertion for a target-bound activity step-up challenge */
+    post: operations["activityStepUpVerify"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/account/activities/passport": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the caller's Activity Passport with real registrations, attendance marks, and summary counts */
+    get: operations["getMyActivityPassport"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/account/activities/{id}/pass": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the caller's Portal-verifiable Activity Pass for a specific activity */
+    get: operations["getMyActivityPass"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List activities manageable by the caller (global activity_admin or assigned organizer) */
+    get: operations["listAdminActivities"];
+    put?: never;
+    /** Create a new draft activity with a default check-in checkpoint */
+    post: operations["createAdminActivity"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/audit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List activity domain audit events */
+    get: operations["listActivityAudit"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read full administrative detail for an activity */
+    get: operations["getAdminActivity"];
+    /** Update an activity with optimistic version checking */
+    put: operations["updateAdminActivity"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}/publish": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Publish a draft activity */
+    post: operations["publishAdminActivity"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}/complete": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Mark a published activity completed and close active Pulse sessions */
+    post: operations["completeAdminActivity"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel a published activity with bound step-up confirmation */
+    post: operations["cancelAdminActivity"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}/archive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Archive a completed or cancelled activity with bound step-up confirmation */
+    post: operations["archiveAdminActivity"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}/organizers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Assign an active member as organizer for a specific activity */
+    post: operations["addActivityOrganizer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}/organizers/{userId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Revoke an organizer assignment for a specific activity */
+    delete: operations["revokeActivityOrganizer"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}/checkpoints": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Create a Pulse check-in, checkpoint, or check-out node for an activity */
+    post: operations["createActivityCheckpoint"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}/checkpoints/{checkpointId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Update a Pulse checkpoint configuration */
+    put: operations["updateActivityCheckpoint"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}/registrations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List registrations for an activity */
+    get: operations["listActivityRegistrations"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}/registrations/{userId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Adjust a participant's registration status with audit trail */
+    put: operations["adjustActivityRegistration"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}/pulse": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read live XCA Pulse console state for an activity */
+    get: operations["getPulseConsole"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}/pulse/checkpoints/{checkpointId}/{action}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Open, pause, resume, or close a Pulse check-in session for a checkpoint */
+    post: operations["controlPulseSession"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}/pulse/projection-token": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Issue or rotate the read-only Pulse projection display token (shown once) */
+    post: operations["rotatePulseProjectionToken"];
+    /** Revoke the active Pulse projection display token */
+    delete: operations["revokePulseProjectionToken"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}/attendance/manual": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Record an audited manual check-in with bound step-up confirmation */
+    post: operations["manualActivityAttendance"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}/attendance/{attendanceId}/revoke": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Soft-revoke an attendance record while preserving immutable history */
+    post: operations["revokeActivityAttendance"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activities/{id}/export": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Download an audited, formula-safe CSV export scoped to a single activity */
+    get: operations["exportActivityCSV"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1077,7 +1574,9 @@ export interface components {
       rbac: components["schemas"]["RBACOverview"] | null;
     };
     /** @enum {string} */
-    RBACRole: "access_admin" | "membership_admin";
+    RBACRole: "access_admin" | "membership_admin" | "activity_admin";
+    /** @enum {string} */
+    DelegableRBACRole: "membership_admin" | "activity_admin";
     /** @enum {string} */
     RBACPermission:
       | "membership.read"
@@ -1091,7 +1590,12 @@ export interface components {
       | "rbac.assignment.grant"
       | "rbac.assignment.revoke"
       | "audit.membership.read"
-      | "audit.rbac.read";
+      | "audit.rbac.read"
+      | "activity.manage"
+      | "activity.publish"
+      | "activity.registration.manage"
+      | "activity.attendance.manage"
+      | "activity.audit.read";
     RBACScope: {
       /** @constant */
       type: "global";
@@ -1150,8 +1654,7 @@ export interface components {
     RBACGrantTarget: {
       /** Format: uuid */
       user_id: string;
-      /** @constant */
-      role: "membership_admin";
+      role: components["schemas"]["DelegableRBACRole"];
       /** @constant */
       scope: "global";
     };
@@ -1162,8 +1665,7 @@ export interface components {
     RBACGrant: {
       /** Format: uuid */
       user_id: string;
-      /** @constant */
-      role: "membership_admin";
+      role: components["schemas"]["DelegableRBACRole"];
       /** @constant */
       scope: "global";
       reason: string;
@@ -1559,8 +2061,599 @@ export interface components {
         code: "service_unavailable";
       };
     };
+    /** @enum {string} */
+    ActivityCategory:
+      | "tech_talk"
+      | "workshop"
+      | "competition"
+      | "club_meeting"
+      | "joint_event"
+      | "other";
+    /** @enum {string} */
+    ActivityFormat: "offline" | "online" | "hybrid";
+    /** @enum {string} */
+    ActivityVisibility: "public" | "authenticated" | "member";
+    /** @enum {string} */
+    ActivityEligibility: "authenticated" | "active_member";
+    /** @enum {string} */
+    ActivityOnlineAccessPolicy: "public" | "authenticated" | "registered";
+    /** @enum {string} */
+    ActivityStatus: "draft" | "published" | "completed" | "cancelled" | "archived";
+    /** @enum {string} */
+    RegistrationStatus: "registered" | "waitlisted" | "cancelled" | "rejected";
+    /** @enum {string} */
+    CheckpointKind: "check_in" | "checkpoint" | "check_out";
+    /** @enum {string} */
+    PulseSessionStatus: "open" | "paused" | "closed";
+    /** @enum {string} */
+    AttendanceMethod: "qr" | "code" | "qr_passkey" | "code_passkey" | "manual";
+    ActivitySpeaker: {
+      name: string;
+      role: string;
+      bio: string;
+    };
+    ActivityAgendaItem: {
+      time: string;
+      title: string;
+      speaker: string;
+      description: string;
+    };
+    ActivityResourceLink: {
+      title: string;
+      url: string;
+      kind: string;
+    };
+    ActivityOrganizer: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      user_id: string;
+      login_name: string;
+      display_name: string;
+      /** Format: date-time */
+      assigned_at: string;
+    };
+    ActivityCheckpoint: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      activity_id: string;
+      kind: components["schemas"]["CheckpointKind"];
+      title: string;
+      sort_order: number;
+      required_for_completion: boolean;
+      allow_qr: boolean;
+      allow_code: boolean;
+      require_passkey: boolean;
+      require_registration: boolean;
+      rotation_seconds: number;
+      grace_seconds: number;
+      /** Format: date-time */
+      opens_at: string | null;
+      /** Format: date-time */
+      closes_at: string | null;
+      /** Format: date-time */
+      late_after: string | null;
+      /** @enum {string|null} */
+      session_status: "open" | "paused" | "closed" | null;
+    };
+    ActivityCheckpointInput: {
+      kind: components["schemas"]["CheckpointKind"];
+      title: string;
+      sort_order?: number;
+      required_for_completion?: boolean;
+      allow_qr: boolean;
+      allow_code: boolean;
+      require_passkey?: boolean;
+      require_registration?: boolean;
+      rotation_seconds?: number;
+      grace_seconds?: number;
+      /** Format: date-time */
+      opens_at?: string | null;
+      /** Format: date-time */
+      closes_at?: string | null;
+      /** Format: date-time */
+      late_after?: string | null;
+    };
+    CheckpointMark: {
+      /** Format: uuid */
+      checkpoint_id: string;
+      kind: components["schemas"]["CheckpointKind"];
+      title: string;
+      required: boolean;
+      /** @enum {string} */
+      status: "valid" | "revoked" | "pending";
+      /** @enum {string|null} */
+      verification_method: "qr" | "code" | "qr_passkey" | "code_passkey" | "manual" | null;
+      /** Format: date-time */
+      checked_in_at: string | null;
+      is_late: boolean;
+    };
+    ActivityRegistration: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      activity_id: string;
+      /** Format: uuid */
+      user_id: string;
+      status: components["schemas"]["RegistrationStatus"];
+      waitlist_position: number | null;
+      /** Format: date-time */
+      registered_at: string;
+      /** Format: date-time */
+      promoted_at: string | null;
+      /** Format: date-time */
+      cancelled_at: string | null;
+      note: string | null;
+    };
+    AdminActivityRegistration: components["schemas"]["ActivityRegistration"] & {
+      login_name: string;
+      display_name: string;
+      attendance_count: number;
+    };
+    AdminRegistrationList: {
+      registrations: components["schemas"]["AdminActivityRegistration"][];
+    };
+    AdminRegistrationAdjustRequest: {
+      status: components["schemas"]["RegistrationStatus"];
+      reason: string;
+    };
+    ActivitySummary: {
+      /** Format: uuid */
+      id: string;
+      slug: string;
+      title: string;
+      summary: string;
+      cover_url: string | null;
+      category: components["schemas"]["ActivityCategory"];
+      department_slug: string | null;
+      organizer_label: string;
+      format: components["schemas"]["ActivityFormat"];
+      location: string;
+      /** Format: date-time */
+      starts_at: string;
+      /** Format: date-time */
+      ends_at: string;
+      /** Format: date-time */
+      registration_opens_at: string | null;
+      /** Format: date-time */
+      registration_closes_at: string | null;
+      visibility: components["schemas"]["ActivityVisibility"];
+      eligibility: components["schemas"]["ActivityEligibility"];
+      featured: boolean;
+      capacity: number | null;
+      waitlist_enabled: boolean;
+      status: components["schemas"]["ActivityStatus"];
+      version: number;
+      registered_count: number;
+      waitlisted_count: number;
+      registration_open: boolean;
+      ongoing: boolean;
+      pulse_open: boolean;
+      /** @enum {string|null} */
+      my_registration_status: "registered" | "waitlisted" | "cancelled" | "rejected" | null;
+      can_manage: boolean;
+    };
+    ActivitySummaryList: {
+      activities: components["schemas"]["ActivitySummary"][];
+    };
+    ActivityDetail: components["schemas"]["ActivitySummary"] & {
+      description_md: string;
+      speakers: components["schemas"]["ActivitySpeaker"][];
+      online_url: string | null;
+      online_access_policy: components["schemas"]["ActivityOnlineAccessPolicy"];
+      agenda: components["schemas"]["ActivityAgendaItem"][];
+      resources: components["schemas"]["ActivityResourceLink"][];
+      recap_md: string;
+      checkpoints: components["schemas"]["ActivityCheckpoint"][];
+      organizers?: components["schemas"]["ActivityOrganizer"][];
+      my_attendance_count: number;
+      my_completed: boolean;
+      has_projection_token?: boolean;
+      /** Format: date-time */
+      projection_expires_at?: string | null;
+      /** Format: date-time */
+      published_at: string | null;
+      /** Format: date-time */
+      completed_at: string | null;
+      /** Format: date-time */
+      cancelled_at: string | null;
+      /** Format: date-time */
+      archived_at: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+      attendance_count: number;
+      eligible_for_register: boolean;
+      my_registration: components["schemas"]["ActivityRegistration"] | null;
+      my_checkpoints: components["schemas"]["CheckpointMark"][];
+    };
+    ActivityInput: {
+      slug: string;
+      title: string;
+      summary?: string;
+      description_md?: string;
+      cover_url?: string | null;
+      category: components["schemas"]["ActivityCategory"];
+      department_slug?: string | null;
+      organizer_label?: string;
+      speakers?: components["schemas"]["ActivitySpeaker"][];
+      format: components["schemas"]["ActivityFormat"];
+      location?: string;
+      online_url?: string | null;
+      online_access_policy?: components["schemas"]["ActivityOnlineAccessPolicy"];
+      /** Format: date-time */
+      starts_at: string;
+      /** Format: date-time */
+      ends_at: string;
+      /** Format: date-time */
+      registration_opens_at?: string | null;
+      /** Format: date-time */
+      registration_closes_at?: string | null;
+      visibility: components["schemas"]["ActivityVisibility"];
+      eligibility: components["schemas"]["ActivityEligibility"];
+      featured?: boolean;
+      capacity?: number | null;
+      waitlist_enabled?: boolean;
+      agenda?: components["schemas"]["ActivityAgendaItem"][];
+      resources?: components["schemas"]["ActivityResourceLink"][];
+      recap_md?: string;
+    };
+    ActivityUpdateInput: components["schemas"]["ActivityInput"] & {
+      version: number;
+    };
+    ActivityVersionRequest: {
+      version: number;
+    };
+    ActivityStepUpLifecycleRequest: {
+      version: number;
+      reason: string;
+      step_up_id: components["schemas"]["PasskeyBase64url"];
+    };
+    ActivityOrganizerAddRequest: {
+      /** Format: uuid */
+      user_id: string;
+      reason: string;
+      step_up_id: components["schemas"]["PasskeyBase64url"];
+    };
+    ActivityReasonStepUpRequest: {
+      reason: string;
+      step_up_id: components["schemas"]["PasskeyBase64url"];
+    };
+    ManualAttendanceRequest: {
+      /** Format: uuid */
+      checkpoint_id: string;
+      /** Format: uuid */
+      user_id: string;
+      is_late: boolean;
+      reason: string;
+      step_up_id: components["schemas"]["PasskeyBase64url"];
+    };
+    AttendanceRecord: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      activity_id: string;
+      /** Format: uuid */
+      checkpoint_id: string;
+      checkpoint_title: string;
+      checkpoint_kind: components["schemas"]["CheckpointKind"];
+      /** Format: uuid */
+      user_id: string;
+      login_name: string;
+      display_name: string;
+      /** @enum {string} */
+      status: "valid" | "revoked";
+      verification_method: components["schemas"]["AttendanceMethod"];
+      is_late: boolean;
+      /** Format: date-time */
+      checked_in_at: string;
+      override_reason: string | null;
+      /** Format: date-time */
+      revoked_at: string | null;
+      revoke_reason: string | null;
+      /** Format: uuid */
+      supersedes_id: string | null;
+    };
+    PulseSession: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      activity_id: string;
+      /** Format: uuid */
+      checkpoint_id: string;
+      status: components["schemas"]["PulseSessionStatus"];
+      rotation_seconds: number;
+      grace_seconds: number;
+      /** Format: date-time */
+      opened_at: string;
+      /** Format: date-time */
+      paused_at: string | null;
+      /** Format: date-time */
+      closed_at: string | null;
+    };
+    PulseLiveChallenge: {
+      sequence_no: number;
+      qr_url: string;
+      manual_code: string;
+      /** Format: date-time */
+      issued_at: string;
+      /** Format: date-time */
+      expires_at: string;
+      /** Format: date-time */
+      grace_until: string;
+      rotation_seconds: number;
+    };
+    PulseStats: {
+      registered_count: number;
+      eligible_count: number | null;
+      checked_in_count: number;
+      pending_count: number | null;
+      late_count: number;
+      absent_count: number | null;
+      revoked_count: number;
+      attendance_rate: number | null;
+    };
+    PulseConsoleState: {
+      /** Format: uuid */
+      activity_id: string;
+      activity_slug: string;
+      activity_title: string;
+      activity_status: components["schemas"]["ActivityStatus"];
+      /** Format: date-time */
+      server_now: string;
+      checkpoints: components["schemas"]["ActivityCheckpoint"][];
+      active_checkpoint_id: string;
+      session: components["schemas"]["PulseSession"] | null;
+      challenge: components["schemas"]["PulseLiveChallenge"] | null;
+      stats: components["schemas"]["PulseStats"];
+      has_projection_token: boolean;
+      /** Format: date-time */
+      projection_expires_at: string | null;
+      attendance: components["schemas"]["AttendanceRecord"][];
+    };
+    PulseDisplayState: {
+      /** Format: uuid */
+      activity_id: string;
+      activity_slug: string;
+      activity_title: string;
+      activity_status: components["schemas"]["ActivityStatus"];
+      category: components["schemas"]["ActivityCategory"];
+      location: string;
+      /** Format: date-time */
+      starts_at: string;
+      /** Format: date-time */
+      ends_at: string;
+      checkpoint_id: string;
+      checkpoint_title: string;
+      checkpoint_kind: string;
+      session_status: components["schemas"]["PulseSessionStatus"];
+      /** Format: date-time */
+      server_now: string;
+      /** Format: date-time */
+      token_expires_at?: string | null;
+      challenge: components["schemas"]["PulseLiveChallenge"] | null;
+      stats: components["schemas"]["PulseStats"];
+    };
+    PulseProjectionTokenResponse: {
+      display_token: string;
+      /** Format: date-time */
+      expires_at: string;
+    };
+    PulseContextRequest: {
+      slug: string;
+      checkpoint_id?: string;
+      qr_token?: string;
+      code?: string;
+    };
+    PulseScanContext: {
+      /** Format: uuid */
+      activity_id: string;
+      activity_slug: string;
+      activity_title: string;
+      activity_status: components["schemas"]["ActivityStatus"];
+      category: components["schemas"]["ActivityCategory"];
+      location: string;
+      /** Format: date-time */
+      starts_at: string;
+      /** Format: date-time */
+      ends_at: string;
+      /** Format: uuid */
+      checkpoint_id: string;
+      checkpoint_title: string;
+      checkpoint_kind: components["schemas"]["CheckpointKind"];
+      session_status: components["schemas"]["PulseSessionStatus"];
+      allow_qr: boolean;
+      allow_code: boolean;
+      require_passkey: boolean;
+      require_registration: boolean;
+      authenticated: boolean;
+      user_display_name: string | null;
+      user_login_name: string | null;
+      my_registration_status: string | null;
+      eligible: boolean;
+      already_checked_in: boolean;
+      challenge_valid: boolean;
+      /** Format: date-time */
+      expires_at: string | null;
+      /** Format: date-time */
+      server_now: string;
+    };
+    PulseCheckInRequest: {
+      /** Format: uuid */
+      activity_id: string;
+      /** Format: uuid */
+      checkpoint_id: string;
+      qr_token?: string;
+      code?: string;
+      step_up_id?: string;
+    };
+    ActivityStepUpTarget: {
+      /** Format: uuid */
+      activity_id: string;
+      version?: number;
+      action?: string;
+      /** Format: uuid */
+      user_id?: string;
+      /** Format: uuid */
+      checkpoint_id?: string;
+      /** Format: uuid */
+      attendance_id?: string;
+      is_late?: boolean;
+      reason?: string;
+      qr_token?: string;
+      code?: string;
+    };
+    ActivityStepUpRequest: {
+      /** @enum {string} */
+      purpose:
+        | "activity_cancel"
+        | "activity_archive"
+        | "activity_organizer"
+        | "activity_attendance_override"
+        | "activity_checkin";
+      /** @enum {string} */
+      method: "passkey" | "email_otp";
+      target: components["schemas"]["ActivityStepUpTarget"];
+    };
+    ActivityStepUpVerify: {
+      /** @enum {string} */
+      purpose:
+        | "activity_cancel"
+        | "activity_archive"
+        | "activity_organizer"
+        | "activity_attendance_override"
+        | "activity_checkin";
+      flow_id: components["schemas"]["PasskeyBase64url"];
+      target: components["schemas"]["ActivityStepUpTarget"];
+      credential: components["schemas"]["PasskeyAssertionCredential"];
+    };
+    ActivityPass: {
+      /** Format: uuid */
+      activity_id: string;
+      activity_slug: string;
+      activity_title: string;
+      category: components["schemas"]["ActivityCategory"];
+      location: string;
+      /** Format: date-time */
+      starts_at: string;
+      /** Format: date-time */
+      ends_at: string;
+      activity_status: components["schemas"]["ActivityStatus"];
+      /** Format: uuid */
+      user_id: string;
+      display_name: string;
+      login_name: string;
+      registration_status: string | null;
+      completed: boolean;
+      required_count: number;
+      completed_count: number;
+      /** Format: date-time */
+      first_checked_in_at: string | null;
+      checkpoints: components["schemas"]["CheckpointMark"][];
+    };
+    PassportItem: {
+      /** Format: uuid */
+      activity_id: string;
+      activity_slug: string;
+      activity_title: string;
+      category: components["schemas"]["ActivityCategory"];
+      location: string;
+      format: components["schemas"]["ActivityFormat"];
+      /** Format: date-time */
+      starts_at: string;
+      /** Format: date-time */
+      ends_at: string;
+      activity_status: components["schemas"]["ActivityStatus"];
+      registration_status: string | null;
+      waitlist_position: number | null;
+      /** Format: date-time */
+      registered_at: string | null;
+      completed: boolean;
+      required_count: number;
+      completed_count: number;
+      checkpoints: components["schemas"]["CheckpointMark"][];
+      upcoming: boolean;
+    };
+    PassportSummary: {
+      total_registered: number;
+      total_waitlisted: number;
+      total_attended: number;
+      total_completed: number;
+      upcoming_count: number;
+      items: components["schemas"]["PassportItem"][];
+    };
+    ActivityAuditEvent: {
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      occurred_at: string;
+      /** Format: uuid */
+      correlation_id: string;
+      operation: string;
+      /** @enum {string} */
+      actor_source: "web" | "system";
+      /** Format: uuid */
+      actor_id: string | null;
+      /** Format: uuid */
+      activity_id: string;
+      target_type: string;
+      /** Format: uuid */
+      target_id: string | null;
+      /** Format: uuid */
+      target_user_id: string | null;
+      before_state: string | null;
+      after_state: string;
+      reason: string | null;
+    };
+    ActivityAuditPage: {
+      events: components["schemas"]["ActivityAuditEvent"][];
+    };
+    ActivityErrorBody: {
+      error: {
+        /** @enum {string} */
+        code:
+          | "invalid_request"
+          | "authentication_required"
+          | "permission_denied"
+          | "not_eligible"
+          | "recent_otp_required"
+          | "activity_not_found"
+          | "version_conflict"
+          | "activity_full"
+          | "registration_closed"
+          | "already_checked_in"
+          | "activity_conflict"
+          | "invalid_or_expired_challenge"
+          | "passkey_required"
+          | "invalid_or_expired_step_up"
+          | "rate_limited"
+          | "service_unavailable";
+      };
+    };
   };
   responses: {
+    /** @description Activity, checkpoint, registration, or record was not found or is not visible. */
+    ActivityNotFound: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["ActivityErrorBody"];
+      };
+    };
+    /** @description Activity domain or Pulse validation error. */
+    ActivityError: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["ActivityErrorBody"];
+      };
+    };
     /** @description A Passkey challenge or, when explicitly requested, a single-use proof of recent OTP verification. */
     BoundStepUpOptions: {
       headers: {
@@ -2696,6 +3789,8 @@ export interface operations {
       query?: {
         /** @description Case-insensitive literal substring of login or display name, or an exact account UUID. Must contain a non-whitespace character and no control characters. */
         q?: components["parameters"]["DirectorySearch"];
+        /** @description Delegable global role to query eligible candidates for. Defaults to membership_admin. */
+        role?: components["schemas"]["DelegableRBACRole"];
         /** @description Continue strictly after the account UUID returned by the previous page. */
         cursor?: components["parameters"]["DirectoryCursor"];
         limit?: components["parameters"]["AdminPageLimit"];
@@ -3476,6 +4571,1072 @@ export interface operations {
         };
       };
       413: components["responses"]["TooLarge"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  listPublicActivities: {
+    parameters: {
+      query?: {
+        scope?: "upcoming" | "ongoing" | "past" | "all";
+        category?: components["schemas"]["ActivityCategory"];
+        q?: string;
+        featured?: boolean;
+        sort?: "starts_asc" | "starts_desc";
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Visible activity summaries. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivitySummaryList"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getPublicActivity: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Activity detail with visibility-filtered online URL and caller participation state. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityDetail"];
+        };
+      };
+      404: components["responses"]["ActivityNotFound"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  registerForActivity: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Registration or waitlist entry created. */
+      201: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityRegistration"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["ActivityError"];
+      404: components["responses"]["ActivityNotFound"];
+      409: components["responses"]["ActivityError"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  cancelActivityRegistration: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Updated cancelled registration. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityRegistration"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      404: components["responses"]["ActivityNotFound"];
+      409: components["responses"]["ActivityError"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  resolvePulseContext: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PulseContextRequest"];
+      };
+    };
+    responses: {
+      /** @description Current check-in context and challenge validity. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PulseScanContext"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      404: components["responses"]["ActivityNotFound"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  submitPulseCheckIn: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PulseCheckInRequest"];
+      };
+    };
+    responses: {
+      /** @description Check-in recorded and updated Activity Pass returned. */
+      201: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityPass"];
+        };
+      };
+      400: components["responses"]["ActivityError"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["ActivityError"];
+      404: components["responses"]["ActivityNotFound"];
+      409: components["responses"]["ActivityError"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getPulseDisplay: {
+    parameters: {
+      query?: {
+        checkpoint_id?: string;
+      };
+      header?: {
+        "X-XCA-Pulse-Display"?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Projection display payload containing only public metadata, live challenge, and aggregate statistics. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PulseDisplayState"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["ActivityError"];
+      404: components["responses"]["ActivityNotFound"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  activityStepUpOptions: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityStepUpRequest"];
+      };
+    };
+    responses: {
+      200: components["responses"]["BoundStepUpOptions"];
+      400: components["responses"]["ActivityError"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["ActivityError"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  activityStepUpVerify: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityStepUpVerify"];
+      };
+    };
+    responses: {
+      /** @description Bound step-up proof verified. */
+      204: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["ActivityError"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["ActivityError"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getMyActivityPassport: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Personal Activity Passport. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PassportSummary"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getMyActivityPass: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Activity Pass reflecting live server attendance state. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityPass"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      404: components["responses"]["ActivityNotFound"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  listAdminActivities: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["ActivityStatus"];
+        category?: components["schemas"]["ActivityCategory"];
+        q?: string;
+        limit?: number;
+      };
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Manageable activity summaries. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivitySummaryList"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  createAdminActivity: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityInput"];
+      };
+    };
+    responses: {
+      /** @description Created draft activity. */
+      201: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityDetail"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      409: components["responses"]["ActivityError"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  listActivityAudit: {
+    parameters: {
+      query?: {
+        activity_id?: string;
+        operation?: string;
+        limit?: number;
+      };
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Activity audit events. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityAuditPage"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getAdminActivity: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Administrative activity detail. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityDetail"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["ActivityNotFound"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  updateAdminActivity: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityUpdateInput"];
+      };
+    };
+    responses: {
+      /** @description Updated activity detail. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityDetail"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["ActivityNotFound"];
+      409: components["responses"]["ActivityError"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  publishAdminActivity: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityVersionRequest"];
+      };
+    };
+    responses: {
+      /** @description Published activity. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityDetail"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      409: components["responses"]["ActivityError"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  completeAdminActivity: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityVersionRequest"];
+      };
+    };
+    responses: {
+      /** @description Completed activity. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityDetail"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      409: components["responses"]["ActivityError"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  cancelAdminActivity: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityStepUpLifecycleRequest"];
+      };
+    };
+    responses: {
+      /** @description Cancelled activity. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityDetail"];
+        };
+      };
+      400: components["responses"]["ActivityError"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      409: components["responses"]["ActivityError"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  archiveAdminActivity: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityStepUpLifecycleRequest"];
+      };
+    };
+    responses: {
+      /** @description Archived activity. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityDetail"];
+        };
+      };
+      400: components["responses"]["ActivityError"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      409: components["responses"]["ActivityError"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  addActivityOrganizer: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityOrganizerAddRequest"];
+      };
+    };
+    responses: {
+      /** @description Organizer assigned. */
+      201: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityOrganizer"];
+        };
+      };
+      400: components["responses"]["ActivityError"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["ActivityError"];
+      409: components["responses"]["ActivityError"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  revokeActivityOrganizer: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+        userId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityReasonStepUpRequest"];
+      };
+    };
+    responses: {
+      /** @description Organizer revoked. */
+      204: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["ActivityError"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["ActivityNotFound"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  createActivityCheckpoint: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityCheckpointInput"];
+      };
+    };
+    responses: {
+      /** @description Checkpoint created. */
+      201: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityCheckpoint"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  updateActivityCheckpoint: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+        checkpointId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityCheckpointInput"];
+      };
+    };
+    responses: {
+      /** @description Checkpoint updated. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityCheckpoint"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["ActivityNotFound"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  listActivityRegistrations: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["RegistrationStatus"];
+      };
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Activity registrations. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AdminRegistrationList"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  adjustActivityRegistration: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+        userId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AdminRegistrationAdjustRequest"];
+      };
+    };
+    responses: {
+      /** @description Adjusted registration. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AdminActivityRegistration"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      409: components["responses"]["ActivityError"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getPulseConsole: {
+    parameters: {
+      query?: {
+        checkpoint_id?: string;
+      };
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Live Pulse console state. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PulseConsoleState"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["ActivityNotFound"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  controlPulseSession: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+        checkpointId: string;
+        action: "open" | "pause" | "resume" | "close";
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Updated Pulse session. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PulseSession"];
+        };
+      };
+      /** @description Opened Pulse session. */
+      201: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PulseSession"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      409: components["responses"]["ActivityError"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  rotatePulseProjectionToken: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Newly issued read-only projection display token. */
+      201: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PulseProjectionTokenResponse"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  revokePulseProjectionToken: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Projection display token revoked. */
+      204: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["ActivityNotFound"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  manualActivityAttendance: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ManualAttendanceRequest"];
+      };
+    };
+    responses: {
+      /** @description Manual attendance recorded. */
+      201: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AttendanceRecord"];
+        };
+      };
+      400: components["responses"]["ActivityError"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      409: components["responses"]["ActivityError"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  revokeActivityAttendance: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+        attendanceId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityReasonStepUpRequest"];
+      };
+    };
+    responses: {
+      /** @description Revoked attendance record. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AttendanceRecord"];
+        };
+      };
+      400: components["responses"]["ActivityError"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["ActivityNotFound"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  exportActivityCSV: {
+    parameters: {
+      query: {
+        kind: "registrations" | "attendance" | "summary";
+      };
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Formula-safe CSV export. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": string;
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["ActivityNotFound"];
       503: components["responses"]["Unavailable"];
     };
   };

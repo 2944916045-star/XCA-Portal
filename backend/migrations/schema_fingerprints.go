@@ -14,7 +14,8 @@ SELECT (SELECT count(*) = 4 FROM objects WHERE relkind = 'r'
 		AND relname IN ('roles', 'permissions', 'role_permissions', 'role_assignments'))
 	AND EXISTS (SELECT FROM checks WHERE relname = 'roles' AND strpos(definition, 'web_delegable') > 0
 		AND strpos(definition, 'requires_active_member') > 0 AND strpos(definition, '''access_admin''') > 0
-		AND strpos(definition, '''membership_admin''') > 0)
+		AND strpos(definition, '''membership_admin''') > 0
+		AND (strpos(definition, '''activity_admin''') > 0) = $4)
 	AND EXISTS (SELECT FROM checks WHERE relname = 'role_assignments' AND strpos(definition, 'scope') > 0
 		AND strpos(definition, '''global''') > 0)
 	AND EXISTS (SELECT FROM objects idx JOIN pg_catalog.pg_index i ON i.indexrelid = idx.oid
@@ -26,7 +27,12 @@ SELECT (SELECT count(*) = 4 FROM objects WHERE relkind = 'r'
 			'NOT verified_by_otp', 'credential_id IS NULL']) token WHERE strpos(definition, token) = 0)
 		AND (strpos(definition, '''membership_status''') > 0) = $2
 		AND (strpos(definition, '''invitation_create''') > 0) = $3
-		AND (strpos(definition, '''invitation_revoke''') > 0) = $3)
+		AND (strpos(definition, '''invitation_revoke''') > 0) = $3
+		AND (strpos(definition, '''activity_checkin''') > 0) = $4
+		AND (strpos(definition, '''activity_cancel''') > 0) = $4
+		AND (strpos(definition, '''activity_archive''') > 0) = $4
+		AND (strpos(definition, '''activity_organizer''') > 0) = $4
+		AND (strpos(definition, '''activity_attendance_override''') > 0) = $4)
 	AND (SELECT count(*) = 2 FROM checks WHERE (relname, conname) IN (
 		('permissions', 'permissions_id_check'), ('role_permissions', 'role_permissions_check'))
 		AND (strpos(definition, '''audit.membership.read''') > 0) = $2
@@ -34,6 +40,11 @@ SELECT (SELECT count(*) = 4 FROM objects WHERE relkind = 'r'
 		AND (strpos(definition, '''invitation.read''') > 0) = $3
 		AND (strpos(definition, '''invitation.create''') > 0) = $3
 		AND (strpos(definition, '''invitation.revoke''') > 0) = $3
+		AND (strpos(definition, '''activity.manage''') > 0) = $4
+		AND (strpos(definition, '''activity.publish''') > 0) = $4
+		AND (strpos(definition, '''activity.registration.manage''') > 0) = $4
+		AND (strpos(definition, '''activity.attendance.manage''') > 0) = $4
+		AND (strpos(definition, '''activity.audit.read''') > 0) = $4
 		AND NOT EXISTS (SELECT FROM unnest(ARRAY['''membership.read''', '''membership.status.manage''',
 			'''department.assignment.manage''', '''rbac.catalog.read''', '''rbac.assignment.read''',
 			'''rbac.assignment.grant''', '''rbac.assignment.revoke''']) token WHERE strpos(definition, token) = 0))
@@ -52,10 +63,17 @@ const rbacCatalogFingerprint = `WITH matrix(role_id, permission_id, introduced) 
 	('membership_admin', 'department.assignment.manage', 5),
 	('membership_admin', 'audit.membership.read', 6), ('access_admin', 'audit.rbac.read', 6),
 	('membership_admin', 'invitation.read', 7), ('membership_admin', 'invitation.create', 7),
-	('membership_admin', 'invitation.revoke', 7)
-), expected AS (SELECT role_id, permission_id FROM matrix WHERE introduced <= $1::int)
-SELECT NOT EXISTS (SELECT FROM (VALUES ('access_admin', false, false), ('membership_admin', true, true))
-		AS e(id, requires_active_member, web_delegable) FULL JOIN %[1]s.roles r
+	('membership_admin', 'invitation.revoke', 7),
+	('activity_admin', 'activity.manage', 10), ('activity_admin', 'activity.publish', 10),
+	('activity_admin', 'activity.registration.manage', 10), ('activity_admin', 'activity.attendance.manage', 10),
+	('activity_admin', 'activity.audit.read', 10)
+), expected AS (SELECT role_id, permission_id FROM matrix WHERE introduced <= $1::int),
+expected_roles AS (
+	SELECT id, requires_active_member, web_delegable FROM (VALUES
+		('access_admin', false, false, 5), ('membership_admin', true, true, 5), ('activity_admin', true, true, 10)
+	) AS r(id, requires_active_member, web_delegable, introduced) WHERE introduced <= $1::int
+)
+SELECT NOT EXISTS (SELECT FROM expected_roles e FULL JOIN %[1]s.roles r
 		USING (id, requires_active_member, web_delegable) WHERE e.id IS NULL OR r.id IS NULL)
 	AND NOT EXISTS (SELECT FROM expected e FULL JOIN %[1]s.permissions p ON p.id = e.permission_id
 		WHERE p.id IS NULL OR e.permission_id IS NULL)

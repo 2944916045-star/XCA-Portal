@@ -34,6 +34,7 @@ const roleOptions = computed(() => [
   { value: "", label: t("adminRoles.allRoles") },
   { value: "access_admin", label: t("accountPermissions.access_admin") },
   { value: "membership_admin", label: t("accountPermissions.membership_admin") },
+  { value: "activity_admin", label: t("accountPermissions.activity_admin") },
 ]);
 const effectiveOptions = computed(() => [
   { value: "", label: t("adminRoles.allStates") },
@@ -173,7 +174,7 @@ function filterAccount() {
               <UiButton
                 v-if="
                   admin.can('rbac.assignment.revoke') &&
-                  row.role === 'membership_admin' &&
+                  (row.role === 'membership_admin' || row.role === 'activity_admin') &&
                   row.user_id !== admin.actor.value &&
                   row.effective &&
                   !row.revoked_at
@@ -181,7 +182,12 @@ function filterAccount() {
                 size="sm"
                 variant="secondary"
                 @click="
-                  emit('select', { action: 'revoke', userId: row.user_id, assignmentId: row.id })
+                  emit('select', {
+                    action: 'revoke',
+                    userId: row.user_id,
+                    role: row.role,
+                    assignmentId: row.id,
+                  })
                 "
                 >{{
                   t("adminRoles.revoke")

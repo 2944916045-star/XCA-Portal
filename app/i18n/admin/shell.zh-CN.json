@@ -4,6 +4,7 @@
   "admin.members": "成员管理",
   "admin.roles": "角色管理",
   "admin.invitations": "邀请管理",
+  "admin.activities": "活动管理",
   "adminOverview.activeInvitations": "有效待用邀请",
   "admin.audit": "操作审计",
   "admin.nav": "后台导航",

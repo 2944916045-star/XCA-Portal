@@ -9,6 +9,7 @@ import (
 
 type CandidateFilter struct {
 	Q      string
+	Role   Role
 	Limit  int
 	Cursor string
 }
@@ -30,7 +31,11 @@ func (s *Service) Candidates(ctx context.Context, token string, f CandidateFilte
 		if err := require(ctx, tx, actor, AssignmentGrant, Global()); err != nil {
 			return err
 		}
-		if !validMemberFilter(MemberFilter{Q: f.Q, Limit: f.Limit, Cursor: f.Cursor}) {
+		role := f.Role
+		if role == "" {
+			role = MembershipAdmin
+		}
+		if !IsWebDelegable(role) || !validMemberFilter(MemberFilter{Q: f.Q, Limit: f.Limit, Cursor: f.Cursor}) {
 			return ErrInvalid
 		}
 		searchID, ok := canonicalID(f.Q)
@@ -45,7 +50,7 @@ func (s *Service) Candidates(ctx context.Context, token string, f CandidateFilte
 			  AND ($3='' OR strpos(u.login_name,lower($3))>0 OR strpos(lower(u.display_name),lower($3))>0
 				OR u.id=NULLIF($4,'')::uuid)
 			  AND ($5='' OR u.id>NULLIF($5,'')::uuid)
-			ORDER BY u.id LIMIT $6`, actor.UserID, MembershipAdmin, f.Q, searchID, f.Cursor, f.Limit+1)
+			ORDER BY u.id LIMIT $6`, actor.UserID, role, f.Q, searchID, f.Cursor, f.Limit+1)
 		if err != nil {
 			return ErrUnavailable
 		}

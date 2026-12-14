@@ -113,7 +113,7 @@ func (s *Service) validateIntent(ctx context.Context, tx pgx.Tx, actor *session.
 	if err != nil {
 		return "", err
 	}
-	if entry.Role != MembershipAdmin || actor.UserID == entry.UserID {
+	if !IsWebDelegable(entry.Role) || actor.UserID == entry.UserID {
 		return "", ErrNotFound
 	}
 	if !entry.Effective {
@@ -173,7 +173,7 @@ func (s *Service) WebChange(ctx context.Context, token string, intent Intent, pr
 			return err
 		}
 		if intent.Purpose == "rbac_grant" {
-			result, err = insertAssignment(ctx, tx, target, MembershipAdmin, &actor.UserID, nil, "web", reason)
+			result, err = insertAssignment(ctx, tx, target, intent.Role, &actor.UserID, nil, "web", reason)
 		} else {
 			result, err = endAssignment(ctx, tx, intent.AssignmentID, &actor.UserID, nil, "web", reason)
 		}

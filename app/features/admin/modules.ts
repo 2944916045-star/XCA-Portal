@@ -4,6 +4,7 @@ export const adminModules = [
   { name: "overview", path: "/admin" },
   { name: "members", path: "/admin/members" },
   { name: "invitations", path: "/admin/invitations" },
+  { name: "activities", path: "/admin/activities" },
   { name: "roles", path: "/admin/roles" },
   { name: "audit", path: "/admin/audit" },
 ] as const;
@@ -25,6 +26,13 @@ export function allowsModule(
       return can("membership.read");
     case "invitations":
       return can("invitation.read");
+    case "activities":
+      return (
+        can("activity.manage") ||
+        can("activity.publish") ||
+        can("activity.registration.manage") ||
+        can("activity.attendance.manage")
+      );
     case "roles":
       return can("rbac.catalog.read") || can("rbac.assignment.read");
     case "audit":

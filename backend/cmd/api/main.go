@@ -21,6 +21,7 @@ import (
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/mail"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/oidcstore"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/pgtls"
+	"github.com/XAUFE-CA/XCA-Portal/backend/migrations"
 )
 
 func main() {
@@ -148,6 +149,9 @@ func run(logger *slog.Logger) error {
 
 	startup, cancelStartup := context.WithTimeout(context.Background(), cfg.DependencyTimeout)
 	err = oidcstore.CheckConfiguration(startup, pool, cfg.OIDCIssuer)
+	if err == nil {
+		err = migrations.CheckActivitySchema(startup, pool)
+	}
 	cancelStartup()
 	if err != nil {
 		return err

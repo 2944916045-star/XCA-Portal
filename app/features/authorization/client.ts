@@ -23,6 +23,13 @@ const grants = {
     "invitation.revoke",
     "audit.membership.read",
   ],
+  activity_admin: [
+    "activity.manage",
+    "activity.publish",
+    "activity.registration.manage",
+    "activity.attendance.manage",
+    "activity.audit.read",
+  ],
 } as const satisfies Record<Role, readonly Permission[]>;
 
 function isRole(value: unknown): value is Role {
@@ -45,7 +52,7 @@ export function parsePermissions(value: unknown): EffectivePermissions | undefin
     !isUUID(value.user_id) ||
     !Array.isArray(value.roles) ||
     !Array.isArray(value.permissions) ||
-    value.roles.length > 2
+    value.roles.length > Object.keys(grants).length
   )
     return;
   const seen = new Set<Role>();

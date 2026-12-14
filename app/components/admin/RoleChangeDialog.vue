@@ -98,7 +98,7 @@ async function submit() {
     <form id="role-confirmation" class="admin-stack role-confirmation" @submit.prevent="submit">
       <div>
         <strong
-          >{{ t("accountPermissions.membership_admin") }} ·
+          >{{ t(`accountPermissions.${target.role ?? "membership_admin"}`) }} ·
           {{ t("accountPermissions.global") }}</strong
         >
         <p v-if="target.action === 'grant'">{{ target.name }} · {{ target.login }}</p>

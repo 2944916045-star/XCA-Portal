@@ -1,0 +1,53 @@
+# 活动中心与 XCA Pulse
+
+Status: adopted
+
+D6 在既有的账户、成员、全局 RBAC、Passkey 二次认证与操作审计基础设施上，新增独立的 `activity` 业务域，提供公开活动中心、活动报名与候补、XCA Pulse 动态签到与投影、以及个人活动参与档案（Activity Pass / Activity Passport）。不新增 Go 进程、独立数据库实例、Redis 或消息队列，也不修改现有 OIDC 协议实现。
+
+## 领域模型、受限事务与迁移
+
+`000010_activities` 在 `000009_oidc_correlation` 基线上增量引入活动表与架构指纹（版本号保持 v10）：
+
+- `activities`、`activity_organizers`、`activity_registrations`：活动主体、分类、可见性与资格分离、线上入口策略、乐观锁 `version`、资源级负责人关系与确定性候补序列 `activity_registration_waitlist_seq`。
+- `activity_checkpoints`、`activity_checkin_sessions`、`activity_checkin_challenges`、`activity_attendance`：多节点签到配置、服务端状态机（`open`/`paused`/`closed`）、摘要存储的动态挑战与不可物理删除的签到事实。
+- `activity_projection_tokens`、`activity_exports`、`activity_audit_events`：带显式有效期（`expires_at`）、不可变触发器与生命周期自动撤销（活动完成/取消/归档、可见性收窄、签发者失权、轮换）的投影令牌，以及独立只追加 RLS 活动审计域（部署脚本 `deploy/scripts/lib/postgres.mjs` 同步将运行角色收敛为只读 `SELECT`）。
+- 受限事务授权：`backend/internal/authorization` 暴露封闭的活动领域句柄（`ActivityPublicTx`、`ActivityProjectionTx`、`ActivityMemberReadTx`、`ActivityMemberWriteTx`、`ActivityAdminReadTx`、`ActivityAdminWriteTx`），`backend/internal/activity` 不持有 `pgx.Tx` 或 `*pgxpool.Pool`，SQL 收敛于 `authorization/internal/activitysql/`。句柄在回调结束后失效并具备粘性错误回滚，按固定无环锁序（账户 UUID 升序 → 会话 → 活动行 `FOR UPDATE` → 报名行）加锁并在提交前复核权限、成员资格、会话与证明。
+- 句柄级强制二次认证：受限句柄仅提供明确的 `PublishActivity` 与 `CompleteActivity` 常规状态流转（不暴露通用 `TransitionActivity`），取消与归档只能经由专用高风险句柄执行；`CancelActivity`、`ArchiveActivity`、`AddOrganizer`、`RevokeOrganizer`、`ManualCheckIn`（显式绑定 `is_late` 布尔值，禁止缺失时隐式降级为 `false`）与 `RevokeAttendance` 均在受限句柄边界内按实际操作参数计算绑定摘要并一次性消费证明，同事务内禁止复用，且 `CreateActivity`、`ArchiveActivity`、`AddOrganizer`、`RevokeOrganizer` 强制校验全局管理员身份。
+
+## 状态机、容量与统计语义
+
+- 活动生命周期由数据库触发器强制约束：`draft → published → completed → archived` 与 `published → cancelled → archived`，乐观锁冲突返回 `409 version_conflict`。
+- 容量与候补一致性：禁止将容量缩减至低于当前有效报名人数；扩容、取消或管理员释放名额时按 `waitlist_seq` 顺序重新核验账户、成员与活动可见性后递补合法候补；新报名者与管理员 `AdjustRegistration` 均不得越过排在前方且具备资格的候补人员。
+- 候补递补线性化语义：`PromoteEligibleWaitlisted` 在持有 `activities FOR UPDATE` 期间仅锁定候选报名行（`FOR UPDATE OF r`）而不反向锁 `users`，保证与成员暂停/账户停用无死锁；线性化点为 `READ COMMITTED` 下该查询读取最新已提交的 `users.status` 与 `memberships.status`：资格撤销先提交则跳过该候补，递补先提交则保留 `registered` 历史记录与名额占用，同时实时签到、可见性检查与 `LoadPulseStats` 立即排除失权成员。
+- 签到统计语义：要求报名的节点按实时符合资格的有效报名人数计算 `eligible_count`、`pending_count`、`absent_count` 与 `attendance_rate`，签到未结束前将未到者计为 `pending_count`（`absent_count = 0`），结束后才计为最终缺席；不要求报名的开放节点将有界分母与签到率置为 `null`（前端显示不适用），绝不伪造百分比。
+
+## 权限矩阵与统一资格规则
+
+共享策略模块 `backend/internal/activity/domain/policy.go` 统一活动可见性、报名资格、签到资格、管理权限与本人历史档案访问：活动管理权限不自动等同于普通参与资格；未授权用户无法通过 `ResolveScanContext` 获取内部或草稿活动信息；持有二维码、口令或投影令牌不能替代可见性与参与资格；成员暂停或退出后失去内部活动与管理权限，但保留本人既有合法历史 Activity Pass 与 Passport。
+
+| 权限或能力 | 游客 | 普通账户 | 在籍成员 | 活动负责人（所属活动） | `activity_admin` | `access_admin` |
+| --- | --- | --- | --- | --- | --- | --- |
+| 浏览公开已发布活动 | 允许 | 允许 | 允许 | 允许 | 允许 | 允许 |
+| 浏览 `member` 可见活动及扫码上下文 | 否 | 否 | 允许 | 允许 | 允许 | 否 |
+| 报名或签到 `active_member` 活动 | 否 | 否 | 允许 | 需自身符合资格 | 需自身符合资格 | 否 |
+| 创建新活动、分配或撤销负责人、归档 | 否 | 否 | 否 | 否 | 全局 | 否 |
+| 编辑、发布、完成、取消、报名调整、Pulse 控制与导出 | 否 | 否 | 否 | 仅所属活动 | 全局 | 否 |
+| 查看活动审计 | 否 | 否 | 否 | 仅所属活动 | 全局 | 否 |
+| 委派或撤销 `activity_admin` | 否 | 否 | 否 | 否 | 否 | 全局（二次认证） |
+
+`membership_admin` 不具备任何活动管理权限。取消、归档、增删负责人、人工补签与签到撤销均要求目标绑定的 Passkey-first 二次认证证明。
+
+## XCA Pulse 统一验证、限流与二维码可靠性
+
+- 动态二维码（`#pulse=` 片段，读取后立即 `replaceState` 清除）与 6 位易辨识手动口令在服务端使用常量时间比对校验，支持完整 `ceil(grace_seconds / rotation_seconds)` 回溯窗口（覆盖 `15–120s` 轮换与 `0–30s` 容错的全部组合）；暂停或关闭签到立即使全部旧挑战失效。
+- 统一限流覆盖上下文查询、手动口令校验、Passkey 意图检查与最终签到提交，结合有界内存令牌桶（容量上限 `8192` 并按过期与最久未活跃驱逐）与 PostgreSQL `auth_rate_limits` 持久失败预算（兼容进程重启与多实例），区分无效尝试与校园网共享 NAT 出口下的正常签到吞吐；未登录游客不开放手动口令探测。
+- Passkey 增强签到（`activity_checkin`，拒绝 OTP）在最终 `CheckIn` 单事务内匹配当前挑战并消费与该具体 `challenge_id` 绑定的证明，消除预验证竞争窗口。
+- 投影大屏经由 `X-XCA-Pulse-Display`（Nitro 代理仅在 `/api/v1/activities/*/pulse/display` 透传）展示聚合统计，前端按 `projection_expired` / `projection_revoked` / 活动结束清晰提示。
+- 二维码编码器 `app/features/activity/qr.ts` 保持零运行时依赖（~4 kB gzip），单测中引入独立成熟解码器 `jsqr`（仅 `devDependencies`）对版本 1–10、实际 Portal `#pulse=` URL、SVG 路径光栅化、投影对比度及 M 级纠错容损执行往返解码验证。
+- 能力边界：动态二维码无法彻底阻止实时转发，Passkey 仅增强账户认证而非物理到场证明；不采集 GPS、人脸或侵入性设备指纹。
+
+## 运维与回退交接
+
+1. 接口契约与生成类型维护在 [OpenAPI](../../backend/api/openapi.yaml) 与 `backend/api/openapi.generated.ts`。
+2. 升级与旧版 v10 受控恢复：备份 PostgreSQL 后执行 `go run ./cmd/migrate up`（v9 → v10），随后部署 Go 与 Nuxt 产物；`schemaGuard` 与后端启动期 `CheckActivitySchema` 均拒绝缺失投影令牌有效期字段或触发器的旧版 v10 与不兼容结构。对于仅存在于本地开发环境且无 D6 数据的旧版 v10，可先备份并确认 D6 表为空，再执行受控 `migrate down --confirm`（旧 v10 → v9，保留全部 D1–D5 数据）与 `migrate up`（v9 → 硬化 v10），禁止直接改写 `schema_migrations` 或清空数据卷。
+3. 导出接口对公式注入前缀执行转义、通过 Nitro 保留 `Content-Disposition` 响应头，并在同一事务内写入 `activity.export.generated` 审计。

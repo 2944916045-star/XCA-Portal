@@ -3,7 +3,15 @@ import { defineEventHandler, setResponseHeader } from "h3";
 export default defineEventHandler((event) => {
   const path = event.path.split("?")[0]?.toLowerCase().replace(/\/$/, "");
   const interaction = path === "/auth/consent" || path === "/auth/logout";
-  if (!interaction && path !== "/account" && path !== "/admin" && !path?.startsWith("/admin/")) {
+  const privateActivity =
+    path !== undefined && /^\/activities\/[^/]+\/(checkin|console|pulse)$/.test(path);
+  if (
+    !interaction &&
+    !privateActivity &&
+    path !== "/account" &&
+    path !== "/admin" &&
+    !path?.startsWith("/admin/")
+  ) {
     return;
   }
   if (interaction) {

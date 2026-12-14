@@ -8,6 +8,7 @@ import AccountIdentity from "~/components/account/AccountIdentity.vue";
 import AccountMembership from "~/components/account/AccountMembership.vue";
 import AccountOverview from "~/components/account/AccountOverview.vue";
 import AccountProfileForm from "~/components/account/AccountProfileForm.vue";
+import AccountActivitiesSection from "~/components/activity/AccountActivitiesSection.vue";
 import AuthPanel from "~/components/auth/AuthPanel.vue";
 import { TERMINAL_LOGIN_LINK } from "~/config/site";
 import { accountSection } from "~/features/account/sections";
@@ -134,6 +135,7 @@ onBeforeUnmount(() => {
         @reset="discard"
       />
       <AccountMembership v-else-if="selected === 'organization'" :membership="info.membership" />
+      <AccountActivitiesSection v-else-if="selected === 'activities'" :user-id="info.account.id" />
       <AccountApplications
         v-else-if="selected === 'applications'"
         :user-id="info.account.id"
