@@ -503,6 +503,7 @@ body {
    词间距保持单倍空格，使中英混排不会读成双倍行距。 */
 .site-footer__copyright,
 .site-footer__licenses,
+.site-footer__legal,
 .site-footer__license,
 .site-footer__shared-ui,
 .site-footer__build {
@@ -521,7 +522,8 @@ body {
 /* Centered rows keep their own line breaks centered when the copy wraps.
    居中行在换行时仍保持居中。 */
 .site-footer__copyright,
-.site-footer__licenses {
+.site-footer__licenses,
+.site-footer__legal {
   justify-content: center;
 }
 /* The filing number closes the footer on its own line, led by its label instead of an icon.

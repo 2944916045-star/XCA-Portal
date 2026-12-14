@@ -17,7 +17,6 @@ export interface AboutDocument extends DocumentContent {
 export interface LegalDocument extends DocumentContent {
   document: LegalDocumentKind;
   updated: string;
-  version: number;
   status: "draft" | "effective";
 }
 

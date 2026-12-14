@@ -82,6 +82,12 @@ useSeoMeta({ title, robots: "noindex,nofollow" });
           </ul>
         </section>
         <p class="oidc-secondary">{{ t(`oidc.${view.status}Hint`) }}</p>
+        <p v-if="view.status === 'consent'" class="oidc-legal">
+          {{ t("oidc.legalLead") }}
+          <NuxtLink :to="SITE.links.privacy">{{ t("footer.legalPrivacy") }}</NuxtLink>
+          <span aria-hidden="true">·</span>
+          <NuxtLink :to="SITE.links.terms">{{ t("footer.legalTerms") }}</NuxtLink>
+        </p>
         <UiNotice v-if="writesReady === false" variant="warning" role="status">
           {{ t("oidc.blocked") }}
         </UiNotice>
@@ -221,13 +227,15 @@ useSeoMeta({ title, robots: "noindex,nofollow" });
   gap: var(--neoverse-space-4);
 }
 .oidc-details dt,
-.oidc-secondary {
+.oidc-secondary,
+.oidc-legal {
   color: var(--neoverse-color-text-secondary);
   font-size: var(--neoverse-font-size-sm);
 }
 .oidc-details dd,
 .oidc-pending,
-.oidc-actions {
+.oidc-actions,
+.oidc-legal {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;

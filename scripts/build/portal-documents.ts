@@ -50,17 +50,16 @@ function readAboutBanner(data: Record<string, unknown>, path: string) {
 }
 
 function readLegalMetadata(data: Record<string, unknown>, document: string, path: string) {
-  const { updated, version, status } = data;
+  const { updated, status } = data;
   if (
     data.document !== document ||
     typeof updated !== "string" ||
     !/^\d{4}-\d{2}-\d{2}$/.test(updated) ||
-    !positiveInt(version) ||
     (status !== "draft" && status !== "effective")
   ) {
     throw new Error(`Invalid legal document metadata: ${path}`);
   }
-  return { updated, version, status } as const;
+  return { updated, status } as const;
 }
 
 // The about page is the site's own copy and must exist; legal pages are optional until their

@@ -31,6 +31,7 @@ docs/
       context-menu.md           区域菜单、面板动作与提示条
       transitions.md            视图过渡、快照、页面层级、背景与玻璃
       about.md                  关于学社正文、MDC 容器、横幅与加载骨架
+      legal.md                  隐私政策与服务条款正文、生效状态与发布核对
   adr/                          采用的独立架构决策，现行实现细节仍归 architecture/
     0001-three-intro-rendering.md  首页使用 Three.js，保留 DOM、WAAPI 与唯一终端
     0002-unified-identity.md      统一身份与应用会话边界
@@ -54,7 +55,8 @@ docs/
 | 终端现行接口 | `docs/architecture/terminal-extending.md` |
 | 首页入场会话、短入场、标题与启动输出 | `docs/architecture/home-intro.md` |
 | 入场场景、报告厅与终端投影交接 | `docs/architecture/intro-scene.md` |
-| 站点框架（总览、导航、页脚、菜单、过渡与关于学社） | `docs/architecture/site-shell/` |
+| 站点框架（总览、导航、页脚、菜单、过渡、关于学社与法律文本） | `docs/architecture/site-shell/` |
+| 隐私政策与服务条款正文、生效状态与发布核对 | `content/pages/legal/`、`docs/architecture/site-shell/legal.md` |
 | 字体角色、资产许可与子集生成 | `docs/architecture/fonts.md` |
 | 采用的独立架构决策与取舍 | `docs/adr/` |
 | 术语、缩写、用词与翻译规则 | `docs/terminology/` |

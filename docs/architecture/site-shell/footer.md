@@ -14,9 +14,9 @@ Status: adopted
 
 标语在右，整体靠右而行内左对齐，在文案里按句换行并由 `white-space: pre-line` 保留。引语使用展示字体：英文为 EB Garamond 斜体，中文为 LXGW WenKai 楷体，字号比页脚正文大一档，行距取紧凑档，使整块在页脚内保持单行密度。字体按两份文案的字符向 Google Fonts 请求，来源见 [字体与资产维护](../fonts.md#字体角色)。`70rem` 以下改为上下排列，标语独占整行宽度，避免自带断行被再次折行而缩成窄栏。`38rem` 以下改为整段自然排列，并按均衡断行避免末行只剩单字。
 
-分割线以下居中收尾三行。第一行是版权 `© yyyy XAUFE-CA | Shenshijun`，组织名链接到 GitHub 组织，作者名链接到个人主页。第二行是许可句，完整写明 `本站源码采用 MIT 许可，文章采用 CC BY-NC-SA 4.0 许可`，两项许可分别链接到仓库 `LICENSE` 与 CC BY-NC-SA 4.0 许可页。第三行是 ICP 备案号，行首是文字标签 `备案号：`，随后的 `陕ICP备2026036816号-1` 链接到工业和信息化部政务服务平台，标签留在链接外。标签随界面语言写作 `备案号：` 或 `ICP filing number: `，号码按域名发放，两种语言下显示同一串。
+分割线以下居中收尾三行。第一行是版权 `© yyyy XAUFE-CA | Shenshijun`，组织名链接到 GitHub 组织，作者名链接到个人主页，同一行末尾以 `|` 隔开隐私政策与服务条款两个站内链接。第二行是许可句，完整写明 `本站源码采用 MIT 许可，文章采用 CC BY-NC-SA 4.0 许可`，两项许可分别链接到仓库 `LICENSE` 与 CC BY-NC-SA 4.0 许可页。第三行是 ICP 备案号，行首是文字标签 `备案号：`，随后的 `陕ICP备2026036816号-1` 链接到工业和信息化部政务服务平台，标签留在链接外。标签随界面语言写作 `备案号：` 或 `ICP filing number: `，号码按域名发放，两种语言下显示同一串。
 
-页脚不重复站内导航，入口由顶栏承担。脚注链接直接复用共享面包屑链接的悬停底板：链接按共享内边距扩大命中区，圆角底板在背后淡入，按下时加深，悬停或键盘聚焦时文字升为主文本色。页脚把共享的横向内边距收到一个间距单位以保持原有词距，并让构建时间戳正常换行。版权与许可行整行读作次要墨色，因此这两行的链接也以同一墨色起步，只在悬停或聚焦时升为主文本色。链接地址统一维护在 [site.ts](../../../app/config/site.ts) 的 `links`，界面文案维护在双语资源，两份资源的键和插值一致。所有外部目标设置 `target="_blank"` 与 `rel="noopener noreferrer"`。
+页脚不重复站内导航，入口由顶栏承担。隐私政策与服务条款在 `status: effective` 后加入页脚；草案阶段不显示入口。当前两份文本已生效，页脚版权行末尾显示站内链接。脚注链接直接复用共享面包屑链接的悬停底板：链接按共享内边距扩大命中区，圆角底板在背后淡入，按下时加深，悬停或键盘聚焦时文字升为主文本色。页脚把共享的横向内边距收到一个间距单位以保持原有词距，并让构建时间戳正常换行。版权（含法律文本）与许可行整行读作次要墨色，因此这些行的链接也以同一墨色起步，只在悬停或聚焦时升为主文本色。链接地址统一维护在 [site.ts](../../../app/config/site.ts) 的 `links`，界面文案维护在双语资源，两份资源的键和插值一致。所有外部目标设置 `target="_blank"` 与 `rel="noopener noreferrer"`。
 
 标语上叠加一层火焰余烬：[TaglineFlame.vue](../../../app/features/tagline-flame/components/TaglineFlame.vue) 在与文案相同的 `<p>` 内渲染 `aria-hidden` 且不接收指针事件的画布，余烬从字形升起，配色取自共享 token 的琥珀与浅红。画布只在可见时绘制。主题过渡冻结画布，路由过渡不截取页脚。减少动态效果不渲染。
 
@@ -40,4 +40,4 @@ Neoverse-UI 字标取自共享库 `apps/playground/src/assets/neoverse-wordmark.
 
 首页完整入场期间，[intro-gate.js](../../../public/intro-gate.js) 与 [terminal-intro.css](../../../app/assets/css/terminal-intro.css) 继续隐藏页脚，`revealing` 阶段显现。减少动态效果时不设置首帧门禁，页脚直接可读。
 
-浏览器回归入口为 [site-footer.spec.ts](../../../tests/e2e/site/site-footer.spec.ts)、[site-footer-links.spec.ts](../../../tests/e2e/site/site-footer-links.spec.ts) 与 [mobile-header.spec.ts](../../../tests/e2e/site/mobile-header.spec.ts)，覆盖版权行的组织与作者链接、源码与文章许可、ICP 备案号、共享库署名、构建行与括号时间戳、链接悬停与键盘聚焦的共享面包屑底板、按下反馈、双语切换、窄屏溢出，以及桌面与移动端页脚位于首屏之外、滚动后可见。
+浏览器回归入口为 [site-footer.spec.ts](../../../tests/e2e/site/site-footer.spec.ts)、[site-footer-links.spec.ts](../../../tests/e2e/site/site-footer-links.spec.ts) 与 [mobile-header.spec.ts](../../../tests/e2e/site/mobile-header.spec.ts)，覆盖版权行的组织与作者链接、源码与文章许可、隐私政策与服务条款入口、ICP 备案号、共享库署名、构建行与括号时间戳、链接悬停与键盘聚焦的共享面包屑底板、按下反馈、双语切换、窄屏溢出，以及桌面与移动端页脚位于首屏之外、滚动后可见。

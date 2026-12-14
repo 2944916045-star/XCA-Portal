@@ -19,6 +19,8 @@ export const SITE = {
     { route: "about", label: "nav.about" },
   ],
   links: {
+    privacy: "/privacy",
+    terms: "/terms",
     repository: "https://github.com/XAUFE-CA/XCA-Portal",
     license: "https://github.com/XAUFE-CA/XCA-Portal/blob/main/LICENSE",
     contentLicense: "https://creativecommons.org/licenses/by-nc-sa/4.0/",
