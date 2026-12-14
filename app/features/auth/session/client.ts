@@ -1,53 +1,24 @@
 import type { components } from "../../../../backend/api/openapi.generated";
+import { DisplaySession } from "./display-session";
 import {
+  type AcceptedCode,
   type AuthIdentity,
   type AuthResult,
-  acceptedFrom,
   type Fetcher,
   failure,
   type HttpResponse,
   type PasskeyAuthResult,
   passkeyFailure,
   send,
+  sendCode,
   sessionFrom,
 } from "./http";
+import { startTabSync, type TabSync } from "./tab-sync";
+import type { AuthClient, AuthClientOptions, AuthSnapshot } from "./types";
+import { WriteCoordinator } from "./write-coordination";
 
 export type { AuthIdentity, AuthResult, PasskeyAuthResult } from "./http";
-export type AuthSnapshot = {
-  status: "unknown" | "checking" | "guest" | "authenticated" | "error";
-  identity: AuthIdentity | null;
-  needsReconciliation: boolean;
-};
-
-export interface AuthClient {
-  getSnapshot(): AuthSnapshot;
-  subscribe(listener: (snapshot: AuthSnapshot) => void): () => void;
-  start(): () => void;
-  getSession(signal?: AbortSignal): Promise<AuthResult<AuthIdentity | null>>;
-  requestCode(
-    input: components["schemas"]["EmailCodeRequest"],
-    signal?: AbortSignal,
-  ): Promise<AuthResult<components["schemas"]["EmailCodeAccepted"]>>;
-  verifyCode(
-    input: components["schemas"]["EmailVerifyRequest"],
-    signal?: AbortSignal,
-  ): Promise<AuthResult<AuthIdentity>>;
-  verifyPasskey(
-    input: components["schemas"]["PasskeyAuthenticationRequest"],
-    signal?: AbortSignal,
-  ): Promise<PasskeyAuthResult<AuthIdentity>>;
-  coordinateSensitive<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<AuthResult<T>>;
-  logout(signal?: AbortSignal): Promise<AuthResult<null>>;
-}
-
-export interface AuthClientOptions {
-  fetch?: Fetcher;
-  timeoutMs?: number;
-  window?: Pick<Window, "addEventListener" | "removeEventListener">;
-  document?: Pick<Document, "addEventListener" | "removeEventListener" | "visibilityState">;
-  createChannel?: () => BroadcastChannel;
-  storage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
-}
+export type { AuthClient, AuthClientOptions, AuthSnapshot } from "./types";
 
 class BrowserAuthClient implements AuthClient {
   private snapshot: AuthSnapshot = {
@@ -57,7 +28,12 @@ class BrowserAuthClient implements AuthClient {
   };
   private readonly listeners = new Set<(snapshot: AuthSnapshot) => void>();
   private version = 0;
+  private readonly displaySession = new DisplaySession();
+  private profileRevision = 0;
   private pendingWrite = false;
+  private pendingCode = false;
+  private readonly writes = new WriteCoordinator();
+  private codeDeadline: { email: string; until: number } | undefined;
   // An interrupted write may commit after any single session query.
   // 中断的写入可能在任意一次会话查询后提交。
   private uncertainWrite = false;
@@ -66,7 +42,8 @@ class BrowserAuthClient implements AuthClient {
   private users = 0;
   private lifecycle: AbortController | undefined;
   private suspended = false;
-  private channel: BroadcastChannel | undefined;
+  private foreground: AbortController | undefined;
+  private tabSync: TabSync | undefined;
   private readonly fetcher: Fetcher;
   private readonly timeoutMs: number;
   private readonly browserWindow: AuthClientOptions["window"];
@@ -126,13 +103,29 @@ class BrowserAuthClient implements AuthClient {
       if (!(error instanceof DOMException && error.name === "AbortError")) throw error;
     });
   };
-  private visible = (): void => {
-    if (this.browserDocument?.visibilityState === "visible") this.refresh();
+  private checkForeground = (): void => {
+    const lifecycle = this.lifecycle;
+    if (!lifecycle || this.foreground === lifecycle) return;
+    this.foreground = lifecycle;
+    void this.getSession(lifecycle.signal)
+      .catch((error: unknown) => {
+        if (!(error instanceof DOMException && error.name === "AbortError")) throw error;
+      })
+      .finally(() => {
+        if (this.foreground === lifecycle) this.foreground = undefined;
+      });
   };
-  private invalidated = (event: MessageEvent): void => {
-    if (typeof event.data !== "object" || event.data === null || event.data.type !== "invalidate")
+
+  private visible = (): void => {
+    if (this.browserDocument?.visibilityState === "visible") this.checkForeground();
+  };
+  private reconcileTab = (uncertain: boolean, profileChanged?: boolean): void => {
+    if (profileChanged) {
+      this.profileRevision += 1;
+      this.refresh();
       return;
-    if (event.data.uncertain === true) this.uncertainWrite = true;
+    }
+    if (uncertain) this.uncertainWrite = true;
     this.update({ needsReconciliation: true });
     this.refresh();
   };
@@ -142,14 +135,14 @@ class BrowserAuthClient implements AuthClient {
     if (this.users === 1) {
       this.suspended = false;
       this.lifecycle = new AbortController();
-      this.browserWindow?.addEventListener("focus", this.refresh);
+      this.browserWindow?.addEventListener("focus", this.checkForeground);
       this.browserDocument?.addEventListener("visibilitychange", this.visible);
-      try {
-        this.channel = this.createChannel?.();
-        this.channel?.addEventListener("message", this.invalidated);
-      } catch {
-        this.channel = undefined;
-      }
+      this.tabSync = startTabSync(
+        this.createChannel,
+        this.browserWindow,
+        this.storage,
+        this.reconcileTab,
+      );
       this.refresh();
     }
     let stopped = false;
@@ -159,30 +152,33 @@ class BrowserAuthClient implements AuthClient {
       this.users -= 1;
       if (this.users === 0) {
         this.suspended = true;
+        this.version += 1;
         this.lifecycle?.abort();
         this.lifecycle = undefined;
-        this.browserWindow?.removeEventListener("focus", this.refresh);
+        this.browserWindow?.removeEventListener("focus", this.checkForeground);
         this.browserDocument?.removeEventListener("visibilitychange", this.visible);
-        this.channel?.removeEventListener("message", this.invalidated);
-        this.channel?.close();
-        this.channel = undefined;
+        this.tabSync?.stop();
+        this.tabSync = undefined;
       }
     };
   }
 
-  private notify(uncertain: boolean): void {
-    try {
-      this.channel?.postMessage({ type: "invalidate", uncertain });
-    } catch {
-      return;
-    }
+  async getSessionForDisplay(signal?: AbortSignal): Promise<AuthResult<AuthIdentity | null>> {
+    return this.displaySession.read(this.version, this.getSnapshot(), signal, () =>
+      this.getSession(signal),
+    );
   }
 
   async getSession(signal?: AbortSignal): Promise<AuthResult<AuthIdentity | null>> {
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     const version = ++this.version;
     const previousStatus = this.snapshot.status;
-    this.update({ status: "checking" });
+    if (
+      previousStatus === "unknown" ||
+      previousStatus === "error" ||
+      this.snapshot.needsReconciliation
+    )
+      this.update({ status: "checking" });
     let response: HttpResponse;
     try {
       response = await send(
@@ -201,34 +197,78 @@ class BrowserAuthClient implements AuthClient {
       return { ok: false, code: "service_unavailable" };
     const identity = response?.response.status === 200 ? sessionFrom(response.body) : undefined;
     if (identity !== undefined) {
+      this.displaySession.confirmed(version);
       this.update({
         status: identity ? "authenticated" : "guest",
         identity,
         needsReconciliation: this.uncertainWrite,
+        ...(this.profileRevision ? { profileRevision: this.profileRevision } : {}),
       });
       return { ok: true, value: identity };
     }
     this.update({ status: "error" });
-    return failure(response, "session");
+    const result = failure(response, "session");
+    this.displaySession.rejected(result);
+    return result;
+  }
+
+  notifyPasskeyInventory(): void {
+    this.tabSync?.notifyPasskeyInventory();
+  }
+
+  async refreshIdentityAfterProfileUpdate(signal?: AbortSignal): Promise<void> {
+    // Signal invalidation only: other tabs fetch the authoritative session themselves.
+    // 只广播失效信号，其他标签页自行从服务端读取会话。
+    this.tabSync?.notify(false, true);
+    await this.getSession(signal);
   }
 
   async requestCode(
     input: components["schemas"]["EmailCodeRequest"],
     signal?: AbortSignal,
-  ): Promise<AuthResult<components["schemas"]["EmailCodeAccepted"]>> {
-    if (this.snapshot.needsReconciliation) {
-      const result = await this.settlePreviousWrite(signal);
-      if (!result.ok) return result;
+  ): Promise<AuthResult<AcceptedCode>> {
+    if (this.pendingCode) return { ok: false, code: "service_unavailable" };
+    this.pendingCode = true;
+    try {
+      return await this.serializeWrite(async () => {
+        const result = await this.guardLogin(signal);
+        if (!result.ok) return result;
+        const seconds = this.codeRetryAfter(input.email);
+        if (seconds > 0) return { ok: false, code: "rate_limited", retryAfterSeconds: seconds };
+        if (this.codeDeadline?.email !== input.email.trim().toLowerCase())
+          this.codeDeadline = undefined;
+        const reply = await sendCode(this.fetcher, input, signal, this.timeoutMs);
+        if (!reply.ok && reply.code === "already_authenticated") this.refresh();
+        this.rememberCodeCooldown(
+          input.email,
+          reply.ok ? reply.value.retryAfterSeconds : reply.retryAfterSeconds,
+        );
+        return reply;
+      }, signal);
+    } finally {
+      this.pendingCode = false;
     }
-    const response = await send(
-      this.fetcher,
-      "/api/v1/auth/email/code",
-      input,
-      signal,
-      this.timeoutMs,
-    );
-    const accepted = response?.response.status === 202 ? acceptedFrom(response.body) : undefined;
-    return accepted ? { ok: true, value: accepted } : failure(response, "request");
+  }
+
+  codeRetryAfter(email: string): number {
+    if (this.codeDeadline?.email !== email.trim().toLowerCase()) return 0;
+    return Math.max(0, Math.ceil((this.codeDeadline.until - Date.now()) / 1000));
+  }
+
+  private rememberCodeCooldown(email: string, seconds: number | undefined): void {
+    if (seconds === undefined) return;
+    this.codeDeadline = { email: email.trim().toLowerCase(), until: Date.now() + seconds * 1000 };
+  }
+
+  private async guardLogin(signal?: AbortSignal): Promise<AuthResult<null>> {
+    const settled = await this.settlePreviousWrite(signal);
+    if (!settled.ok) return settled;
+    if (typeof window === "undefined") return { ok: true, value: null };
+    // Recheck the cookie under the shared write lock, even if another tab has not notified us.
+    // 在共享写锁内重新核对 Cookie，不依赖其他标签页及时发送通知。
+    const session = await this.getSession(signal);
+    if (!session.ok) return session;
+    return session.value ? { ok: false, code: "already_authenticated" } : { ok: true, value: null };
   }
 
   private async settlePreviousWrite(signal?: AbortSignal): Promise<AuthResult<null>> {
@@ -292,35 +332,42 @@ class BrowserAuthClient implements AuthClient {
       this.uncertainWrite = true;
       this.uncertainOperationId = operation;
       this.update({ needsReconciliation: true });
-      this.notify(true);
+      this.tabSync?.notify(true);
     } else {
       this.uncertainOperationId = undefined;
       this.persistOperation();
     }
     if (!uncertain && value !== undefined) {
       this.update({ status: value ? "authenticated" : "guest", identity: value });
-      this.notify(this.uncertainWrite);
+      this.tabSync?.notify(this.uncertainWrite);
     } else if (this.snapshot.status === "checking") {
       this.update({ status: this.snapshot.identity ? "authenticated" : "unknown" });
     }
     if (this.snapshot.needsReconciliation) this.refresh();
   }
 
-  private async serializeWrite<T>(task: () => Promise<AuthResult<T>>): Promise<AuthResult<T>> {
-    if (typeof window === "undefined") return task();
-    const locks = window.navigator?.locks;
-    if (!locks) return { ok: false, code: "service_unavailable" };
-    return locks.request("xca-auth-identity-write-v1", task);
+  private async serializeWrite<T>(
+    task: () => Promise<AuthResult<T>>,
+    signal?: AbortSignal,
+  ): Promise<AuthResult<T>> {
+    return this.serializeLocked(task, { ok: false, code: "service_unavailable" }, signal);
   }
 
-  private async serializeLocked<T extends { ok: boolean }>(
+  canCoordinateWrites(): Promise<boolean> {
+    return this.writes.canWrite();
+  }
+
+  private serializeLocked<T>(
     task: () => Promise<T>,
     unavailable: T,
-  ): Promise<T> {
-    if (typeof window === "undefined") return task();
-    const locks = window.navigator?.locks;
-    if (!locks) return unavailable;
-    return locks.request("xca-auth-identity-write-v1", task);
+    signal?: AbortSignal,
+  ): Promise<T | { ok: false; code: "write_coordination_unavailable" }> {
+    return this.writes.run<T | { ok: false; code: "write_coordination_unavailable" }>(
+      task,
+      { ok: false, code: "write_coordination_unavailable" },
+      unavailable,
+      signal,
+    );
   }
 
   async verifyCode(
@@ -328,7 +375,7 @@ class BrowserAuthClient implements AuthClient {
     signal?: AbortSignal,
   ): Promise<AuthResult<AuthIdentity>> {
     return this.serializeWrite(async () => {
-      const result = await this.settlePreviousWrite(signal);
+      const result = await this.guardLogin(signal);
       if (!result.ok) return result;
       const operation = this.beginWrite(signal);
       if (!operation) return { ok: false, code: "service_unavailable" };
@@ -348,12 +395,13 @@ class BrowserAuthClient implements AuthClient {
         }
         const result = failure(response, "verify");
         this.finishWrite(result.code === "service_unavailable", operation);
+        if (result.code === "already_authenticated") this.refresh();
         return result;
       } catch (error) {
         this.finishWrite(true, operation);
         throw error;
       }
-    });
+    }, signal);
   }
 
   async verifyPasskey(
@@ -362,7 +410,7 @@ class BrowserAuthClient implements AuthClient {
   ): Promise<PasskeyAuthResult<AuthIdentity>> {
     return this.serializeLocked(
       async () => {
-        const result = await this.settlePreviousWrite(signal);
+        const result = await this.guardLogin(signal);
         if (!result.ok) return result;
         const operation = this.beginWrite(signal);
         if (!operation) return { ok: false, code: "service_unavailable" };
@@ -383,6 +431,7 @@ class BrowserAuthClient implements AuthClient {
           }
           const failure = passkeyFailure(response);
           this.finishWrite(response === null || failure.code === "service_unavailable", operation);
+          if (failure.code === "already_authenticated") this.refresh();
           return failure;
         } catch (error) {
           this.finishWrite(true, operation);
@@ -390,6 +439,7 @@ class BrowserAuthClient implements AuthClient {
         }
       },
       { ok: false, code: "service_unavailable" },
+      signal,
     );
   }
 
@@ -433,7 +483,7 @@ class BrowserAuthClient implements AuthClient {
         this.finishWrite(true, operation);
         throw error;
       }
-    });
+    }, signal);
   }
 }
 

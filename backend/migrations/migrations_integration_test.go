@@ -44,7 +44,7 @@ func assertAuthTables(t *testing.T, conn *pgx.Conn, wantLegacy, wantPasskey int)
 	var legacy, passkey int
 	err := conn.QueryRow(context.Background(), `SELECT
 		count(*) FILTER (WHERE table_name IN ('users', 'invitations', 'email_challenges', 'sessions', 'auth_rate_limits', 'auth_operations')),
-		count(*) FILTER (WHERE table_name IN ('passkey_credentials', 'passkey_challenges', 'passkey_operation_effects'))
+		count(*) FILTER (WHERE table_name IN ('passkey_credentials', 'passkey_challenges', 'passkey_operation_effects', 'passkey_step_up'))
 		FROM information_schema.tables WHERE table_schema = current_schema()`).Scan(&legacy, &passkey)
 	if err != nil || legacy != wantLegacy || passkey != wantPasskey {
 		t.Fatalf("legacy/passkey tables = %d/%d, want %d/%d: %v", legacy, passkey, wantLegacy, wantPasskey, err)
@@ -59,15 +59,23 @@ func TestMigrationUpDown(t *testing.T) {
 		}
 	}
 	conn := connect(t, dsn)
-	assertMigrationVersion(t, conn, 3)
-	assertAuthTables(t, conn, 6, 3)
+	assertMigrationVersion(t, conn, 6)
+	assertAuthTables(t, conn, 6, 4)
 	if err := migrations.Down(dsn); err != nil {
-		t.Fatalf("down: %v", err)
+		t.Fatalf("down gallery: %v", err)
+	}
+	assertMigrationVersion(t, conn, 4)
+	if err := migrations.Down(dsn); err != nil {
+		t.Fatalf("down account: %v", err)
+	}
+	assertMigrationVersion(t, conn, 3)
+	if err := migrations.Down(dsn); err != nil {
+		t.Fatal(err)
 	}
 	assertMigrationVersion(t, conn, 2)
 	assertAuthTables(t, conn, 6, 3)
 	if err := migrations.Down(dsn); err != nil {
-		t.Fatal(err)
+		t.Fatalf("down to legacy schema: %v", err)
 	}
 	assertMigrationVersion(t, conn, 1)
 	assertAuthTables(t, conn, 6, 0)
@@ -78,8 +86,8 @@ func TestMigrationUpDown(t *testing.T) {
 	if err := migrations.Up(dsn); err != nil {
 		t.Fatalf("up after down: %v", err)
 	}
-	assertMigrationVersion(t, conn, 3)
-	assertAuthTables(t, conn, 6, 3)
+	assertMigrationVersion(t, conn, 6)
+	assertAuthTables(t, conn, 6, 4)
 }
 
 func TestSchemaConstraints(t *testing.T) {
@@ -198,7 +206,7 @@ func TestConcurrentMigration(t *testing.T) {
 		}
 	}
 	conn := connect(t, dsn)
-	assertMigrationVersion(t, conn, 3)
+	assertMigrationVersion(t, conn, 6)
 }
 
 func TestPasskeyMigrationPreservesLegacySessionsAndFences(t *testing.T) {
@@ -212,6 +220,14 @@ func TestPasskeyMigrationPreservesLegacySessionsAndFences(t *testing.T) {
 		}
 	}
 	conn := connect(t, dsn)
+	assertMigrationVersion(t, conn, 3)
+	if err := migrations.Down(dsn); err != nil {
+		t.Fatal(err)
+	}
+	assertMigrationVersion(t, conn, 2)
+	if err := migrations.Down(dsn); err != nil {
+		t.Fatal(err)
+	}
 	assertMigrationVersion(t, conn, 1)
 	ctx := context.Background()
 	token := strings.Repeat("A", 43)
@@ -236,7 +252,7 @@ func TestPasskeyMigrationPreservesLegacySessionsAndFences(t *testing.T) {
 	if err := migrations.Up(dsn); err != nil {
 		t.Fatal(err)
 	}
-	assertMigrationVersion(t, conn, 3)
+	assertMigrationVersion(t, conn, 6)
 	var otpVerifiedAt *time.Time
 	if err := conn.QueryRow(ctx, `SELECT otp_verified_at FROM sessions WHERE id = $1`, sessionID).
 		Scan(&otpVerifiedAt); err != nil || otpVerifiedAt != nil {
@@ -259,6 +275,14 @@ func TestPasskeyMigrationPreservesLegacySessionsAndFences(t *testing.T) {
 		if err := migrations.Down(dsn); err != nil {
 			t.Fatal(err)
 		}
+	}
+	assertMigrationVersion(t, conn, 3)
+	if err := migrations.Down(dsn); err != nil {
+		t.Fatal(err)
+	}
+	assertMigrationVersion(t, conn, 2)
+	if err := migrations.Down(dsn); err != nil {
+		t.Fatal(err)
 	}
 	assertMigrationVersion(t, conn, 1)
 

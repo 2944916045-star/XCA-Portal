@@ -17,7 +17,8 @@ func TestPasskeyRegistrationProtocol(t *testing.T) {
 	const rp = "localhost"
 	const origin = "http://localhost:4102"
 	p, err := NewPasskeys(nil, config.Config{Environment: "test", PublicOrigin: origin,
-		Passkeys: config.PasskeyConfig{Enabled: true, RPID: rp, RPName: "XCA Test", RecentOTP: 5 * time.Minute}})
+		RateLimitHMACKey: make([]byte, 32),
+		Passkeys:         config.PasskeyConfig{Enabled: true, RPID: rp, RPName: "XCA Test", RecentOTP: 5 * time.Minute}})
 	if err != nil {
 		t.Fatal(err)
 	}

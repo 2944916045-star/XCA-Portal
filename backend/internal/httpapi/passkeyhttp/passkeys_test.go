@@ -29,7 +29,8 @@ const (
 
 func passkeyHTTPConfig() config.Config {
 	return config.Config{Environment: "test", PublicOrigin: passkeyOrigin, MaxBodyBytes: 4096, SessionTTL: time.Hour,
-		Passkeys: config.PasskeyConfig{Enabled: true, RPID: passkeyRPID, RPName: "Test Portal", RecentOTP: 5 * time.Minute}}
+		RateLimitHMACKey: make([]byte, 32),
+		Passkeys:         config.PasskeyConfig{Enabled: true, RPID: passkeyRPID, RPName: "Test Portal", RecentOTP: 5 * time.Minute}}
 }
 
 func TestPasskeyRoutesDisabledBeforeValidation(t *testing.T) {
@@ -40,7 +41,7 @@ func TestPasskeyRoutesDisabledBeforeValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{passkeyListPath, passkeyOptionsPath, passkeyVerifyPath, passkeyRevokePath} {
+	for _, path := range []string{passkeyListPath, passkeyOptionsPath, passkeyVerifyPath, passkeyRevokePath, passkeyListPath + "/step-up/options", passkeyListPath + "/step-up/verify"} {
 		r := httptest.NewRequest(http.MethodDelete, path, strings.NewReader("not JSON"))
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)

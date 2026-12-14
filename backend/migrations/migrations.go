@@ -80,7 +80,8 @@ func run(databaseURL string, down bool) error {
 	if err != nil {
 		return cause("cannot open migration database", err, databaseURL)
 	}
-	driver, err := pgxmigrate.WithInstance(db, &pgxmigrate.Config{})
+	cfg := &pgxmigrate.Config{}
+	driver, err := pgxmigrate.WithInstance(db, cfg)
 	if err != nil {
 		_ = db.Close()
 		return cause("cannot initialize migration database", err, databaseURL)
@@ -90,7 +91,7 @@ func run(databaseURL string, down bool) error {
 		_ = driver.Close()
 		return cause("cannot initialize migration source", err, databaseURL)
 	}
-	m, err := migrate.NewWithInstance("iofs", source, "postgres", driver)
+	m, err := migrate.NewWithInstance("iofs", source, "postgres", schemaGuard{Driver: driver, db: db, schema: cfg.SchemaName, down: down})
 	if err != nil {
 		_ = source.Close()
 		_ = driver.Close()

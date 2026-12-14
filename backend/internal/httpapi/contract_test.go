@@ -91,6 +91,9 @@ func TestAuthenticationContractExamples(t *testing.T) {
 				t.Fatal(err)
 			}
 			headers := http.Header{"Cache-Control": {"no-store"}, "Content-Type": {"application/json"}}
+			if tc.status == http.StatusAccepted {
+				headers.Set("Retry-After", "60")
+			}
 			if tc.cookie {
 				headers.Set("Set-Cookie", "example=opaque; HttpOnly; Path=/")
 			}

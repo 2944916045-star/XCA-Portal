@@ -18,6 +18,8 @@ Go 后端的单元测试、健康检查与认证响应对 OpenAPI 的校验由 `
 
 Passkey 服务端测试使用受控认证器数据，由正式 WebAuthn 库解析和验证。登录测试使用临时私钥生成真实断言签名。PostgreSQL 用例覆盖挑战与凭据事务、近期 OTP、签名计数、匿名限流和取消竞争；HTTP 用例按 OpenAPI 校验启用和关闭状态。`--live` 保持 1A 邮件认证链路，浏览器 Passkey 与硬件验收留在独立阶段，不加入普通浏览器分片。
 
+个人中心的状态、版本合并与客户端解析由 `app/features/account/` 的模块测试覆盖。浏览器用例集中在 `tests/e2e/site/account-center.spec.ts`，共享测试辅助位于 `tests/e2e/support/account-center.ts`；其中的资料接口替身只验证浏览器交互，版本并发、事务与迁移以独立 PostgreSQL 集成用例为准。
+
 Passkey 浏览器用例归入 `tests/e2e/passkey/*.spec.ts`，使用 `playwright.passkey.config.ts` 与 `--passkey` 选择，入口 `bun run test:browser:passkey` 在 `backend/` 中执行。该入口准备 `localhost` 来源、隔离 PostgreSQL/Mailpit、Go API 与 Nuxt 生产预览，并通过 Playwright 虚拟认证器执行真实 `navigator.credentials.create()`/`get()`。测试失败时保留 `test-results/passkey` 的 Trace 与录像；每次用例重置隔离库中的认证状态，不清理开发数据库。虚拟认证器结果不代表真实平台认证器验收。
 
 两个认证入口默认自行构建。加 `--artifacts` 时直接使用同平台解包后的 `.output/` 与 `backend/bin/`，运行产物中的迁移、邀请和 API 命令，不重新构建。CI 在独立运行器执行每个套件，只有失败时上传 Playwright 证据，保留 3 天。证据可能包含本次运行的短时测试值，不使用生产数据、凭据或邮箱。
@@ -28,6 +30,7 @@ Scope 为仓库相对路径，可含 `*` 通配符。Args 记录该范围固定�
 
 | Scope | Level | Runner | Args | Metadata |
 | --- | --- | --- | --- | --- |
+| app/features/account/*.test.ts | module | bun-test | — | — |
 | app/components/about/*.test.ts | unit | bun-test | — | — |
 | app/components/home/*.test.ts | unit | bun-test | — | — |
 | app/data/terminal/*.test.ts | module | bun-test | — | — |

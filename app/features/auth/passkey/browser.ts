@@ -19,6 +19,7 @@ type Json = components["schemas"]["PasskeyOptions"]["publicKey"];
 type RequestJson = components["schemas"]["PasskeyAuthenticationOptions"]["publicKey"];
 
 interface PublicKeyCredentialStatics {
+  isConditionalMediationAvailable?: () => Promise<boolean>;
   parseCreationOptionsFromJSON?: (options: unknown) => PublicKeyCredentialCreationOptions;
   parseRequestOptionsFromJSON?: (options: unknown) => PublicKeyCredentialRequestOptions;
 }
@@ -30,11 +31,13 @@ interface CredentialContainer {
 
 export interface PasskeyBrowserSource {
   PublicKeyCredential?: unknown;
+  isSecureContext?: boolean;
   navigator?: { credentials?: CredentialContainer };
 }
 
 export interface PasskeyBrowser {
   supported(): boolean;
+  conditionalAvailable?(): Promise<boolean>;
   create(
     options: unknown,
     signal?: AbortSignal,
@@ -42,6 +45,7 @@ export interface PasskeyBrowser {
   get(
     options: unknown,
     signal?: AbortSignal,
+    mediation?: "conditional",
   ): Promise<PasskeyBrowserResult<PasskeyAssertionCredential>>;
 }
 
@@ -308,12 +312,18 @@ export function createPasskeyBrowser(source: PasskeyBrowserSource = globalThis):
   const statics = source.PublicKeyCredential as PublicKeyCredentialStatics | undefined;
   const container = source.navigator?.credentials;
   const supported =
+    source.isSecureContext !== false &&
     (typeof statics === "object" || typeof statics === "function") &&
     statics !== null &&
     typeof container?.get === "function" &&
     typeof container.create === "function";
   return {
     supported: () => supported,
+    conditionalAvailable: () =>
+      supported
+        ? (statics?.isConditionalMediationAvailable?.().catch(() => false) ??
+          Promise.resolve(false))
+        : Promise.resolve(false),
     async create(options, signal) {
       if (!supported || !container?.create) return { ok: false, code: "unsupported" };
       try {
@@ -326,11 +336,11 @@ export function createPasskeyBrowser(source: PasskeyBrowserSource = globalThis):
         return failure(error);
       }
     },
-    async get(options, signal) {
+    async get(options, signal, mediation) {
       if (!supported || !container?.get) return { ok: false, code: "unsupported" };
       try {
         const publicKey = requestOptions(statics, options);
-        const credential = await container.get({ publicKey, signal });
+        const credential = await container.get({ publicKey, signal, mediation });
         if (!record(credential) || credential.type !== "public-key")
           return { ok: false, code: "invalid" };
         return { ok: true, value: assertionJSON(credential as unknown as PublicKeyCredential) };

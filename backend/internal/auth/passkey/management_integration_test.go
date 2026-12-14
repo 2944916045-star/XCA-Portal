@@ -55,7 +55,8 @@ func setupPasskeys(t *testing.T) passkeyFixture {
 	t.Cleanup(pool.Close)
 	keys, err := NewPasskeys(pool, config.Config{
 		Environment: "test", PublicOrigin: passkeyTestOrigin,
-		Passkeys: config.PasskeyConfig{Enabled: true, RPID: passkeyTestRP, RPName: "XCA test", RecentOTP: 5 * time.Minute},
+		RateLimitHMACKey: passkeyRandom(t, 32),
+		Passkeys:         config.PasskeyConfig{Enabled: true, RPID: passkeyTestRP, RPName: "XCA test", RecentOTP: 5 * time.Minute},
 	})
 	if err != nil || keys == nil {
 		t.Fatalf("enabled passkey service: %v", err)

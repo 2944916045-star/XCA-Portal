@@ -100,6 +100,58 @@ test("deployment Passkey opt-in requires RP metadata for the browser host", () =
   );
 });
 
+test("deployment validates and controls the independent SMTP timeout", () => {
+  const values = makeValidValues("/etc/xca/pg.crt");
+  expect(() => validateEnv(values, false)).not.toThrow();
+  for (const timeout of ["1s", "15s", "60s"]) {
+    expect(() => validateEnv({ ...values, SMTP_TIMEOUT: timeout }, false)).not.toThrow();
+  }
+  for (const timeout of ["", "0s", "61s", "01s", "1.5s", "private-invalid-value"]) {
+    expect(() => validateEnv({ ...values, SMTP_TIMEOUT: timeout }, false)).toThrow(/SMTP_TIMEOUT/);
+  }
+  expect(buildSanitizedDockerEnv({ SMTP_TIMEOUT: "3s", PATH: "/usr/bin" })).toEqual({
+    PATH: "/usr/bin",
+  });
+});
+
+test("deployment bounds OTP limits and ignores host overrides", () => {
+  const values = makeValidValues("/etc/xca/pg.crt");
+  expect(() =>
+    validateEnv(
+      {
+        ...values,
+        OTP_DAILY_REQUEST_BUDGET: "800",
+        OTP_DAILY_MAIL_BUDGET: "40",
+        OTP_MONTHLY_MAIL_BUDGET: "400",
+        OTP_LIMIT_PER_EMAIL: "2",
+      },
+      false,
+    ),
+  ).not.toThrow();
+  expect(() => validateEnv({ ...values, OTP_DAILY_MAIL_BUDGET: "0" }, false)).toThrow(
+    /OTP_DAILY_MAIL_BUDGET/,
+  );
+  expect(() => validateEnv({ ...values, OTP_LIMIT_PER_IP: "1001" }, false)).toThrow(
+    /OTP_LIMIT_PER_IP/,
+  );
+  expect(() => validateEnv({ ...values, OTP_MONTHLY_MAIL_BUDGET: "310001" }, false)).toThrow(
+    /OTP_MONTHLY_MAIL_BUDGET/,
+  );
+  expect(() => validateEnv({ ...values, OTP_DAILY_REQUEST_BUDGET: "100001" }, false)).toThrow(
+    /OTP_DAILY_REQUEST_BUDGET/,
+  );
+  expect(
+    buildSanitizedDockerEnv({
+      OTP_DAILY_MAIL_BUDGET: "999",
+      OTP_MONTHLY_MAIL_BUDGET: "9999",
+      OTP_DAILY_REQUEST_BUDGET: "999",
+      PATH: "/usr/bin",
+    }),
+  ).toEqual({
+    PATH: "/usr/bin",
+  });
+});
+
 test("validateEnv rejects malformed Postgres URLs, origins, ports, and CIDRs", () => {
   const dir = makeTempDir();
   const cert = join(dir, "ca.crt");

@@ -148,8 +148,26 @@ try {
         assert.match(page.headers.get("x-robots-tag") ?? "", /noindex/);
         const html = await page.text();
         assert.match(html, /<h1 id="passkey-qa-title"/);
-        assert.equal(html.includes('data-testid="qa-register"'), management);
-        assert.equal(html.includes('data-testid="qa-login"'), authentication);
+        // Before hydration, neither the session nor the browser's write capabilities are known.
+        // 客户端接管前，会话和浏览器的写入能力均未确认。
+        assert.match(
+          html,
+          /data-testid="qa-status"\s+data-status="unknown"/,
+          "SSR session pending",
+        );
+        assert.match(html, /data-web-authn="checking"/, "SSR browser capability pending");
+        for (const action of [
+          "qa-register",
+          "qa-login",
+          "qa-request-code",
+          "qa-verify-code",
+          "qa-logout",
+        ]) {
+          assert.ok(
+            !html.includes(`data-testid="${action}"`),
+            `${action} must wait for browser checks`,
+          );
+        }
         assert.ok(!html.includes(secret), "The private runtime secret must not be serialized");
       }
       capabilities = undefined;

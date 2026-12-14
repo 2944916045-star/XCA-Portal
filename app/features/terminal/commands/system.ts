@@ -123,6 +123,7 @@ export const systemCommands: CommandDefinition[] = [
     summary: "",
     summaryKey: "summary.env",
     usage: "env",
+    privateOutput: true,
     execute: (args, ctx) =>
       args.length ? usage(ctx, "env") : [line(formatEnvironment(environment(ctx)))],
   },
@@ -132,6 +133,7 @@ export const systemCommands: CommandDefinition[] = [
     summary: "",
     summaryKey: "summary.printenv",
     usage: "printenv [variable]",
+    privateOutput: true,
     execute: (args, ctx) => {
       if (args.length > 1) return usage(ctx, "printenv");
       const variables = environment(ctx);
@@ -149,6 +151,7 @@ export const systemCommands: CommandDefinition[] = [
     summary: "",
     summaryKey: "summary.id",
     usage: "id",
+    privateOutput: true,
     execute: (args, ctx) => {
       if (args.length) return usage(ctx, "id");
       const user = ctx.identity().user;

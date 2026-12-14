@@ -27,6 +27,9 @@ func (h *handler) passkeyAuthenticationOptions(w http.ResponseWriter, r *http.Re
 	if !decodePasskeyObject(w, r, nil, &struct{}{}) {
 		return
 	}
+	if !transport.RequireGuest(w, r, h.sessions, h.cookie) {
+		return
+	}
 	ip, err := transport.SourceIP(r, h.trusted)
 	if err != nil {
 		transport.WriteError(w, http.StatusServiceUnavailable, "service_unavailable")
@@ -52,6 +55,9 @@ func (h *handler) verifyPasskeyAuthentication(w http.ResponseWriter, r *http.Req
 	ip, err := transport.SourceIP(r, h.trusted)
 	if err != nil {
 		transport.WriteError(w, http.StatusServiceUnavailable, "service_unavailable")
+		return
+	}
+	if !transport.RequireGuest(w, r, h.sessions, h.cookie) {
 		return
 	}
 	token, identity, err := h.passkeys.VerifyAuthentication(r.Context(), ip, body.FlowID, operationID, body.Credential)

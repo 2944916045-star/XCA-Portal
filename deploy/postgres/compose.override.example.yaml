@@ -1,6 +1,7 @@
 # 针对宝塔既有 PostgreSQL 18.4 Compose 的安全覆盖配置示例。
 # 原始目录：/www/dk_project/dk_app/postgresql_18/postgresql_18_xca/docker-compose.yml
 # 原始数据目录：/www/dk_project/dk_app/postgresql_18/postgresql_18_xca/postgresql（完整保留，不修改）。
+# HBA 挂载源必须是保留既有访问规则的已审核文件，不能直接使用 pg-init 生成的候选文件。
 # 使用方式（变更前须先备份原 docker-compose.yml 并获得服务器变更授权）：
 #   docker compose -f docker-compose.yml -f /etc/xca/postgres-override.yaml up -d
 

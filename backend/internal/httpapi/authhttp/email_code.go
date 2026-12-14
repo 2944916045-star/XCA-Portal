@@ -13,14 +13,17 @@ import (
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/emailcode"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/ratelimit"
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/session"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/internal/transport"
 )
 
 type emailCodeHandler struct {
-	service *emailcode.Service
-	origin  string
-	maxBody int64
-	trusted []netip.Prefix
+	service  *emailcode.Service
+	origin   string
+	maxBody  int64
+	trusted  []netip.Prefix
+	sessions *session.Sessions
+	cookie   transport.SessionCookie
 }
 
 func (h *emailCodeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -67,6 +70,9 @@ func (h *emailCodeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if !transport.RequireGuest(w, r, h.sessions, h.cookie) {
+		return
+	}
 	ip, err := transport.SourceIP(r, h.trusted)
 	if err != nil || h.service == nil {
 		transport.WriteError(w, http.StatusServiceUnavailable, "service_unavailable")
@@ -87,6 +93,7 @@ func (h *emailCodeHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Retry-After", strconv.Itoa(challenge.RetryAfterSeconds))
 	w.WriteHeader(http.StatusAccepted)
 	_ = json.NewEncoder(w).Encode(struct {
 		FlowID    string    `json:"flow_id"`

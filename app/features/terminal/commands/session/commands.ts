@@ -50,6 +50,7 @@ export const sessionCommands: CommandDefinition[] = [
     summary: "",
     summaryKey: "summary.whoami",
     usage: "whoami",
+    privateOutput: true,
     execute: async (args, ctx, signal) => {
       if (args.length) return usage(ctx, "whoami");
       if (!ctx.services.auth)

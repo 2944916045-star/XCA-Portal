@@ -35,10 +35,11 @@ type handler struct {
 	maxBody  int64
 	trusted  []netip.Prefix
 	cookie   transport.SessionCookie
+	sessions *session.Sessions
 }
 
-func New(passkeys *passkey.Passkeys, cfg *config.Config, cookie transport.SessionCookie) http.Handler {
-	return &handler{passkeys: passkeys, origin: cfg.PublicOrigin, maxBody: cfg.MaxBodyBytes, trusted: cfg.TrustedProxies, cookie: cookie}
+func New(passkeys *passkey.Passkeys, cfg *config.Config, cookie transport.SessionCookie, sessions *session.Sessions) http.Handler {
+	return &handler{passkeys: passkeys, origin: cfg.PublicOrigin, maxBody: cfg.MaxBodyBytes, trusted: cfg.TrustedProxies, cookie: cookie, sessions: sessions}
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -83,10 +84,13 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Authentication bool `json:"authentication"`
 		}{h.passkeys.ManagementEnabled(), h.passkeys.AuthenticationEnabled()}, nil)
 	case RegistrationOptionsPath:
-		if !decodePasskeyObject(w, r, nil, &struct{}{}) {
+		var body struct {
+			StepUpID string `json:"step_up_id"`
+		}
+		if !decodePasskeyObject(w, r, passkeyJSONFields{"step_up_id": nil}, &body) {
 			return
 		}
-		options, err := h.passkeys.Options(r.Context(), h.cookie.Token(r))
+		options, err := h.passkeys.OptionsWithStepUp(r.Context(), h.cookie.Token(r), body.StepUpID)
 		writePasskeyJSON(w, http.StatusOK, options, err)
 	case RegistrationVerifyPath:
 		h.verifyPasskey(w, r)
@@ -104,6 +108,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.passkeyAuthenticationOptions(w, r)
 	case AuthenticationVerifyPath:
 		h.verifyPasskeyAuthentication(w, r)
+	case StepUpOptionsPath:
+		h.stepUpOptions(w, r)
+	case StepUpVerifyPath:
+		h.stepUpVerify(w, r)
 	}
 }
 
@@ -127,7 +135,7 @@ func decodePasskeyObject(w http.ResponseWriter, r *http.Request, fields passkeyJ
 type passkeyJSONFields map[string]passkeyJSONFields
 
 var passkeyVerifyFields = passkeyJSONFields{
-	"flow_id": nil,
+	"flow_id": nil, "step_up_id": nil,
 	"credential": {
 		"id": nil, "rawId": nil, "type": nil, "authenticatorAttachment": nil,
 		"clientExtensionResults": {},
@@ -187,7 +195,7 @@ func validPasskeyField(decoder *json.Decoder, key string) bool {
 			return true
 		}
 		fallthrough
-	case "flow_id", "id", "rawId", "clientDataJSON", "attestationObject", "signature":
+	case "flow_id", "step_up_id", "id", "rawId", "clientDataJSON", "attestationObject", "signature":
 		text, ok := value.(string)
 		return ok && canonicalPasskeyBase64URL(text)
 	default:
@@ -222,6 +230,7 @@ func canonicalPasskeyBase64URL(text string) bool {
 func (h *handler) verifyPasskey(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		FlowID     string                               `json:"flow_id"`
+		StepUpID   string                               `json:"step_up_id"`
 		Credential *protocol.CredentialCreationResponse `json:"credential"`
 	}
 	if !decodePasskeyObject(w, r, passkeyVerifyFields, &body) {
@@ -232,15 +241,16 @@ func (h *handler) verifyPasskey(w http.ResponseWriter, r *http.Request) {
 		transport.WriteError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
-	result, err := h.passkeys.Verify(r.Context(), h.cookie.Token(r), body.FlowID, operationID, body.Credential)
+	result, err := h.passkeys.VerifyWithStepUp(r.Context(), h.cookie.Token(r), body.FlowID, operationID, body.StepUpID, body.Credential)
 	writePasskeyJSON(w, http.StatusCreated, result, err)
 }
 
 func (h *handler) revokePasskey(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		CredentialID string `json:"credential_id"`
+		StepUpID     string `json:"step_up_id"`
 	}
-	if !decodePasskeyObject(w, r, passkeyJSONFields{"credential_id": nil}, &body) {
+	if !decodePasskeyObject(w, r, passkeyJSONFields{"credential_id": nil, "step_up_id": nil}, &body) {
 		return
 	}
 	operationID := passkeyOperationID(r)
@@ -248,7 +258,7 @@ func (h *handler) revokePasskey(w http.ResponseWriter, r *http.Request) {
 		transport.WriteError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
-	if err := h.passkeys.Revoke(r.Context(), h.cookie.Token(r), body.CredentialID, operationID); err != nil {
+	if err := h.passkeys.RevokeWithStepUp(r.Context(), h.cookie.Token(r), body.CredentialID, operationID, body.StepUpID); err != nil {
 		writePasskeyError(w, err)
 		return
 	}
@@ -282,6 +292,10 @@ func writePasskeyError(w http.ResponseWriter, err error) {
 		transport.WriteError(w, http.StatusUnauthorized, "authentication_required")
 	case errors.Is(err, passkey.ErrPasskeyRecentOTP):
 		transport.WriteError(w, http.StatusForbidden, "recent_otp_required")
+	case errors.Is(err, passkey.ErrPasskeyRecoveryOTP):
+		transport.WriteError(w, http.StatusForbidden, "recovery_otp_required")
+	case errors.Is(err, passkey.ErrPasskeyInvalidStepUp):
+		transport.WriteError(w, http.StatusBadRequest, "invalid_or_expired_step_up")
 	case errors.Is(err, passkey.ErrPasskeyInvalidRegistration):
 		transport.WriteError(w, http.StatusBadRequest, "invalid_or_expired_registration")
 	case errors.Is(err, passkey.ErrPasskeyInvalidAuthentication):

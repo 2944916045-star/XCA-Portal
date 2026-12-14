@@ -54,7 +54,10 @@ test("@live-passkey rejects invalid origin, malformed JSON and a closed browser"
       "unsupported",
     );
     await expect(closedPage.locator(".passkey-qa__unsupported")).toBeVisible();
-    await expect(closedPage.getByTestId("qa-register")).toBeDisabled();
+    await expect(closedPage.getByTestId("qa-register")).toHaveCount(0);
+    await expect(closedPage.getByTestId("qa-login")).toHaveCount(0);
+    await expect(closedPage.getByTestId("qa-choose-email")).toBeVisible();
+    await expect(closedPage.getByTestId("qa-request-code")).toHaveCount(0);
   } finally {
     await closed.close();
   }
@@ -124,7 +127,7 @@ test("@live-passkey rejects disabled accounts and expired or consumed challenges
     headers: { Origin: origin, "X-XCA-Auth-Operation": randomUUID() },
     data: JSON.parse(assertion),
   });
-  expect(replay.status()).toBe(400);
-  expect((await replay.json()).error.code).toBe("invalid_or_expired_authentication");
+  expect(replay.status()).toBe(409);
+  expect((await replay.json()).error.code).toBe("already_authenticated");
   expect(await context.cookies()).not.toHaveLength(0);
 });

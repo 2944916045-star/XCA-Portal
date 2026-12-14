@@ -113,9 +113,11 @@ func TestUnregisteredEmailAdapterNonEnumeration(t *testing.T) {
 			t.Fatal("eligibility changed retry information")
 		}
 	}
-	for i := range 21 {
+	// Only the five admitted requests consume the source quota; cooldown responses do not.
+	// 只有五次获准的请求消耗来源额度，冷却响应不计入。
+	for i := range 26 {
 		result := invoke(fmt.Sprintf("forwarded-%d@example.invalid", i), "", fmt.Sprintf("198.51.100.%d", i+1))
-		if i < 20 && result.Code != http.StatusAccepted || i == 20 && result.Code != http.StatusTooManyRequests {
+		if i < 25 && result.Code != http.StatusAccepted || i == 25 && result.Code != http.StatusTooManyRequests {
 			t.Fatal("untrusted forwarded addresses changed source rate limiting")
 		}
 	}

@@ -50,8 +50,8 @@ func NewPasskeys(pool *pgxpool.Pool, cfg config.Config) (*Passkeys, error) {
 		return nil, nil
 	}
 	if p.RPID == "" || p.RPName == "" || cfg.PublicOrigin == "" ||
-		p.Enabled && p.RecentOTP <= 0 ||
-		p.AuthenticationEnabled && (cfg.SessionTTL <= 0 || len(cfg.RateLimitHMACKey) < 32) {
+		len(cfg.RateLimitHMACKey) < 32 || p.Enabled && p.RecentOTP <= 0 ||
+		p.AuthenticationEnabled && cfg.SessionTTL <= 0 {
 		return nil, errors.New("invalid passkey configuration")
 	}
 	resident := true
@@ -131,10 +131,19 @@ func scanPasskeySummary(row pgx.Row) (PasskeySummary, error) {
 }
 
 func (p *Passkeys) Revoke(ctx context.Context, token, id, operationID string) error {
+	return p.RevokeWithStepUp(ctx, token, id, operationID, "")
+}
+
+func (p *Passkeys) RevokeWithStepUp(ctx context.Context, token, id, operationID, stepUpID string) error {
 	if !session.ValidOperationID(id) || !session.ValidOperationID(operationID) {
 		return auth.ErrInvalidRequest
 	}
-	return p.withMutation(ctx, token, operationID, func(tx pgx.Tx, actor passkeyActor, digest []byte) error {
+	return p.withMutation(ctx, token, operationID, stepUpID, StepUpRevoke, func(tx pgx.Tx, actor passkeyActor, digest []byte) error {
+		if stepUpID != "" {
+			if err := p.protectRecovery(ctx, tx, actor, id); err != nil {
+				return err
+			}
+		}
 		result, err := tx.Exec(ctx, `UPDATE passkey_credentials SET revoked_at = clock_timestamp()
 			WHERE id = $1 AND user_id = $2 AND rp_id = $3 AND revoked_at IS NULL`, id, actor.userID, p.rpID)
 		if err != nil {
@@ -147,9 +156,26 @@ func (p *Passkeys) Revoke(ctx context.Context, token, id, operationID string) er
 	})
 }
 
+func (p *Passkeys) protectRecovery(ctx context.Context, tx pgx.Tx, actor passkeyActor, id string) error {
+	var targetExists, otherExists bool
+	err := tx.QueryRow(ctx, `SELECT COALESCE(bool_or(id = $3), false), COALESCE(bool_or(id <> $3), false)
+		FROM (SELECT id FROM passkey_credentials WHERE user_id = $1 AND rp_id = $2 AND revoked_at IS NULL FOR SHARE) AS active`, actor.userID, p.rpID, id).
+		Scan(&targetExists, &otherExists)
+	if err != nil {
+		return auth.ErrUnavailable
+	}
+	if !targetExists {
+		return auth.ErrPasskeyNotFound
+	}
+	if !otherExists {
+		return ErrPasskeyRecoveryOTP
+	}
+	return nil
+}
+
 // withMutation takes the operation lock before session, account and credential locks.
 // withMutation 先锁定操作，再锁定会话、账户和凭据。
-func (p *Passkeys) withMutation(ctx context.Context, token, operationID string, change func(pgx.Tx, passkeyActor, []byte) error) error {
+func (p *Passkeys) withMutation(ctx context.Context, token, operationID, stepUpID, purpose string, change func(pgx.Tx, passkeyActor, []byte) error) error {
 	tx, digest, err := p.begin(ctx, token)
 	if err != nil {
 		return err
@@ -162,10 +188,26 @@ func (p *Passkeys) withMutation(ctx context.Context, token, operationID string, 
 	if err != nil {
 		return err
 	}
+	// Serialize competing revocations without blocking sign-in on existing credentials.
+	// 串行处理并发撤销，不阻塞使用其他现有凭据的登录。
+	if purpose == StepUpRevoke {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 18))`, actor.userID); err != nil {
+			return auth.ErrUnavailable
+		}
+	}
+	expiresAt, err := p.authorizeManagement(ctx, tx, actor, stepUpID, purpose, true)
+	if err != nil {
+		return err
+	}
 	if err := change(tx, actor, digest); err != nil {
 		return err
 	}
-	return p.commitRecent(ctx, tx, actor)
+	return p.commitAuthorized(ctx, tx, actor, func() error {
+		if stepUpID == "" {
+			return p.checkRecent(ctx, tx, actor)
+		}
+		return p.checkMutationLifetime(ctx, tx, actor, expiresAt)
+	})
 }
 
 func (p *Passkeys) begin(ctx context.Context, token string) (pgx.Tx, []byte, error) {
@@ -183,8 +225,37 @@ func (p *Passkeys) begin(ctx context.Context, token string) (pgx.Tx, []byte, err
 	return tx, digest, nil
 }
 
-func (p *Passkeys) commitRecent(ctx context.Context, tx pgx.Tx, actor passkeyActor) error {
-	if err := p.checkRecent(ctx, tx, actor); err != nil {
+func (p *Passkeys) authorizeManagement(ctx context.Context, tx pgx.Tx, actor passkeyActor, stepUpID, purpose string, consume bool) (time.Time, error) {
+	if stepUpID == "" {
+		return time.Time{}, p.checkRecent(ctx, tx, actor)
+	}
+	proof, err := decodeStepUpID(stepUpID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return p.checkStepUp(ctx, tx, actor, proof, purpose, consume)
+}
+
+func (p *Passkeys) checkMutationLifetime(ctx context.Context, tx pgx.Tx, actor passkeyActor, expiresAt time.Time) error {
+	if _, err := p.sessionFreshness(ctx, tx, actor); err != nil {
+		return err
+	}
+	var valid bool
+	if err := tx.QueryRow(ctx, `SELECT $1::timestamptz > clock_timestamp()`, expiresAt).Scan(&valid); err != nil {
+		return auth.ErrUnavailable
+	}
+	if !valid {
+		return ErrPasskeyRecentOTP
+	}
+	return nil
+}
+
+func (p *Passkeys) commitAuthorized(ctx context.Context, tx pgx.Tx, actor passkeyActor, authorize func() error) error {
+	if authorize != nil {
+		if err := authorize(); err != nil {
+			return err
+		}
+	} else if _, err := p.sessionFreshness(ctx, tx, actor); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -198,10 +269,10 @@ type passkeyActor struct {
 	user              passkeyUser
 }
 
-func (p *Passkeys) lockActor(ctx context.Context, tx pgx.Tx, digest []byte, initializeHandle bool) (passkeyActor, error) {
+func (p *Passkeys) lockActor(ctx context.Context, tx pgx.Tx, digest []byte, lockAccount bool) (passkeyActor, error) {
 	var actor passkeyActor
 	userLock := `FOR SHARE OF u`
-	if initializeHandle {
+	if lockAccount {
 		userLock = `FOR UPDATE OF u`
 	}
 	err := tx.QueryRow(ctx, `SELECT s.id::text, u.id::text, u.login_name, u.display_name, u.webauthn_user_handle
@@ -214,25 +285,33 @@ func (p *Passkeys) lockActor(ctx context.Context, tx pgx.Tx, digest []byte, init
 	if err != nil {
 		return actor, auth.ErrUnavailable
 	}
-	return actor, p.checkRecent(ctx, tx, actor)
+	return actor, nil
 }
 
 // checkRecent uses the database clock after locks or writes that may have waited.
 // checkRecent 在可能发生等待的加锁或写入之后使用数据库时钟。
 func (p *Passkeys) checkRecent(ctx context.Context, tx pgx.Tx, actor passkeyActor) error {
+	fresh, err := p.sessionFreshness(ctx, tx, actor)
+	if err != nil {
+		return err
+	}
+	if !fresh {
+		return ErrPasskeyRecentOTP
+	}
+	return nil
+}
+
+func (p *Passkeys) sessionFreshness(ctx context.Context, tx pgx.Tx, actor passkeyActor) (bool, error) {
 	var valid, fresh bool
 	err := tx.QueryRow(ctx, `SELECT s.revoked_at IS NULL AND s.expires_at > t.at AND u.status = 'active',
 		COALESCE(s.otp_verified_at <= t.at AND s.otp_verified_at > t.at - make_interval(secs => $3), false)
 		FROM sessions AS s JOIN users AS u ON u.id = s.user_id CROSS JOIN (SELECT clock_timestamp() AS at) AS t
 		WHERE s.id = $1 AND u.id = $2`, actor.sessionID, actor.userID, p.recentOTP.Seconds()).Scan(&valid, &fresh)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !valid {
-		return ErrPasskeyUnauthenticated
+		return false, ErrPasskeyUnauthenticated
 	}
 	if err != nil {
-		return auth.ErrUnavailable
+		return false, auth.ErrUnavailable
 	}
-	if !fresh {
-		return ErrPasskeyRecentOTP
-	}
-	return nil
+	return fresh, nil
 }

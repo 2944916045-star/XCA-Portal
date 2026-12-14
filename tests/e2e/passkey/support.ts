@@ -40,7 +40,7 @@ export function dbExec(sql: string): void {
 
 export function resetPasskeyState(): void {
   postgres(
-    "DELETE FROM passkey_operation_effects; DELETE FROM passkey_credentials; " +
+    "DELETE FROM passkey_operation_effects; DELETE FROM passkey_step_up; DELETE FROM passkey_credentials; " +
       "DELETE FROM passkey_challenges; DELETE FROM auth_operations; DELETE FROM sessions; " +
       "DELETE FROM email_challenges; DELETE FROM auth_rate_limits; " +
       "UPDATE users SET status = 'active';",
@@ -126,6 +126,39 @@ async function mailpitCode(
   return code;
 }
 
+export async function terminalInvitationLogin(
+  page: Page,
+  request: APIRequestContext,
+  target: Account,
+): Promise<void> {
+  if (!target.invitation) throw new Error("Missing isolated terminal invitation");
+  const previous = new Set(await mailpitMessages(request, target.email));
+  const command = page.locator("#xca-command-input");
+  await expect(command).toHaveValue("login");
+  await command.press("Enter");
+  await page
+    .locator(".xca-terminal-menu [data-menu-item]")
+    .filter({ hasText: /使用邀请|Invitation/i })
+    .click();
+  const field = page.locator("#xca-interaction-input");
+  const proceed = page.locator(".xca-terminal-interaction form button[type='submit']");
+  await field.fill(target.email);
+  await proceed.click();
+  await field.fill(target.invitation);
+  const accepted = page.waitForResponse((response) =>
+    response.url().endsWith("/api/v1/auth/email/code"),
+  );
+  await proceed.click();
+  expect((await accepted).status()).toBe(202);
+  await field.fill(await mailpitCode(request, target.email, previous));
+  const verified = page.waitForResponse((response) =>
+    response.url().endsWith("/api/v1/auth/email/verify"),
+  );
+  await proceed.click();
+  expect((await verified).status()).toBe(200);
+  await expect(command).toBeEnabled();
+}
+
 export async function otpLogin(
   page: Page,
   request: APIRequestContext,
@@ -135,10 +168,13 @@ export async function otpLogin(
   const active =
     dbScalar(`SELECT count(*) FROM users WHERE login_name = '${target.login}'`) === "1";
   postgres("DELETE FROM auth_rate_limits WHERE scope IN ('email', 'email_cooldown', 'ip')");
-  await page.getByTestId("qa-email").fill(target.email);
-  await page
-    .getByTestId("qa-invitation")
-    .fill(invitation && !active ? (target.invitation ?? "") : "");
+  // The fixture resets server throttles, so clear a previous deadline by reloading only if needed.
+  // 测试会重置服务端限流，仅在仍有旧期限时刷新页面以同步状态。
+  await fillOtpEmail(page, target, invitation && !active);
+  if (await page.getByTestId("qa-request-code").isDisabled()) {
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await fillOtpEmail(page, target, invitation && !active);
+  }
   const previous = new Set(await mailpitMessages(request, target.email));
   const accepted = page.waitForResponse((response) =>
     response.url().endsWith("/api/v1/auth/email/code"),
@@ -197,4 +233,12 @@ export async function expectSessionWithoutOTP(token: string): Promise<void> {
       `SELECT otp_verified_at IS NULL FROM sessions WHERE encode(session_digest, 'hex') = '${sessionDigest(token)}'`,
     ),
   ).toBe("t");
+}
+
+async function fillOtpEmail(page: Page, target: Account, inviting: boolean) {
+  const chooseEmail = page.getByTestId("qa-choose-email");
+  await expect(chooseEmail.or(page.getByTestId("qa-email"))).toBeVisible();
+  if (await chooseEmail.isVisible()) await chooseEmail.click();
+  await page.getByTestId("qa-email").fill(target.email);
+  await page.getByTestId("qa-invitation").fill(inviting ? (target.invitation ?? "") : "");
 }

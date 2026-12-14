@@ -1,8 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { buildPostRestorePrivilegeSql, renderPgHba } from "../../deploy/scripts/lib/postgres.mjs";
+import { parseFlags } from "../../deploy/scripts/deploy.mjs";
+import {
+  buildPostRestorePrivilegeSql,
+  renderPgHba,
+  writePgHbaCandidate,
+} from "../../deploy/scripts/lib/postgres.mjs";
 
 const tempDirs: string[] = [];
 
@@ -58,6 +63,7 @@ test("PostgreSQL templates protect schema_migrations before default privileges a
   });
   expect(rendered).toContain("hostssl xca_staging     xca_staging_migrator   172.28.0.0/16");
   expect(rendered).toContain("hostssl xca_staging     xca_staging_app        172.28.0.0/16");
+  expect(rendered).toMatch(/^local\s+all\s+postgres\s+peer$/m);
 
   const postSql = buildPostRestorePrivilegeSql(
     "xca_staging",
@@ -66,6 +72,50 @@ test("PostgreSQL templates protect schema_migrations before default privileges a
   );
   expect(postSql).toContain("ALTER TABLE public.%I OWNER TO %I");
   expect(postSql).toContain("REVOKE ALL ON TABLE public.schema_migrations");
+});
+
+test("deployment flags and peer mapping distinguish the OS user and database role", () => {
+  const { options } = parseFlags([
+    "--container",
+    "pg-test",
+    "--os-user",
+    "postgres",
+    "--admin-user",
+    "db_admin",
+    "--admin-database",
+    "maintenance",
+  ]);
+  expect(options).toMatchObject({
+    container: "pg-test",
+    osUser: "postgres",
+    adminUser: "db_admin",
+    adminDatabase: "maintenance",
+  });
+  const template = readFileSync(resolve("deploy/postgres/pg_hba.tls.conf.example"), "utf8");
+  const rendered = renderPgHba(template, {
+    dbName: "xca_staging",
+    migratorRole: "xca_staging_migrator",
+    appRole: "xca_staging_app",
+    xcaSubnet: "172.28.0.0/16",
+    adminUser: "db_admin",
+    osUser: "postgres",
+  });
+  expect(rendered).toMatch(/^local\s+all\s+db_admin\s+peer map=xca_container_admin$/m);
+  expect(rendered).not.toMatch(/^local\s+all\s+postgres\b/m);
+});
+
+test("HBA candidate creation never overwrites an existing shared-instance configuration", () => {
+  const dir = mkdtempSync(join(tmpdir(), "xca-hba-check-"));
+  tempDirs.push(dir);
+  const active = join(dir, "pg_hba.conf");
+  const candidate = join(dir, "xca.candidate.conf");
+  const oldRules = "hostssl legacy legacy_app 172.18.0.0/16 scram-sha-256\n";
+  const newRules = "hostssl xca_staging xca_app 172.21.0.0/16 scram-sha-256\n";
+  writeFileSync(active, oldRules);
+  expect(() => writePgHbaCandidate(active, newRules)).toThrow("Refusing to overwrite");
+  expect(readFileSync(active, "utf8")).toBe(oldRules);
+  writePgHbaCandidate(candidate, newRules);
+  expect(readFileSync(candidate, "utf8")).toBe(newRules);
 });
 
 test("compose.yaml and Dockerfile enforce production runtime security constraints", () => {

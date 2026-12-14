@@ -62,11 +62,12 @@ Status: adopted
 
 - 网络与访问控制：[compose.override.example.yaml](../../deploy/postgres/compose.override.example.yaml) 将既有 PostgreSQL 18.4 持久化接入 `xca_net`、清除 `0.0.0.0:35432` 公网映射并挂载 `/etc/xca/pki/postgres-tls/`；[pg_hba.tls.conf.example](../../deploy/postgres/pg_hba.tls.conf.example) 拒绝一切 TCP 明文连接并将 `hostssl` 收敛到精确 `xca_net` 子网、目标数据库与对应角色，结尾以 `hostssl all all 0.0.0.0/0 reject` 兜底，不再泛信任全部 RFC 1918 私网段。
 - 最小权限与 `schema_migrations` 保护：[init-db.sql.template](../../deploy/postgres/init-db.sql.template) 在设置 `ALTER DEFAULT PRIVILEGES` **之前**预先创建 `public.schema_migrations`（属主为迁移角色）并撤销 `PUBLIC` 与运行角色的全部权限，避免首次迁移触发默认权限向运行角色授予迁移表写权限。
-- 逻辑备份与恢复：`deploy.mjs backup` 对 `pg_dump -Fc` 执行 `pg_restore --list` 完整性校验、原子写入 `0600` 文件并生成 `.sha256`；`deploy.mjs restore --confirm` 先核对校验和与归档 TOC，恢复后立即执行权限修复 SQL，将 `public` 业务对象与创意大厅表的属主迁回迁移角色，恢复运行角色权限并再次撤销 `schema_migrations` 写权限。整库备份包含投稿、授权和审核记录。封面随门户静态文件发布。
+- 容器管理：初始化、备份与恢复独立配置容器 OS 用户和数据库管理角色；初始化显式连接管理数据库，备份与恢复连接业务目标库。HBA 仅生成新候选文件，现用规则由运维人员合并并审核，详见 [D1 操作手册](../../deploy/RUNBOOK-D1.md)。
+- 逻辑备份与恢复：`deploy.mjs backup` 对 `pg_dump -Fc` 执行 `pg_restore --list` 完整性校验、原子写入 `0600` 文件并生成 `.sha256`；`deploy.mjs restore --confirm` 先核对校验和与归档 TOC，恢复后立即执行权限修复 SQL，将所有 `public` 对象属主迁回迁移角色、重授业务表 DML 并再次撤销 `schema_migrations` 写权限。
 
 ### 创意大厅授权
 
-生产与预览环境分别备份数据库，使用当前环境的配置执行 `deploy.mjs pg-init`，再用新连接执行迁移。初始化为数据库设置 `gallery.app_role`，供迁移 `000003` 授权。已执行迁移的环境可重新执行 `pg-init` 补齐权限。运行角色只读授权表，可以读取和新增投稿、更新作品状态、读取和追加审核记录。回退该迁移会删除三张表，须先备份。
+生产与预览环境分别备份数据库，使用当前环境的配置执行 `deploy.mjs pg-init`，再用新连接执行迁移。初始化为数据库设置 `gallery.app_role`，供迁移 `000006` 授权。已执行迁移的环境可重新执行 `pg-init` 补齐权限。运行角色只读授权表，可以读取和新增投稿、更新作品状态、读取和追加审核记录。回退该迁移会删除三张表，须先备份。
 
 由迁移角色在目标数据库执行以下语句。将示例登录名分别换成已核实的门户账号，核对每条语句都返回了预期的用户 ID。两个权限独立，默认均关闭。
 
@@ -84,8 +85,14 @@ RETURNING user_id, is_member, can_review;
 
 撤销某项权限时按用户 ID 将对应列更新为 `false`，保留历史投稿和审核记录。上线前分别用成员、审核员和游客验证投稿、通过和下架流程。
 
+## D2 数据库升级检查
+
+升级前使用迁移角色只读检查 `schema_migrations`，并在数据库副本验证合并后的 `000004`。正常轨迹是 v3 升到 v4；全新实例可按现有流程初始化。迁移器在原有串行锁内停止于遗留 v5，或缺少 `account_profiles.version bigint NOT NULL` 的 v4。不能把此检查当作全量结构核验，也不要手改迁移版本绕过。已有旧实验迁移的环境须先备份，并由部署负责人在副本确认恢复或兼容方案。后续迁移跳过 000005，避免把遗留记录误认成新版。已运行旧版创意大厅迁移的开发库会在升级时补跑远端的 Passkey 000003，再依序应用账户和大厅迁移，保留已有投稿、授权和审核记录。
+
+资料写接口要求 `version`，前端与 Go API 需协调切换。切换后让旧版标签页刷新，再编辑个人资料；至少验收一次正常保存和一次版本冲突。验证之前不要继续部署。
+
 ## 部署工具安全、Nitro 与宝塔 Nginx 联调
 
 - 部署 CLI 隔离与原子回滚：[deploy.mjs](../../deploy/scripts/deploy.mjs) 执行 Docker Compose 前剥离全部受管宿主机环境变量，确保 `--config-file` / `--migrate-file` 校验值与 Compose 实际生效值一致；`rollback` 先通过临时 `0600` 覆盖文件启动并等待目标版本健康就绪，成功后才原子写回环境文件，失败时原配置保持不变。交互输入 `SMTP_PASSWORD` 采用无回显终端读取且不展示既有密码。
-- EdgeOne Makers 使用 [SSR 部署配置](../../deploy/README.md#5-宝塔-nginx-与-edgeone-makers-配置)。[Nitro 代理](../../server/utils/backend-proxy.ts) 校验 `/api/v1/` 同源目标、只转发白名单请求头、注入私有共享密钥；受信任时仅采纳经 `isIP()` 校验的 `eo-connecting-ip`。正式 [Nginx 模板](../../deploy/nginx/api.xcac.net.conf.template) 保留浏览器 Origin、阻断健康检查、剥离共享密钥与多余代理头、禁止响应缓存。
+- EdgeOne Makers 使用 [SSR 部署配置](../../deploy/README.md#5-宝塔-nginx-与-edgeone-makers-配置)。[Nitro 代理](../../server/utils/backend-proxy.ts) 校验 `/api/v1/` 同源目标、只转发白名单请求头、注入私有共享密钥；受信任时仅采纳经 `isIP()` 校验的 `eo-connecting-ip`。正式 [Nginx 模板](../../deploy/nginx/api.xcac.net.conf.template) 保留浏览器 Origin、阻断健康检查、剥离共享密钥与多余代理头、禁止响应缓存。[EdgeOne 回源请求头文档](https://edgeone.ai/document/zh/54211) 不证明 Makers 会覆盖客户端提供的同名头。在真实入口确认信任链之前，保持 `NUXT_TRUST_EDGEONE_IP=false`。
 - 日志与留存：Go 日志输出 JSON 到标准错误且不记录凭据与正文；Compose 配置 `json-file` 轮换上限，数据库备份保留 30 天并滚动轮换，宿主机与 Nginx 访问及网络安全日志保留不少于 6 个月、其他运行日志保留 30 天，长期归档由部署方配置并验证。

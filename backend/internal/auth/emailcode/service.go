@@ -22,23 +22,27 @@ const challengeTTL = 10 * time.Minute
 var ErrInvalidCode = errors.New("invalid_or_expired_code")
 
 type Challenge struct {
-	FlowID    string
-	ExpiresAt time.Time
+	FlowID            string
+	ExpiresAt         time.Time
+	RetryAfterSeconds int
 }
 
 type Service struct {
-	pool       *pgxpool.Pool
-	sender     mail.Sender
-	logger     *slog.Logger
-	keys       map[int][]byte
-	keyVersion int
-	rateKey    []byte
-	ctx        context.Context
-	cancel     context.CancelFunc
-	mu         sync.Mutex
-	closed     bool
-	work       sync.WaitGroup
-	slots      chan struct{}
+	pool                *pgxpool.Pool
+	sender              mail.Sender
+	logger              *slog.Logger
+	keys                map[int][]byte
+	keyVersion          int
+	limits              config.OTPLimits
+	rateKey             []byte
+	ctx                 context.Context
+	cancel              context.CancelFunc
+	mu                  sync.Mutex
+	closed              bool
+	work                sync.WaitGroup
+	slots               chan struct{}
+	mailTimeout         time.Duration
+	confirmationTimeout time.Duration
 }
 
 // New creates an internal service and refuses to start when a live challenge key is missing.
@@ -72,10 +76,15 @@ func New(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, sender mail
 		return nil, auth.ErrUnavailable
 	}
 	serviceCtx, cancel := context.WithCancel(context.Background())
+	confirmationTimeout := cfg.DependencyTimeout
+	if confirmationTimeout <= 0 {
+		confirmationTimeout = 2 * time.Second
+	}
 	return &Service{
 		pool: pool, sender: sender, logger: logger, keys: keys, keyVersion: cfg.OTPKeyVersion,
-		rateKey: append([]byte(nil), cfg.RateLimitHMACKey...), ctx: serviceCtx, cancel: cancel,
-		slots: make(chan struct{}, capacity),
+		limits: cfg.EmailLimits(), rateKey: append([]byte(nil), cfg.RateLimitHMACKey...), ctx: serviceCtx, cancel: cancel,
+		slots:       make(chan struct{}, capacity),
+		mailTimeout: cfg.MailSendTimeout(), confirmationTimeout: confirmationTimeout,
 	}, nil
 }
 
@@ -155,9 +164,6 @@ func (s *Service) Request(ctx context.Context, email, invitationToken string, ip
 		return Challenge{}, auth.ErrUnavailable
 	}
 	if retry > 0 {
-		if tx.Commit(ctx) != nil {
-			return Challenge{}, auth.ErrUnavailable
-		}
 		return Challenge{}, &ratelimit.Error{RetryAfterSeconds: int((retry + time.Second - 1) / time.Second)}
 	}
 	var userID, invitationID *string
@@ -184,20 +190,31 @@ func (s *Service) Request(ctx context.Context, email, invitationToken string, ip
 	}
 	owned = false
 	go s.deliver(flow, email, code, userID != nil || invitationID != nil)
-	return Challenge{FlowID: flow, ExpiresAt: expires.UTC()}, nil
+	return Challenge{FlowID: flow, ExpiresAt: expires.UTC(), RetryAfterSeconds: int(resendDelay / time.Second)}, nil
 }
 
 func (s *Service) deliver(flow, email, code string, eligible bool) {
 	defer s.release()
-	ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
+	// A fixed worker lifetime avoids revealing eligibility through capacity.
+	// 固定任务占用时长，避免通过容量状态推断账户资格。
+	ctx, cancel := context.WithTimeout(s.ctx, s.mailTimeout+2*s.confirmationTimeout)
 	defer cancel()
-	if eligible {
-		if err := s.sender.Send(ctx, mail.Message{To: email, Code: code, ExpiresIn: challengeTTL}); err != nil {
+	if eligible && s.admitDelivery(ctx, flow) {
+		sendCtx, cancelSend := context.WithTimeout(ctx, s.mailTimeout)
+		err := s.sender.Send(sendCtx, mail.Message{To: email, Code: code, ExpiresIn: challengeTTL})
+		cancelSend()
+		if err != nil {
 			if s.logger != nil {
-				s.logger.Error("email delivery failed")
+				stage, reason := mail.DeliveryFailure(err)
+				s.logger.Error("email delivery failed", "stage", stage, "reason", reason)
 			}
-		} else if _, err := s.pool.Exec(ctx, `UPDATE email_challenges SET delivered_at = clock_timestamp() WHERE flow_id = $1 AND used_at IS NULL AND expires_at > clock_timestamp()`, flow); err != nil && s.logger != nil {
-			s.logger.Error("email delivery confirmation failed")
+		} else {
+			confirmCtx, cancelConfirm := context.WithTimeout(ctx, s.confirmationTimeout)
+			_, err := s.pool.Exec(confirmCtx, `UPDATE email_challenges SET delivered_at = clock_timestamp() WHERE flow_id = $1 AND used_at IS NULL AND expires_at > clock_timestamp()`, flow)
+			cancelConfirm()
+			if err != nil && s.logger != nil {
+				s.logger.Error("email delivery confirmation failed")
+			}
 		}
 	}
 	<-ctx.Done()

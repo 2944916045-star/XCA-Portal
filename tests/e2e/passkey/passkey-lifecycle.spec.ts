@@ -6,6 +6,7 @@ import {
   installVirtualAuthenticator,
   logout,
   openQa,
+  origin,
   otpLogin,
   passkeyLogin,
   registerPasskey,
@@ -61,6 +62,14 @@ test("@live-passkey real browser registration and discoverable sign-in", async (
   expect(emailed.count).toBe(0);
   const second = await sessionCookie(context);
   await expectSessionWithoutOTP(second);
+  const beforeOptions = dbScalar("SELECT count(*) FROM passkey_challenges");
+  const repeat = await page.request.post("/api/v1/auth/passkeys/authentication/options", {
+    headers: { Origin: origin },
+    data: {},
+  });
+  expect(repeat.status()).toBe(409);
+  expect((await repeat.json()).error.code).toBe("already_authenticated");
+  expect(dbScalar("SELECT count(*) FROM passkey_challenges")).toBe(beforeOptions);
   expect(second).not.toBe(first);
 
   await page.reload({ waitUntil: "domcontentloaded" });
@@ -68,7 +77,7 @@ test("@live-passkey real browser registration and discoverable sign-in", async (
   await expect(page.getByTestId("qa-identity")).toHaveText(member.login);
 });
 
-test("@live-passkey Passkey session cannot authorize sensitive management", async ({
+test("@live-passkey step-up registers another Passkey and last removal requires email recovery", async ({
   page,
   request,
   context,
@@ -81,22 +90,30 @@ test("@live-passkey Passkey session cannot authorize sensitive management", asyn
   await passkeyLogin(page);
   await expectSessionWithoutOTP(await sessionCookie(context));
 
-  await page.getByTestId("qa-register").click();
-  await expect(page.getByTestId("qa-message")).toHaveAttribute("data-code", "recent_otp_required");
-  expect(dbScalar("SELECT count(*) FROM passkey_credentials")).toBe("1");
-
   await page.getByTestId("qa-revoke").click();
-  await expect(page.getByTestId("qa-message")).toHaveAttribute("data-code", "recent_otp_required");
+  await expect(page.getByTestId("qa-message")).toHaveAttribute(
+    "data-code",
+    "recovery_otp_required",
+  );
   expect(dbScalar("SELECT count(*) FROM passkey_credentials WHERE revoked_at IS NULL")).toBe("1");
 
-  await otpLogin(page, request, member);
-  await expect(page.getByTestId("qa-credential")).toHaveCount(1);
-  await page.getByTestId("qa-revoke").click();
-  await expect(page.getByTestId("qa-message")).toHaveAttribute("data-tone", "success");
-  await expect(page.getByTestId("qa-empty")).toBeVisible();
-  expect(dbScalar("SELECT count(*) FROM passkey_credentials WHERE revoked_at IS NOT NULL")).toBe(
-    "1",
+  const current = (await context.credentials.get({ rpId: "localhost" }))[0];
+  if (!current) throw new Error("Missing registered virtual credential");
+  const verified = page.waitForResponse(
+    (response) => response.url().endsWith("/step-up/verify") && response.status() === 204,
   );
+  // Remove the credential only from the virtual device after step-up, simulating enrollment on a fresh authenticator.
+  // 增强认证后仅从虚拟设备移除认证凭据，模拟使用新认证器注册。
+  await page.route("**/passkeys/registration/options", async (route) => {
+    const response = await route.fetch();
+    if (response.status() === 200) await context.credentials.delete(current.id);
+    await route.fulfill({ response });
+  });
+  await registerPasskey(page, 2);
+  await verified;
+  await page.unroute("**/passkeys/registration/options");
+  await expectSessionWithoutOTP(await sessionCookie(context));
+  expect(dbScalar("SELECT count(*) FROM passkey_credentials WHERE revoked_at IS NULL")).toBe("2");
 });
 
 test("@live-passkey revocation blocks sign-in and preserves OTP recovery", async ({
@@ -110,6 +127,7 @@ test("@live-passkey revocation blocks sign-in and preserves OTP recovery", async
   await registerPasskey(page);
   await logout(page);
   await passkeyLogin(page);
+  await logout(page);
 
   await otpLogin(page, request, member);
   await page.getByTestId("qa-revoke").click();

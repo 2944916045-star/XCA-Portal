@@ -163,6 +163,17 @@ func TestAuthenticationHTTPLifecycle(t *testing.T) {
 		t.Fatal("invalid session cookie")
 	}
 	cookie := cookies[0]
+	for _, attempt := range []struct{ path, body string }{
+		{"/api/v1/auth/email/code", `{"email":"http@example.invalid"}`},
+		{"/api/v1/auth/email/verify", string(payload)},
+	} {
+		repeated := do(http.MethodPost, attempt.path, attempt.body, cookie)
+		data, _ := io.ReadAll(repeated.Body)
+		repeated.Body.Close()
+		if repeated.StatusCode != http.StatusConflict || len(repeated.Cookies()) != 0 || !strings.Contains(string(data), "already_authenticated") {
+			t.Fatalf("existing session did not block %s: %d", attempt.path, repeated.StatusCode)
+		}
+	}
 	response = do("GET", "/api/v1/auth/session", "", cookie)
 	var body bytes.Buffer
 	_, _ = body.ReadFrom(response.Body)

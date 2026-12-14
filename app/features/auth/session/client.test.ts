@@ -73,6 +73,30 @@ it("uses the OpenAPI endpoints and only changes identity after verification or l
   expect(new Headers(calls[1]?.init.headers).get("content-type")).toBe("application/json");
 });
 
+it("only display checks reuse a confirmed session and locally honor 429", async () => {
+  const responses = [
+    json({ identity }),
+    json({ error: { code: "rate_limited" } }, 429, { "Retry-After": "7" }),
+    json({ identity: null }),
+  ];
+  const client = createAuthClient({ fetch: async () => nextResponse(responses) });
+  expect(await client.getSessionForDisplay?.()).toEqual({ ok: true, value: identity });
+  expect(await client.getSessionForDisplay?.()).toEqual({ ok: true, value: identity });
+  expect(await client.getSession()).toEqual({
+    ok: false,
+    code: "rate_limited",
+    retryAfterSeconds: 7,
+  });
+  expect(await client.getSessionForDisplay?.()).toEqual({
+    ok: false,
+    code: "rate_limited",
+    retryAfterSeconds: 7,
+  });
+  expect(responses).toHaveLength(1);
+  expect(await client.getSession()).toEqual({ ok: true, value: null });
+  expect(await client.getSessionForDisplay?.()).toEqual({ ok: true, value: null });
+});
+
 it("maps documented errors and retains identity on service failure", async () => {
   const responses = [
     json({ identity }),
@@ -319,8 +343,12 @@ it("rechecks invalidation and focus against the server, and releases lifecycle l
   await confirmed;
   focus.dispatchEvent(new Event("focus"));
   const restored = waitFor(client, (snapshot) => snapshot.status === "authenticated");
+  visibility.dispatchEvent(new Event("visibilitychange"));
+  expect(calls).toBe(3);
   focusSession.resolve(json({ identity }));
   await restored;
+  await Promise.resolve();
+  await Promise.resolve();
   visibility.visibilityState = "hidden";
   visibility.dispatchEvent(new Event("visibilitychange"));
   expect(calls).toBe(3);
@@ -340,6 +368,40 @@ it("rechecks invalidation and focus against the server, and releases lifecycle l
   visibility.dispatchEvent(new Event("visibilitychange"));
   expect(calls).toBe(5);
   expect(client.getSnapshot().identity).toEqual(identity);
+});
+
+it("profile-only invalidation contains no user data and does not mark authentication uncertain", async () => {
+  const channel = Object.assign(new EventTarget(), {
+    messages: [] as unknown[],
+    postMessage(value: unknown) {
+      this.messages.push(value);
+    },
+    close() {},
+  });
+  const client = createAuthClient({
+    createChannel: () => channel as unknown as BroadcastChannel,
+    fetch: async () => json({ identity }),
+  });
+  const boot = waitFor(client, (snapshot) => snapshot.status === "authenticated");
+  const stop = client.start();
+  await boot;
+  await client.refreshIdentityAfterProfileUpdate();
+  expect(channel.messages).toEqual([{ type: "profile-invalidated" }]);
+
+  const refreshed = waitFor(client, (snapshot) => snapshot.profileRevision === 1);
+  channel.dispatchEvent(
+    new MessageEvent("message", {
+      data: { type: "profile-invalidated", identity: null, uncertain: true },
+    }),
+  );
+  await refreshed;
+  expect(client.getSnapshot()).toEqual({
+    status: "authenticated",
+    identity,
+    needsReconciliation: false,
+    profileRevision: 1,
+  });
+  stop();
 });
 
 it("propagates uncertain invalidation without sharing credentials and retains it after stop", async () => {
@@ -573,4 +635,43 @@ it("updates identity only after a verified Passkey response and retains a lost r
     code: "invalid_or_expired_authentication",
   });
   expect(denied.getSnapshot().needsReconciliation).toBe(false);
+});
+
+it("does not resend OTP while an accepted server cooldown remains in effect", async () => {
+  const paths: string[] = [];
+  const client = createAuthClient({
+    fetch: async (url) => {
+      paths.push(url);
+      return json(accepted, 202, { "Retry-After": "30" });
+    },
+  });
+  expect(await client.requestCode({ email: "Member@example.invalid" })).toEqual({
+    ok: true,
+    value: { ...accepted, retryAfterSeconds: 30 },
+  });
+  expect(await client.requestCode({ email: "member@example.invalid" })).toMatchObject({
+    ok: false,
+    code: "rate_limited",
+    retryAfterSeconds: expect.any(Number),
+  });
+  expect(paths).toEqual(["/api/v1/auth/email/code"]);
+});
+
+it("coalesces duplicate send clicks while the first request is pending", async () => {
+  const delivered = deferred<Response>();
+  let calls = 0;
+  const client = createAuthClient({
+    fetch: async () => {
+      calls += 1;
+      return delivered.promise;
+    },
+  });
+  const first = client.requestCode({ email: "member@example.invalid" });
+  expect(await client.requestCode({ email: "member@example.invalid" })).toEqual({
+    ok: false,
+    code: "service_unavailable",
+  });
+  delivered.resolve(json(accepted, 202));
+  expect(await first).toEqual({ ok: true, value: accepted });
+  expect(calls).toBe(1);
 });

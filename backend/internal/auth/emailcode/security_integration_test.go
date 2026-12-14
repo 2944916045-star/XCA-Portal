@@ -207,7 +207,7 @@ func TestRateLimitWindowBoundaries(t *testing.T) {
 		{0, 0},
 		{59 * time.Second, time.Second},
 		{60 * time.Second, 0},
-		{61 * time.Second, 14*time.Minute - time.Second},
+		{61 * time.Second, 59 * time.Second},
 		{15 * time.Minute, 0},
 	} {
 		tx, err := env.pool.Begin(ctx)
@@ -222,6 +222,18 @@ func TestRateLimitWindowBoundaries(t *testing.T) {
 		if err := tx.Commit(ctx); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := env.pool.Exec(ctx, `UPDATE auth_rate_limits SET count = $1 WHERE scope = $2`, env.cfg.EmailLimits().DailyRequestBudget, RequestDailyScope); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := env.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	retry, err := env.svc.applyLimits(ctx, tx, ipDigest, emailDigest, cooldownDigest, start.Add(15*time.Minute+time.Second))
+	if err != nil || retry != 24*time.Hour-15*time.Minute-time.Second {
+		t.Fatalf("combined cooldown and daily budget: retry=%v err=%v", retry, err)
 	}
 }
 
@@ -302,8 +314,40 @@ func TestAtomicLimitsAndRestart(t *testing.T) {
 		t.Fatal("expired rate-limit window was not cleaned")
 	}
 	_, err = restarted.Request(ctx, email, "", netip.MustParseAddr("203.0.113.99"))
-	if !errors.As(err, &rate) {
-		t.Fatal("cleaning cooldown erased the active email quota")
+	if err != nil {
+		t.Fatal("rejected cooldown clicks consumed email quota", err)
+	}
+}
+
+func TestDailyBudgetCountsAdmittedIneligibleRequestsButNotCooldown(t *testing.T) {
+	env := setupIntegration(t)
+	ctx := context.Background()
+	env.cfg.OTPLimits.DailyRequestBudget = 2
+	service, err := New(ctx, env.pool, env.cfg, env.sender, nil, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	ip := netip.MustParseAddr("192.0.2.66")
+	for _, email := range []string{"first@example.invalid", "first@example.invalid", "second@example.invalid", "third@example.invalid"} {
+		_, err := service.Request(ctx, email, "", ip)
+		var limited *ratelimit.Error
+		if err != nil && !errors.As(err, &limited) {
+			t.Fatal(err)
+		}
+		if email == "third@example.invalid" && limited == nil {
+			t.Fatal("daily quota allowed an extra admission")
+		}
+	}
+	var count, issued int
+	if err := env.pool.QueryRow(ctx, `SELECT count FROM auth_rate_limits WHERE scope = $1`, RequestDailyScope).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.pool.QueryRow(ctx, `SELECT count(*) FROM email_challenges`).Scan(&issued); err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 || issued != 2 {
+		t.Fatalf("budget=%d issued=%d, expected two admissions", count, issued)
 	}
 }
 

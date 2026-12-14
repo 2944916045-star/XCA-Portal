@@ -3,6 +3,7 @@ import {
   account,
   dbScalar,
   installVirtualAuthenticator,
+  logout,
   openQa,
   otpLogin,
   resetPasskeyState,
@@ -56,6 +57,8 @@ test("@live-passkey cancelling registration and sign-in submits no verification"
   expect(requests.some((path) => path.endsWith("/registration/verify"))).toBe(false);
   expect(dbScalar("SELECT count(*) FROM passkey_credentials")).toBe("0");
 
+  await expect(page.getByTestId("qa-login")).toHaveCount(0);
+  await logout(page);
   const authenticationOptions = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/v1/auth/passkeys/authentication/options") &&
@@ -66,7 +69,7 @@ test("@live-passkey cancelling registration and sign-in submits no verification"
   await expect(page.getByTestId("qa-cancel")).toBeEnabled();
   await page.getByTestId("qa-cancel").click();
   await expect(page.getByTestId("qa-message")).toHaveAttribute("data-code", "cancelled");
-  await expect(page.getByTestId("qa-status")).toHaveAttribute("data-status", "authenticated");
+  await expect(page.getByTestId("qa-status")).toHaveAttribute("data-status", "guest");
   expect(requests.some((path) => path.endsWith("/authentication/verify"))).toBe(false);
   expect(dbScalar("SELECT count(*) FROM passkey_challenges WHERE consumed_at IS NOT NULL")).toBe(
     "0",

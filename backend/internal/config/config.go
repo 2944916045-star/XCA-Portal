@@ -22,11 +22,13 @@ type Config struct {
 	SMTPTLSMode       string
 	SMTPUsername      string
 	SMTPPassword      string
+	SMTPTimeout       time.Duration
 	MailFrom          string
 	OTPHMACKey        []byte
 	OTPKeyVersion     int
 	OTPPreviousKeys   map[int][]byte
 	RateLimitHMACKey  []byte
+	OTPLimits         OTPLimits
 	PublicOrigin      string
 	Passkeys          PasskeyConfig
 	TrustedProxies    []netip.Prefix
@@ -37,6 +39,17 @@ type Config struct {
 	ShutdownTimeout   time.Duration
 	DependencyTimeout time.Duration
 	MaxBodyBytes      int64
+}
+
+const defaultSMTPTimeout = 15 * time.Second
+
+// MailSendTimeout returns the SMTP deadline independently of other dependencies.
+// MailSendTimeout 返回独立于其他依赖的 SMTP 时限。
+func (c Config) MailSendTimeout() time.Duration {
+	if c.SMTPTimeout > 0 {
+		return c.SMTPTimeout
+	}
+	return defaultSMTPTimeout
 }
 
 // Load reads process environment values without including their contents in errors.
@@ -87,6 +100,9 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 	if err := loadLimits(&c, lookup); err != nil {
+		return c, err
+	}
+	if err := loadOTPLimits(&c, lookup); err != nil {
 		return c, err
 	}
 	return c, nil
@@ -264,6 +280,12 @@ func loadMail(c *Config, lookup func(string) (string, bool)) error {
 	}
 	c.SMTPUsername = value(lookup, "SMTP_USERNAME", "")
 	c.SMTPPassword = value(lookup, "SMTP_PASSWORD", "")
+	timeout := value(lookup, "SMTP_TIMEOUT", defaultSMTPTimeout.String())
+	seconds, err := strconv.Atoi(strings.TrimSuffix(timeout, "s"))
+	if err != nil || seconds < 1 || seconds > 60 || timeout != strconv.Itoa(seconds)+"s" {
+		return invalid("SMTP_TIMEOUT")
+	}
+	c.SMTPTimeout = time.Duration(seconds) * time.Second
 	if (c.SMTPUsername == "") != (c.SMTPPassword == "") {
 		return invalid("SMTP_USERNAME or SMTP_PASSWORD")
 	}

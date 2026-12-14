@@ -1,14 +1,40 @@
 <script setup lang="ts">
-import { type SegmentOption, UiControlSurface, UiSegmentedControl } from "@neoverse-ui/vue";
-import { type Component, computed, h, ref } from "vue";
+import {
+  type SegmentOption,
+  UiAction,
+  UiControlSurface,
+  UiSegmentedControl,
+} from "@neoverse-ui/vue";
+import { type Component, computed, h, onBeforeUnmount, onMounted, ref } from "vue";
+import { NuxtLink } from "#components";
 import type { SiteTheme } from "~/composables/useSiteTheme";
-import { SITE } from "~/config/site";
+import { SITE, TERMINAL_LOGIN_LINK } from "~/config/site";
+import { getAuthClient } from "~/features/auth/session/client";
 import { locales } from "~/i18n";
 import SiteIcon from "./SiteIcon.vue";
 
 const props = defineProps<{ labelled?: boolean }>();
 const { selectedLocale, t, setLocale } = useSiteLocale();
 const { theme, setTheme } = useSiteTheme();
+const writesReady = ref<boolean>();
+const accountStatus = ref(getAuthClient().getSnapshot().status);
+let stopAuth: (() => void) | undefined;
+let unsubscribe: (() => void) | undefined;
+onMounted(() => {
+  const auth = getAuthClient();
+  accountStatus.value = auth.getSnapshot().status;
+  unsubscribe = auth.subscribe(({ status }) => {
+    accountStatus.value = status;
+  });
+  stopAuth = auth.start();
+  void auth.canCoordinateWrites().then((ready) => {
+    writesReady.value = ready;
+  });
+});
+onBeforeUnmount(() => {
+  unsubscribe?.();
+  stopAuth?.();
+});
 
 // Keep the standard mode shapes: selection changes only move the shared plate, so the sun,
 // moon and monitor never swap silhouettes or play a separate spring resize.
@@ -77,5 +103,23 @@ function selectTheme(value: string) {
         />
       </UiControlSurface>
     </div>
+    <UiAction
+      :as="NuxtLink"
+      :to="accountStatus === 'guest' ? TERMINAL_LOGIN_LINK : '/account'"
+      variant="ghost"
+      size="sm"
+      data-xca-theme-anchor
+      :title="writesReady === false ? t('account.writeCoordinationUnavailable') : undefined"
+    >
+      {{
+        t(
+          writesReady === false
+            ? "account.readOnly"
+            : writesReady && accountStatus === "guest"
+              ? "account.signin"
+              : "account.personal",
+        )
+      }}
+    </UiAction>
   </div>
 </template>

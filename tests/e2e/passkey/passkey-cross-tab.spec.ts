@@ -33,12 +33,16 @@ test("@live-passkey two tabs converge after OTP, Passkey sign-in and logout", as
   await registerPasskey(page);
   await logout(page);
   await expect(peer.getByTestId("qa-status")).toHaveAttribute("data-status", "guest");
-  await expect(peer.getByTestId("qa-empty")).toBeVisible();
+  await expect(peer.getByTestId("qa-credential")).toHaveCount(0);
 
   await passkeyLogin(peer);
   await expect(page.getByTestId("qa-status")).toHaveAttribute("data-status", "authenticated");
   await expect(page.getByTestId("qa-identity")).toHaveText(member.login);
 
+  await expect(page.getByTestId("qa-choose-email")).toHaveCount(0);
+  await expect(peer.getByTestId("qa-login")).toHaveCount(0);
+  await logout(page);
+  await expect(peer.getByTestId("qa-status")).toHaveAttribute("data-status", "guest");
   await otpLogin(page, request, member);
   await page.getByTestId("qa-revoke").click();
   // The OTP step already set a success notice; wait for this revoke's own message so the

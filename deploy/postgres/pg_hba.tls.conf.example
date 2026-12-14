@@ -1,14 +1,17 @@
 # XCA Portal PostgreSQL 18.4 强制 TLS 收敛访问控制规则模板。
 # 容器内本地管理连接（pg_isready / psql / pg_dump）使用 Unix socket，网络 TCP 强制 TLS + SCRAM-SHA-256。
-# 可由 `deploy.mjs pg-init --write-hba /etc/xca/pki/postgres-tls/pg_hba.conf` 自动替换实际子网、数据库与角色。
+# 使用 `deploy.mjs pg-init --write-hba /etc/xca/pg_hba.xca.candidate.conf` 渲染候选文件，不自动应用。
+# 对共享实例，只审核并合入必要条目，保留现有业务与管理规则。
 # 占位符：
 #   __DB_NAME__         目标数据库（例如 xca_staging）
 #   __MIGRATOR_ROLE__   迁移角色（例如 xca_staging_migrator）
 #   __APP_ROLE__        运行角色（例如 xca_staging_app）
 #   __XCA_NET_SUBNET__  专用 Docker 网络 xca_net 实际子网（例如 172.28.0.0/16）
+#   __ADMIN_ROLE__、__ADMIN_PEER_OPTIONS__  管理角色与可选 peer 用户映射。
+# OS 用户与数据库角色不同时，须在实际 pg_ident.conf 配置 xca_container_admin、OS 用户、数据库角色三列。
 
 # TYPE  DATABASE        USER                ADDRESS                 METHOD
-local   all             postgres                                    peer
+local   all             __ADMIN_ROLE__                              peer__ADMIN_PEER_OPTIONS__
 local   all             all                                         scram-sha-256
 
 # 明确拒绝所有 TCP 明文连接
@@ -16,8 +19,8 @@ hostnossl all           all                 0.0.0.0/0               reject
 hostnossl all           all                 ::/0                    reject
 
 # 仅允许本机回环执行维护连接
-hostssl all             postgres            127.0.0.1/32            scram-sha-256
-hostssl all             postgres            ::1/128                 scram-sha-256
+hostssl all             __ADMIN_ROLE__      127.0.0.1/32            scram-sha-256
+hostssl all             __ADMIN_ROLE__      ::1/128                 scram-sha-256
 
 # 仅允许 xca_net 精确子网内的对应环境角色访问自身数据库，阻断跨库与跨网段访问
 hostssl __DB_NAME__     __MIGRATOR_ROLE__   __XCA_NET_SUBNET__      scram-sha-256

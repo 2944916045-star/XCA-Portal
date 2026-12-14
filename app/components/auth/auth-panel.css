@@ -1,0 +1,50 @@
+.passkey-qa {
+  padding-block: clamp(var(--neoverse-space-20), 12vh, var(--neoverse-space-32));
+}
+.passkey-qa__card {
+  display: grid;
+  gap: var(--neoverse-layout-gutter-inline);
+  max-width: 52rem;
+  padding: clamp(var(--neoverse-space-5), 3vw, var(--neoverse-space-10));
+}
+.passkey-qa__header,
+.passkey-qa__section {
+  display: grid;
+  gap: var(--neoverse-space-3);
+}
+.passkey-qa__section {
+  padding-top: var(--neoverse-space-5);
+  border-top: var(--neoverse-border-width-thin) solid var(--neoverse-color-border-subtle);
+}
+.passkey-qa__section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--neoverse-space-3);
+}
+.passkey-qa__hint {
+  color: var(--neoverse-color-text-muted);
+  font-size: var(--neoverse-font-size-sm);
+}
+.passkey-qa__hint,
+.passkey-qa__status {
+  line-height: var(--neoverse-line-height-relaxed);
+}
+.passkey-qa__grid {
+  display: grid;
+  gap: var(--neoverse-space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+}
+.passkey-qa__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--neoverse-space-3);
+  align-items: center;
+}
+.passkey-qa--embedded {
+  padding-block: 0;
+}
+.passkey-qa--embedded .passkey-qa__card {
+  max-inline-size: none;
+}

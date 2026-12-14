@@ -10,6 +10,7 @@ export const authCommands: CommandDefinition[] = [
     summaryKey: "summary.login",
     usage: "login",
     sensitive: true,
+    recordInvocation: true,
     timeoutMs: TERMINAL.limits.loginTimeout,
     execute: async (args, ctx, signal) => {
       if (args.length) return usage(ctx, "login");

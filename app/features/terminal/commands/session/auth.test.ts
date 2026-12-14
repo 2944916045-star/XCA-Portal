@@ -24,10 +24,13 @@ const failure = { ok: false, code: "service_unavailable" } as const;
 
 function client(): AuthClient {
   return {
+    canCoordinateWrites: async () => true,
+    refreshIdentityAfterProfileUpdate: async () => undefined,
     getSnapshot: () => ({ status: "guest", identity: null, needsReconciliation: false }),
+    codeRetryAfter: () => 0,
     subscribe: () => () => undefined,
     start: () => () => undefined,
-    getSession: async () => ({ ok: true, value: identity }),
+    getSession: async () => ({ ok: true, value: null }),
     requestCode: async () => ({
       ok: true,
       value: { flow_id: "flow", expires_at: "2030-01-01T00:00:00Z" },
@@ -71,6 +74,7 @@ test("login keeps invitation and OTP out of transcript, history and completion",
   };
   const session = sessionWith(createTerminalAuth(api));
   const work = session.execute("login");
+  await tick();
   menu(session).select("invitation");
   await tick();
   prompt(session).submit("member@example.test");
@@ -88,11 +92,27 @@ test("login keeps invitation and OTP out of transcript, history and completion",
   expect(visible).not.toContain("private-invitation");
   expect(visible).not.toContain("123456");
   expect(visible).not.toContain("member@example.test");
+  expect(session.history).toEqual(["login"]);
   expect(session.complete("log")).not.toContain("login");
+});
+
+test("login records only its canonical name, never supplied arguments", async () => {
+  const session = sessionWith(createTerminalAuth(client()));
+  await session.execute("login never-store-this");
+  expect(session.history).toEqual([]);
+  expect(JSON.stringify(session.entries)).not.toContain("never-store-this");
+
+  const work = session.execute("LOGIN");
+  session.cancel();
+  await work;
+  expect(session.history).toEqual(["login"]);
+  await session.execute("xca history");
+  expect(JSON.stringify(session.entries)).toContain("login");
 });
 
 test("failed identity queries and logout preserve identity; confirmed guest clears it", async () => {
   const api = client();
+  api.getSession = async () => ({ ok: true, value: identity });
   const session = sessionWith(createTerminalAuth(api));
   await session.execute("whoami");
   expect(session.identity().user).toBe("member");
@@ -114,6 +134,7 @@ test("verification errors stay public and a repeated login does not repeat the w
   const session = sessionWith(createTerminalAuth(api));
   async function login() {
     const work = session.execute("login");
+    await tick();
     menu(session).select("existing");
     await tick();
     prompt(session).submit("member@example.test");
@@ -126,7 +147,10 @@ test("verification errors stay public and a repeated login does not repeat the w
   expect(JSON.stringify(session.entries)).toContain("The code is invalid or expired.");
   api.verifyCode = async () => ({ ok: true, value: identity });
   await login();
-  await login();
+  api.getSession = async () => ({ ok: true, value: identity });
+  await session.execute("login");
+  expect(session.interaction).toBeNull();
+  expect(JSON.stringify(session.entries)).toContain("Signed in as Member.");
   expect(JSON.stringify(session.entries).match(/Welcome, Member/g)?.length).toBe(1);
   await session.execute("logout");
   expect(session.identity().user).toBe("guest");
@@ -150,6 +174,7 @@ test("cancelling login prevents a late response from changing identity", async (
   api.verifyCode = () => pending.promise;
   const session = sessionWith(createTerminalAuth(api));
   const work = session.execute("login");
+  await tick();
   menu(session).select("existing");
   await tick();
   prompt(session).submit("member@example.test");
@@ -185,6 +210,7 @@ test("ordinary, login and OTP deadlines interrupt their respective work", async 
     await slow;
     const login = session.execute("login");
     expect(timers.at(-1)?.delay).toBe(12 * 60_000);
+    await tick();
     menu(session).select("existing");
     await tick();
     prompt(session).submit("member@example.test");
@@ -202,4 +228,21 @@ test("ordinary, login and OTP deadlines interrupt their respective work", async 
   } finally {
     globalThis.setTimeout = original;
   }
+});
+
+test("unavailable write coordination keeps terminal identity reads available without starting login", async () => {
+  const api = client();
+  api.canCoordinateWrites = async () => false;
+  api.requestCode = async () => {
+    throw new Error("OTP must not be sent");
+  };
+  const session = sessionWith(createTerminalAuth(api));
+  await session.execute("login");
+  expect(session.interaction).toBeNull();
+  expect(JSON.stringify(session.entries)).toContain(
+    "cannot safely coordinate account changes between tabs",
+  );
+  api.getSession = async () => ({ ok: true, value: identity });
+  await session.execute("whoami");
+  expect(session.identity().user).toBe("member");
 });

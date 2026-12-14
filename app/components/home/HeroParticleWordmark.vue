@@ -46,7 +46,12 @@ function step(now: number) {
     context.canvas.parentElement?.style.setProperty("--xca-wordmark-merge", String(opacity));
   }
   const thickness = pitch * 0.34;
-  context.clearRect(-bleed, -bleed, width + 2 * bleed, height + 2 * bleed);
+  // Clear the rounded backing store, including fractional CSS edge pixels.
+  // 逐帧清空取整后的画布，包含小数 CSS 尺寸外的边缘像素。
+  context.save();
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.clearRect(0, 0, context.canvas.width, context.canvas.height);
+  context.restore();
   for (const particle of particles) {
     particlePosition(particle, elapsed, point);
     if (point.alpha <= 0) continue;

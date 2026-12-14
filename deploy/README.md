@@ -81,10 +81,14 @@ node deploy/scripts/deploy.mjs pg-init \
   --config-file /etc/xca/api-staging.env \
   --migrate-file /etc/xca/api-staging.migrate.env \
   --container postgresql_18_xca-postgresql_18_xca-1 \
-  --backup-compose-file /www/dk_project/dk_app/postgresql_18/postgresql_18_xca/docker-compose.yml
+  --os-user postgres --admin-user "$PG_ADMIN_ROLE" --admin-database postgres \
+  --backup-compose-file /www/dk_project/dk_app/postgresql_18/postgresql_18_xca/docker-compose.yml \
+  --write-hba "/etc/xca/pg_hba.xca.$(date +%s).candidate.conf"
 ```
 
-3. 审核 [compose.override.example.yaml](postgres/compose.override.example.yaml) 与 [pg_hba.tls.conf.example](postgres/pg_hba.tls.conf.example)，在取得服务器变更授权后应用覆盖配置（移除 `0.0.0.0:35432` 公网暴露、持久化接入 `xca_net`、启用 `ssl_min_protocol_version=TLSv1.3` 与 `ssl_groups=X25519MLKEM768`、拒绝所有 TCP 明文连接）。
+3. 审核 [compose.override.example.yaml](postgres/compose.override.example.yaml) 与 [pg_hba.tls.conf.example](postgres/pg_hba.tls.conf.example)。HBA 输出只写新候选文件，不覆盖或启用现用文件；共享实例须保留旧业务和管理规则，再经授权应用合并后的配置。具体核对见 [D1 操作手册](RUNBOOK-D1.md#5-创建预览数据库及独立权限角色)。
+
+容器 OS 用户和数据库角色分别由 `--os-user` 与 `--admin-user` 指定，默认均为 `postgres`；宝塔实例的 `PG_ADMIN_ROLE` 按实例现有角色填写。初始化通过 `--admin-database` 显式连接管理数据库（默认 `postgres`）。备份与恢复也接收两个用户参数，连接目标业务数据库，不假定存在同名数据库。
 
 ## 4. 镜像发布、TLS/PQC 校验与运维
 

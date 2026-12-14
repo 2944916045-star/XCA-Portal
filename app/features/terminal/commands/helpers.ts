@@ -19,9 +19,13 @@ export function authError(
   const keys = {
     invalid_request: "auth.invalidRequest",
     invalid_or_expired_code: "auth.invalidCode",
+    already_authenticated: "account.alreadyAuthenticated",
     rate_limited: "auth.rateLimited",
     service_unavailable: "auth.unavailable",
+    write_coordination_unavailable: "account.writeCoordinationUnavailable",
   } as const;
+  if (result.code === "rate_limited" && result.retryAfterSeconds)
+    return line(ctx.t("account.rateLimited", { seconds: result.retryAfterSeconds }), "error");
   return line(ctx.t(keys[result.code], { seconds: result.retryAfterSeconds ?? 0 }), "error");
 }
 function findCommand(commands: CommandDefinition[], name: string): CommandDefinition | undefined {

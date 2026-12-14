@@ -1,18 +1,144 @@
 openapi: 3.1.0
 info:
-  title: XCA Portal API
+  title: XCA Portal Account and Authentication API
   version: 1.0.0
   license:
     name: MIT
     url: https://opensource.org/license/mit
   description: >-
-    Contract for the gallery, portal authentication and explicitly enabled Passkey management and sign-in. Browsers use the same origin as
+    Contract for portal accounts, membership, authentication, and opt-in Passkey management and sign-in. Browsers use the same origin as
     the portal; deployment controls the exposure of health check endpoints. Authentication
     responses, including errors and cookies, use Cache-Control: no-store. Network
     errors are failures, never a successful guest session. OIDC is not implemented.
 servers:
   - url: /
 paths:
+  /api/v1/account/me:
+    get:
+      operationId: getCurrentAccount
+      summary: Read the signed-in account, profile, and membership
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current resource representation.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountCenter"
+        "403":
+          $ref: "#/components/responses/InvalidOrigin"
+        "401":
+          $ref: "#/components/responses/AccountAuthenticationRequired"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/account/profile:
+    get:
+      operationId: getCurrentProfile
+      summary: Read the signed-in user’s profile
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current resource representation.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountProfile"
+        "403":
+          $ref: "#/components/responses/InvalidOrigin"
+        "401":
+          $ref: "#/components/responses/AccountAuthenticationRequired"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    put:
+      operationId: replaceCurrentProfile
+      summary: Replace all editable fields of the signed-in user’s profile
+      description: >-
+        The existing session determines the user. Requires the exact browser Origin
+        and a single JSON object with exactly the three editable fields plus the version
+        returned by the last profile read. A stale version is rejected without changes.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountProfileInput"
+      responses:
+        "200":
+          description: Current resource representation.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountProfile"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "403":
+          $ref: "#/components/responses/InvalidOrigin"
+        "401":
+          $ref: "#/components/responses/AccountAuthenticationRequired"
+        "409":
+          $ref: "#/components/responses/AccountProfileVersionConflict"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/PasskeyUnsupportedMedia"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/account/membership:
+    get:
+      operationId: getCurrentMembership
+      summary: Read the signed-in user’s membership, or null
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current resource representation.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountMembershipResponse"
+        "403":
+          $ref: "#/components/responses/InvalidOrigin"
+        "401":
+          $ref: "#/components/responses/AccountAuthenticationRequired"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/departments:
+    get:
+      operationId: listDepartments
+      summary: Read the public department directory without member data
+      security: []
+      responses:
+        "200":
+          description: Current resource representation.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DepartmentDirectory"
+        "405":
+          $ref: "#/components/responses/PasskeyMethodNotAllowed"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /api/v1/auth/email/code:
     post:
       operationId: requestEmailCode
@@ -20,7 +146,7 @@ paths:
       description: >-
         Syntactically valid, non-rate-limited requests receive indistinguishable
         202 responses for real and ineligible accounts or invitations. A single
-        recipient's delivery failure does not change the public response. A new
+        recipient's delivery failure or exhausted delivery budget does not change the public response. A new
         request invalidates earlier unused challenges for the same email address.
       security: []
       parameters:
@@ -35,6 +161,8 @@ paths:
         "202":
           description: An opaque real or non-verifiable flow with the same response shape.
           headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
             Cache-Control:
               $ref: "#/components/headers/NoStore"
           content:
@@ -49,6 +177,8 @@ paths:
           $ref: "#/components/responses/TooLarge"
         "415":
           $ref: "#/components/responses/InvalidRequest"
+        "409":
+          $ref: "#/components/responses/AlreadyAuthenticated"
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
@@ -98,6 +228,8 @@ paths:
           $ref: "#/components/responses/TooLarge"
         "415":
           $ref: "#/components/responses/InvalidRequest"
+        "409":
+          $ref: "#/components/responses/AlreadyAuthenticated"
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
@@ -222,6 +354,8 @@ paths:
           $ref: "#/components/responses/TooLarge"
         "415":
           $ref: "#/components/responses/PasskeyUnsupportedMedia"
+        "409":
+          $ref: "#/components/responses/AlreadyAuthenticated"
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
@@ -276,14 +410,107 @@ paths:
         "405":
           $ref: "#/components/responses/PasskeyMethodNotAllowed"
         "409":
-          description: The operation was previously abandoned.
+          description: A valid session exists or the operation was previously abandoned.
           headers:
             Cache-Control:
               $ref: "#/components/headers/NoStore"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PasskeyAbandonedError"
+                anyOf:
+                  - $ref: "#/components/schemas/AlreadyAuthenticatedError"
+                  - $ref: "#/components/schemas/PasskeyAbandonedError"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/PasskeyUnsupportedMedia"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/auth/passkeys/step-up/options:
+    post:
+      operationId: getPasskeyStepUpOptions
+      summary: Start an authenticated Passkey step-up
+      description: >-
+        Starts or replaces a two-minute challenge bound to the active session, account, and requested management purpose. Requires an existing Passkey. Does not send email. Options are limited per active session and account.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasskeyStepUpOptionsRequest"
+      responses:
+        "200":
+          description: Opaque step-up flow and discoverable WebAuthn options.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyAuthenticationOptions"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/PasskeyAuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/PasskeyWriteForbidden"
+        "404":
+          $ref: "#/components/responses/PasskeysDisabled"
+        "405":
+          $ref: "#/components/responses/PasskeyMethodNotAllowed"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/PasskeyUnsupportedMedia"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/auth/passkeys/step-up/verify:
+    post:
+      operationId: verifyPasskeyStepUp
+      summary: Verify a Passkey for a single management action
+      description: >-
+        Grants up to two minutes to use this flow ID once for the requested action in the same session. Does not log in, modify the cookie, or grant email OTP freshness. Verification is limited per active session, account, and bound flow.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasskeyStepUpVerifyRequest"
+      responses:
+        "204":
+          description: Verified; no response body.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+        "400":
+          description: Malformed, expired, used, or inapplicable step-up proof.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyStepUpVerifyError"
+        "401":
+          $ref: "#/components/responses/PasskeyAuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/PasskeyWriteForbidden"
+        "404":
+          $ref: "#/components/responses/PasskeysDisabled"
+        "405":
+          $ref: "#/components/responses/PasskeyMethodNotAllowed"
         "413":
           $ref: "#/components/responses/TooLarge"
         "415":
@@ -295,12 +522,13 @@ paths:
   /api/v1/auth/passkeys/registration/options:
     post:
       operationId: getPasskeyRegistrationOptions
-      summary: Start a Passkey registration using a recent email OTP session
+      summary: Start a Passkey registration with recent OTP or a Passkey step-up
       description: >-
         Disabled routes return 404 before request validation. Requires a
         single exact same-origin Origin and unambiguous application/json. Duplicate
         or unknown JSON fields and trailing data are rejected. No CORS is enabled.
         The challenge is session-bound, expires after two minutes, and is used once.
+        If supplied, the step-up proof is checked here and consumed only on successful verification.
         No authenticator attachment or extensions are requested.
       security:
         - sessionCookie: []
@@ -313,6 +541,9 @@ paths:
             schema:
               type: object
               additionalProperties: false
+              properties:
+                step_up_id:
+                  $ref: "#/components/schemas/PasskeyBase64url"
       responses:
         "200":
           description: Opaque registration flow and WebAuthn creation options for the browser.
@@ -344,8 +575,8 @@ paths:
       operationId: verifyPasskeyRegistration
       summary: Verify the browser registration result and save a Passkey
       description: >-
-        Requires the originating session with a recent email OTP, a
-        new operation UUID, and the same strict same-origin JSON as options. Do not
+        Requires the originating session with recent email OTP or an
+        unexpired registration step-up proof, a new operation UUID, and the same strict same-origin JSON as options. Do not
         retry the submission; use operation abandonment to reconcile interruptions.
         This does not log in, update the session cookie, or return key material.
       security:
@@ -445,11 +676,12 @@ paths:
   /api/v1/auth/passkeys/revoke:
     post:
       operationId: revokePasskey
-      summary: Revoke an active Passkey using a recent email OTP session
+      summary: Revoke an active Passkey with recent OTP or a Passkey step-up
       description: >-
         Requires a new operation UUID and the same strict same-origin
         JSON as options. Unknown, revoked, and other accounts' credential records
-        are indistinguishable. Revocation does not log out the current session.
+        are indistinguishable. Removing the last active Passkey requires recent email
+        OTP to confirm the recovery channel. Revocation does not log out the current session.
       security:
         - sessionCookie: []
       parameters:
@@ -468,6 +700,8 @@ paths:
                   type: string
                   format: uuid
                   description: Management record UUID, not a browser credential ID.
+                step_up_id:
+                  $ref: "#/components/schemas/PasskeyBase64url"
       responses:
         "204":
           description: Revoked; no response body.
@@ -513,6 +747,7 @@ paths:
       description: >-
         A successful response with identity null means guest. A network error
         or service failure is not a guest response and must not clear identity.
+        Requests are subject to source and instance rate limits.
       security:
         - sessionCookie: []
         - {}
@@ -528,6 +763,8 @@ paths:
                 $ref: "#/components/schemas/Session"
         "413":
           $ref: "#/components/responses/TooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           $ref: "#/components/responses/Unavailable"
   /api/v1/auth/logout:
@@ -746,7 +983,7 @@ components:
       in: header
       required: true
       description: >-
-        Browser POST requests must supply an Origin exactly matching PUBLIC_ORIGIN;
+        Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN;
         missing or mismatched origins are rejected. Together with JSON-only
         requests this protects the write endpoints against cross-site requests.
         The browser supplies this header; application JavaScript must not set it.
@@ -859,6 +1096,97 @@ components:
         decision: { type: string, enum: [approved, rejected, withdrawn] }
         reason:
           { type: string, maxLength: 500, description: Required for rejection and withdrawal. }
+    AccountCenter:
+      type: object
+      additionalProperties: false
+      required: [account, profile, membership]
+      properties:
+        account:
+          $ref: "#/components/schemas/CurrentAccount"
+        profile:
+          $ref: "#/components/schemas/AccountProfile"
+        membership:
+          $ref: "#/components/schemas/NullableMembership"
+    CurrentAccount:
+      type: object
+      additionalProperties: false
+      required: [id, login_name, status, authentication_method, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        login_name: { type: string }
+        status: { type: string, enum: [active, disabled] }
+        authentication_method: { type: string, enum: [email_otp, passkey, unknown] }
+        created_at: { type: string, format: date-time }
+    AccountProfileInput:
+      type: object
+      additionalProperties: false
+      required: [display_name, bio, avatar_style, version]
+      properties:
+        display_name: { type: string, minLength: 1, maxLength: 64 }
+        bio: { type: string, maxLength: 280 }
+        avatar_style:
+          $ref: "#/components/schemas/AccountAvatarStyle"
+        version:
+          $ref: "#/components/schemas/AccountProfileVersion"
+    AccountProfileVersion:
+      description: Per-account profile revision, initialized to 1 and incremented after each successful replacement.
+      type: integer
+      minimum: 1
+      maximum: 9007199254740991
+    AccountAvatarStyle:
+      type: string
+      enum: [default, ocean, forest, amber, slate]
+    AccountProfile:
+      type: object
+      additionalProperties: false
+      required: [display_name, bio, avatar_style, updated_at, version]
+      properties:
+        display_name: { type: string }
+        bio: { type: string, maxLength: 280 }
+        avatar_style:
+          $ref: "#/components/schemas/AccountAvatarStyle"
+        updated_at: { type: string, format: date-time }
+        version:
+          $ref: "#/components/schemas/AccountProfileVersion"
+    AccountMembershipResponse:
+      type: object
+      additionalProperties: false
+      required: [membership]
+      properties:
+        membership:
+          $ref: "#/components/schemas/NullableMembership"
+    NullableMembership:
+      anyOf:
+        - $ref: "#/components/schemas/AccountMembership"
+        - type: "null"
+    AccountMembership:
+      type: object
+      additionalProperties: false
+      required: [status, joined_at, departments]
+      properties:
+        status: { type: string, enum: [pending, active, suspended, left] }
+        joined_at: { type: [string, "null"], format: date-time }
+        departments:
+          type: array
+          items:
+            $ref: "#/components/schemas/Department"
+    Department:
+      type: object
+      additionalProperties: false
+      required: [slug, name_zh, name_en]
+      properties:
+        slug: { type: string }
+        name_zh: { type: string }
+        name_en: { type: string }
+    DepartmentDirectory:
+      type: object
+      additionalProperties: false
+      required: [departments]
+      properties:
+        departments:
+          type: array
+          items:
+            $ref: "#/components/schemas/Department"
     PasskeyBase64url:
       type: string
       pattern: "^[A-Za-z0-9_-]+$"
@@ -888,37 +1216,38 @@ components:
         flow_id:
           $ref: "#/components/schemas/PasskeyBase64url"
         credential:
+          $ref: "#/components/schemas/PasskeyAssertionCredential"
+    PasskeyAssertionCredential:
+      type: object
+      additionalProperties: false
+      required: [id, rawId, type, response]
+      properties:
+        id:
+          $ref: "#/components/schemas/PasskeyBase64url"
+        rawId:
+          $ref: "#/components/schemas/PasskeyBase64url"
+        type: { type: string, enum: [public-key] }
+        authenticatorAttachment: { type: [string, "null"], enum: [platform, cross-platform, null] }
+        clientExtensionResults:
+          description: May only be empty because this ceremony requests no extensions.
           type: object
           additionalProperties: false
-          required: [id, rawId, type, response]
+        response:
+          type: object
+          additionalProperties: false
+          required: [authenticatorData, clientDataJSON, signature]
           properties:
-            id:
+            authenticatorData:
               $ref: "#/components/schemas/PasskeyBase64url"
-            rawId:
+            clientDataJSON:
               $ref: "#/components/schemas/PasskeyBase64url"
-            type: { type: string, enum: [public-key] }
-            authenticatorAttachment:
-              { type: [string, "null"], enum: [platform, cross-platform, null] }
-            clientExtensionResults:
-              description: May only be empty because this ceremony requests no extensions.
-              type: object
-              additionalProperties: false
-            response:
-              type: object
-              additionalProperties: false
-              required: [authenticatorData, clientDataJSON, signature]
-              properties:
-                authenticatorData:
-                  $ref: "#/components/schemas/PasskeyBase64url"
-                clientDataJSON:
-                  $ref: "#/components/schemas/PasskeyBase64url"
-                signature:
-                  $ref: "#/components/schemas/PasskeyBase64url"
-                userHandle:
-                  description: The discoverable account handle. Null or absent is invalid for sign-in.
-                  oneOf:
-                    - $ref: "#/components/schemas/PasskeyBase64url"
-                    - type: "null"
+            signature:
+              $ref: "#/components/schemas/PasskeyBase64url"
+            userHandle:
+              description: The discoverable account handle. Null or absent is invalid for sign-in.
+              oneOf:
+                - $ref: "#/components/schemas/PasskeyBase64url"
+                - type: "null"
     PasskeyAuthenticationVerifyError:
       type: object
       additionalProperties: false
@@ -930,6 +1259,38 @@ components:
           required: [code]
           properties:
             code: { type: string, enum: [invalid_request, invalid_or_expired_authentication] }
+    PasskeyStepUpPurpose:
+      type: string
+      enum: [register, revoke]
+    PasskeyStepUpOptionsRequest:
+      type: object
+      additionalProperties: false
+      required: [purpose]
+      properties:
+        purpose:
+          $ref: "#/components/schemas/PasskeyStepUpPurpose"
+    PasskeyStepUpVerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [flow_id, purpose, credential]
+      properties:
+        flow_id:
+          $ref: "#/components/schemas/PasskeyBase64url"
+        purpose:
+          $ref: "#/components/schemas/PasskeyStepUpPurpose"
+        credential:
+          $ref: "#/components/schemas/PasskeyAssertionCredential"
+    PasskeyStepUpVerifyError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code]
+          properties:
+            code: { type: string, enum: [invalid_request, invalid_or_expired_step_up] }
     PasskeyOptions:
       type: object
       additionalProperties: false
@@ -997,6 +1358,8 @@ components:
       required: [flow_id, credential]
       properties:
         flow_id:
+          $ref: "#/components/schemas/PasskeyBase64url"
+        step_up_id:
           $ref: "#/components/schemas/PasskeyBase64url"
         credential:
           type: object
@@ -1067,7 +1430,8 @@ components:
           additionalProperties: false
           required: [code]
           properties:
-            code: { type: string, enum: [invalid_request, recent_otp_required] }
+            code:
+              { type: string, enum: [invalid_request, recent_otp_required, recovery_otp_required] }
     PasskeyVerifyError:
       type: object
       additionalProperties: false
@@ -1266,6 +1630,19 @@ components:
             code:
               type: string
               enum: [invalid_request, invalid_or_expired_code]
+    AlreadyAuthenticatedError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code]
+          properties:
+            code:
+              type: string
+              enum: [already_authenticated]
     RateLimitedError:
       type: object
       additionalProperties: false
@@ -1316,6 +1693,44 @@ components:
                       type: string,
                       enum: [authentication_required, forbidden, invalid_request, conflict],
                     }
+    AccountProfileVersionConflict:
+      description: The submitted version is stale; retrieve the current profile before deciding whether to try again.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: object
+                additionalProperties: false
+                required: [code]
+                properties:
+                  code:
+                    type: string
+                    enum: [profile_version_conflict]
+    AccountAuthenticationRequired:
+      description: No valid session for an active account.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PasskeyAuthenticationError"
+    AlreadyAuthenticated:
+      description: The current session is still valid. Sign out explicitly before switching accounts.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AlreadyAuthenticatedError"
     TooLarge:
       description: Request body exceeds the configured limit.
       headers:

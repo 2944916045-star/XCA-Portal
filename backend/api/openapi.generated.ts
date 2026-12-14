@@ -4,6 +4,78 @@
  */
 
 export interface paths {
+  "/api/v1/account/me": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the signed-in account, profile, and membership */
+    get: operations["getCurrentAccount"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/account/profile": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the signed-in user’s profile */
+    get: operations["getCurrentProfile"];
+    /**
+     * Replace all editable fields of the signed-in user’s profile
+     * @description The existing session determines the user. Requires the exact browser Origin and a single JSON object with exactly the three editable fields plus the version returned by the last profile read. A stale version is rejected without changes.
+     */
+    put: operations["replaceCurrentProfile"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/account/membership": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the signed-in user’s membership, or null */
+    get: operations["getCurrentMembership"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/departments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the public department directory without member data */
+    get: operations["listDepartments"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/auth/email/code": {
     parameters: {
       query?: never;
@@ -15,7 +87,7 @@ export interface paths {
     put?: never;
     /**
      * Request a sign-in or invitation activation code
-     * @description Syntactically valid, non-rate-limited requests receive indistinguishable 202 responses for real and ineligible accounts or invitations. A single recipient's delivery failure does not change the public response. A new request invalidates earlier unused challenges for the same email address.
+     * @description Syntactically valid, non-rate-limited requests receive indistinguishable 202 responses for real and ineligible accounts or invitations. A single recipient's delivery failure or exhausted delivery budget does not change the public response. A new request invalidates earlier unused challenges for the same email address.
      */
     post: operations["requestEmailCode"];
     delete?: never;
@@ -124,6 +196,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/auth/passkeys/step-up/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start an authenticated Passkey step-up
+     * @description Starts or replaces a two-minute challenge bound to the active session, account, and requested management purpose. Requires an existing Passkey. Does not send email. Options are limited per active session and account.
+     */
+    post: operations["getPasskeyStepUpOptions"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/auth/passkeys/step-up/verify": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Verify a Passkey for a single management action
+     * @description Grants up to two minutes to use this flow ID once for the requested action in the same session. Does not log in, modify the cookie, or grant email OTP freshness. Verification is limited per active session, account, and bound flow.
+     */
+    post: operations["verifyPasskeyStepUp"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/auth/passkeys/registration/options": {
     parameters: {
       query?: never;
@@ -134,8 +246,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Start a Passkey registration using a recent email OTP session
-     * @description Disabled routes return 404 before request validation. Requires a single exact same-origin Origin and unambiguous application/json. Duplicate or unknown JSON fields and trailing data are rejected. No CORS is enabled. The challenge is session-bound, expires after two minutes, and is used once. No authenticator attachment or extensions are requested.
+     * Start a Passkey registration with recent OTP or a Passkey step-up
+     * @description Disabled routes return 404 before request validation. Requires a single exact same-origin Origin and unambiguous application/json. Duplicate or unknown JSON fields and trailing data are rejected. No CORS is enabled. The challenge is session-bound, expires after two minutes, and is used once. If supplied, the step-up proof is checked here and consumed only on successful verification. No authenticator attachment or extensions are requested.
      */
     post: operations["getPasskeyRegistrationOptions"];
     delete?: never;
@@ -155,7 +267,7 @@ export interface paths {
     put?: never;
     /**
      * Verify the browser registration result and save a Passkey
-     * @description Requires the originating session with a recent email OTP, a new operation UUID, and the same strict same-origin JSON as options. Do not retry the submission; use operation abandonment to reconcile interruptions. This does not log in, update the session cookie, or return key material.
+     * @description Requires the originating session with recent email OTP or an unexpired registration step-up proof, a new operation UUID, and the same strict same-origin JSON as options. Do not retry the submission; use operation abandonment to reconcile interruptions. This does not log in, update the session cookie, or return key material.
      */
     post: operations["verifyPasskeyRegistration"];
     delete?: never;
@@ -194,8 +306,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Revoke an active Passkey using a recent email OTP session
-     * @description Requires a new operation UUID and the same strict same-origin JSON as options. Unknown, revoked, and other accounts' credential records are indistinguishable. Revocation does not log out the current session.
+     * Revoke an active Passkey with recent OTP or a Passkey step-up
+     * @description Requires a new operation UUID and the same strict same-origin JSON as options. Unknown, revoked, and other accounts' credential records are indistinguishable. Removing the last active Passkey requires recent email OTP to confirm the recovery channel. Revocation does not log out the current session.
      */
     post: operations["revokePasskey"];
     delete?: never;
@@ -213,7 +325,7 @@ export interface paths {
     };
     /**
      * Read the current browser session
-     * @description A successful response with identity null means guest. A network error or service failure is not a guest response and must not clear identity.
+     * @description A successful response with identity null means guest. A network error or service failure is not a guest response and must not clear identity. Requests are subject to source and instance rate limits.
      */
     get: operations["getSession"];
     put?: never;
@@ -393,6 +505,59 @@ export interface components {
       /** @description Required for rejection and withdrawal. */
       reason?: string;
     };
+    AccountCenter: {
+      account: components["schemas"]["CurrentAccount"];
+      profile: components["schemas"]["AccountProfile"];
+      membership: components["schemas"]["NullableMembership"];
+    };
+    CurrentAccount: {
+      /** Format: uuid */
+      id: string;
+      login_name: string;
+      /** @enum {string} */
+      status: "active" | "disabled";
+      /** @enum {string} */
+      authentication_method: "email_otp" | "passkey" | "unknown";
+      /** Format: date-time */
+      created_at: string;
+    };
+    AccountProfileInput: {
+      display_name: string;
+      bio: string;
+      avatar_style: components["schemas"]["AccountAvatarStyle"];
+      version: components["schemas"]["AccountProfileVersion"];
+    };
+    /** @description Per-account profile revision, initialized to 1 and incremented after each successful replacement. */
+    AccountProfileVersion: number;
+    /** @enum {string} */
+    AccountAvatarStyle: "default" | "ocean" | "forest" | "amber" | "slate";
+    AccountProfile: {
+      display_name: string;
+      bio: string;
+      avatar_style: components["schemas"]["AccountAvatarStyle"];
+      /** Format: date-time */
+      updated_at: string;
+      version: components["schemas"]["AccountProfileVersion"];
+    };
+    AccountMembershipResponse: {
+      membership: components["schemas"]["NullableMembership"];
+    };
+    NullableMembership: components["schemas"]["AccountMembership"] | null;
+    AccountMembership: {
+      /** @enum {string} */
+      status: "pending" | "active" | "suspended" | "left";
+      /** Format: date-time */
+      joined_at: string | null;
+      departments: components["schemas"]["Department"][];
+    };
+    Department: {
+      slug: string;
+      name_zh: string;
+      name_en: string;
+    };
+    DepartmentDirectory: {
+      departments: components["schemas"]["Department"][];
+    };
     /** @description Unpadded base64url. */
     PasskeyBase64url: string;
     PasskeyAuthenticationOptions: {
@@ -408,28 +573,45 @@ export interface components {
     };
     PasskeyAuthenticationRequest: {
       flow_id: components["schemas"]["PasskeyBase64url"];
-      credential: {
-        id: components["schemas"]["PasskeyBase64url"];
-        rawId: components["schemas"]["PasskeyBase64url"];
-        /** @enum {string} */
-        type: "public-key";
-        /** @enum {string|null} */
-        authenticatorAttachment?: "platform" | "cross-platform" | null;
-        /** @description May only be empty because this ceremony requests no extensions. */
-        clientExtensionResults?: Record<string, never>;
-        response: {
-          authenticatorData: components["schemas"]["PasskeyBase64url"];
-          clientDataJSON: components["schemas"]["PasskeyBase64url"];
-          signature: components["schemas"]["PasskeyBase64url"];
-          /** @description The discoverable account handle. Null or absent is invalid for sign-in. */
-          userHandle?: components["schemas"]["PasskeyBase64url"] | null;
-        };
+      credential: components["schemas"]["PasskeyAssertionCredential"];
+    };
+    PasskeyAssertionCredential: {
+      id: components["schemas"]["PasskeyBase64url"];
+      rawId: components["schemas"]["PasskeyBase64url"];
+      /** @enum {string} */
+      type: "public-key";
+      /** @enum {string|null} */
+      authenticatorAttachment?: "platform" | "cross-platform" | null;
+      /** @description May only be empty because this ceremony requests no extensions. */
+      clientExtensionResults?: Record<string, never>;
+      response: {
+        authenticatorData: components["schemas"]["PasskeyBase64url"];
+        clientDataJSON: components["schemas"]["PasskeyBase64url"];
+        signature: components["schemas"]["PasskeyBase64url"];
+        /** @description The discoverable account handle. Null or absent is invalid for sign-in. */
+        userHandle?: components["schemas"]["PasskeyBase64url"] | null;
       };
     };
     PasskeyAuthenticationVerifyError: {
       error: {
         /** @enum {string} */
         code: "invalid_request" | "invalid_or_expired_authentication";
+      };
+    };
+    /** @enum {string} */
+    PasskeyStepUpPurpose: "register" | "revoke";
+    PasskeyStepUpOptionsRequest: {
+      purpose: components["schemas"]["PasskeyStepUpPurpose"];
+    };
+    PasskeyStepUpVerifyRequest: {
+      flow_id: components["schemas"]["PasskeyBase64url"];
+      purpose: components["schemas"]["PasskeyStepUpPurpose"];
+      credential: components["schemas"]["PasskeyAssertionCredential"];
+    };
+    PasskeyStepUpVerifyError: {
+      error: {
+        /** @enum {string} */
+        code: "invalid_request" | "invalid_or_expired_step_up";
       };
     };
     PasskeyOptions: {
@@ -472,6 +654,7 @@ export interface components {
     };
     PasskeyRegistrationRequest: {
       flow_id: components["schemas"]["PasskeyBase64url"];
+      step_up_id?: components["schemas"]["PasskeyBase64url"];
       credential: {
         id: components["schemas"]["PasskeyBase64url"];
         rawId: components["schemas"]["PasskeyBase64url"];
@@ -514,7 +697,7 @@ export interface components {
     PasskeyWriteForbiddenError: {
       error: {
         /** @enum {string} */
-        code: "invalid_request" | "recent_otp_required";
+        code: "invalid_request" | "recent_otp_required" | "recovery_otp_required";
       };
     };
     PasskeyVerifyError: {
@@ -645,6 +828,12 @@ export interface components {
         code: "invalid_request" | "invalid_or_expired_code";
       };
     };
+    AlreadyAuthenticatedError: {
+      error: {
+        /** @enum {string} */
+        code: "already_authenticated";
+      };
+    };
     /**
      * @example {
      *       "error": {
@@ -685,6 +874,41 @@ export interface components {
             code: "authentication_required" | "forbidden" | "invalid_request" | "conflict";
           };
         };
+      };
+    };
+    /** @description The submitted version is stale; retrieve the current profile before deciding whether to try again. */
+    AccountProfileVersionConflict: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": {
+          error: {
+            /** @enum {string} */
+            code: "profile_version_conflict";
+          };
+        };
+      };
+    };
+    /** @description No valid session for an active account. */
+    AccountAuthenticationRequired: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["PasskeyAuthenticationError"];
+      };
+    };
+    /** @description The current session is still valid. Sign out explicitly before switching accounts. */
+    AlreadyAuthenticated: {
+      headers: {
+        "Cache-Control": components["headers"]["NoStore"];
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["AlreadyAuthenticatedError"];
       };
     };
     /** @description Request body exceeds the configured limit. */
@@ -803,7 +1027,7 @@ export interface components {
   parameters: {
     /** @description Fresh random UUID per verification, logout, or Passkey revocation; orders interrupted writes. */
     OperationID: string;
-    /** @description Browser POST requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+    /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
     Origin: string;
     /** @description If supplied, must occur once and exactly match PUBLIC_ORIGIN. */
     OptionalOrigin: string;
@@ -823,11 +1047,141 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  getCurrentAccount: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current resource representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountCenter"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["InvalidOrigin"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getCurrentProfile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current resource representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountProfile"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["InvalidOrigin"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  replaceCurrentProfile: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccountProfileInput"];
+      };
+    };
+    responses: {
+      /** @description Current resource representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountProfile"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["InvalidOrigin"];
+      409: components["responses"]["AccountProfileVersionConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getCurrentMembership: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current resource representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountMembershipResponse"];
+        };
+      };
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["InvalidOrigin"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  listDepartments: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current resource representation. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DepartmentDirectory"];
+        };
+      };
+      405: components["responses"]["PasskeyMethodNotAllowed"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
   requestEmailCode: {
     parameters: {
       query?: never;
       header: {
-        /** @description Browser POST requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
         Origin: components["parameters"]["Origin"];
       };
       path?: never;
@@ -842,6 +1196,7 @@ export interface operations {
       /** @description An opaque real or non-verifiable flow with the same response shape. */
       202: {
         headers: {
+          "Retry-After": components["headers"]["RetryAfter"];
           "Cache-Control": components["headers"]["NoStore"];
           [name: string]: unknown;
         };
@@ -851,6 +1206,7 @@ export interface operations {
       };
       400: components["responses"]["InvalidRequest"];
       403: components["responses"]["InvalidOrigin"];
+      409: components["responses"]["AlreadyAuthenticated"];
       413: components["responses"]["TooLarge"];
       415: components["responses"]["InvalidRequest"];
       429: components["responses"]["RateLimited"];
@@ -861,7 +1217,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description Browser POST requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
         Origin: components["parameters"]["Origin"];
         /** @description Fresh random UUID per verification, logout, or Passkey revocation; orders interrupted writes. */
         "X-XCA-Auth-Operation": components["parameters"]["OperationID"];
@@ -897,6 +1253,7 @@ export interface operations {
         };
       };
       403: components["responses"]["InvalidOrigin"];
+      409: components["responses"]["AlreadyAuthenticated"];
       413: components["responses"]["TooLarge"];
       415: components["responses"]["InvalidRequest"];
       429: components["responses"]["RateLimited"];
@@ -907,7 +1264,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description Browser POST requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
         Origin: components["parameters"]["Origin"];
       };
       path?: never;
@@ -971,7 +1328,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description Browser POST requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
         Origin: components["parameters"]["Origin"];
       };
       path?: never;
@@ -997,6 +1354,7 @@ export interface operations {
       403: components["responses"]["InvalidOrigin"];
       404: components["responses"]["PasskeysDisabled"];
       405: components["responses"]["PasskeyMethodNotAllowed"];
+      409: components["responses"]["AlreadyAuthenticated"];
       413: components["responses"]["TooLarge"];
       415: components["responses"]["PasskeyUnsupportedMedia"];
       429: components["responses"]["RateLimited"];
@@ -1007,7 +1365,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description Browser POST requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
         Origin: components["parameters"]["Origin"];
         /** @description Fresh random UUID per verification, logout, or Passkey revocation; orders interrupted writes. */
         "X-XCA-Auth-Operation": components["parameters"]["OperationID"];
@@ -1045,16 +1403,99 @@ export interface operations {
       403: components["responses"]["InvalidOrigin"];
       404: components["responses"]["PasskeysDisabled"];
       405: components["responses"]["PasskeyMethodNotAllowed"];
-      /** @description The operation was previously abandoned. */
+      /** @description A valid session exists or the operation was previously abandoned. */
       409: {
         headers: {
           "Cache-Control": components["headers"]["NoStore"];
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["PasskeyAbandonedError"];
+          "application/json":
+            | components["schemas"]["AlreadyAuthenticatedError"]
+            | components["schemas"]["PasskeyAbandonedError"];
         };
       };
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  getPasskeyStepUpOptions: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PasskeyStepUpOptionsRequest"];
+      };
+    };
+    responses: {
+      /** @description Opaque step-up flow and discoverable WebAuthn options. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PasskeyAuthenticationOptions"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["PasskeyAuthenticationRequired"];
+      403: components["responses"]["PasskeyWriteForbidden"];
+      404: components["responses"]["PasskeysDisabled"];
+      405: components["responses"]["PasskeyMethodNotAllowed"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  verifyPasskeyStepUp: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PasskeyStepUpVerifyRequest"];
+      };
+    };
+    responses: {
+      /** @description Verified; no response body. */
+      204: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Malformed, expired, used, or inapplicable step-up proof. */
+      400: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PasskeyStepUpVerifyError"];
+        };
+      };
+      401: components["responses"]["PasskeyAuthenticationRequired"];
+      403: components["responses"]["PasskeyWriteForbidden"];
+      404: components["responses"]["PasskeysDisabled"];
+      405: components["responses"]["PasskeyMethodNotAllowed"];
       413: components["responses"]["TooLarge"];
       415: components["responses"]["PasskeyUnsupportedMedia"];
       429: components["responses"]["RateLimited"];
@@ -1065,7 +1506,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description Browser POST requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
         Origin: components["parameters"]["Origin"];
       };
       path?: never;
@@ -1073,7 +1514,9 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": Record<string, never>;
+        "application/json": {
+          step_up_id?: components["schemas"]["PasskeyBase64url"];
+        };
       };
     };
     responses: {
@@ -1101,7 +1544,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description Browser POST requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
         Origin: components["parameters"]["Origin"];
         /** @description Fresh random UUID per verification, logout, or Passkey revocation; orders interrupted writes. */
         "X-XCA-Auth-Operation": components["parameters"]["OperationID"];
@@ -1190,7 +1633,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description Browser POST requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
         Origin: components["parameters"]["Origin"];
         /** @description Fresh random UUID per verification, logout, or Passkey revocation; orders interrupted writes. */
         "X-XCA-Auth-Operation": components["parameters"]["OperationID"];
@@ -1206,6 +1649,7 @@ export interface operations {
            * @description Management record UUID, not a browser credential ID.
            */
           credential_id: string;
+          step_up_id?: components["schemas"]["PasskeyBase64url"];
         };
       };
     };
@@ -1267,6 +1711,7 @@ export interface operations {
         };
       };
       413: components["responses"]["TooLarge"];
+      429: components["responses"]["RateLimited"];
       503: components["responses"]["Unavailable"];
     };
   };
@@ -1274,7 +1719,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description Browser POST requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
         Origin: components["parameters"]["Origin"];
         /** @description Fresh random UUID per verification, logout, or Passkey revocation; orders interrupted writes. */
         "X-XCA-Auth-Operation": components["parameters"]["OperationID"];
@@ -1375,7 +1820,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description Browser POST requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
         Origin: components["parameters"]["Origin"];
       };
       path?: never;
@@ -1456,7 +1901,7 @@ export interface operations {
     parameters: {
       query?: never;
       header: {
-        /** @description Browser POST requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
         Origin: components["parameters"]["Origin"];
       };
       path?: never;

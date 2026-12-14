@@ -13,11 +13,9 @@ Status: adopted
 | `/vibe` | [中文 Markdown](../../../content/pages/vibe/zh-CN.md)、[英文 Markdown](../../../content/pages/vibe/en.md) 与 [作品目录](../../../content/vibe/catalogue.yml) |
 | `/vibe/submit` | 从作品目录读取主分类，成员填写自定义标签，实时查看作品展示效果 |
 
-导航和终端跳转使用同一份路由配置。`xca open` 支持首页与关于学社。路由和数据调整时同步更新此表。
+个人中心使用 [账号、成员与个人中心](../accounts.md) 中的私有接口。已登录后可从顶栏或终端进入 `/account`。
 
-创意大厅沿用[门户页面过渡](transitions.md)。等待内容时由 [大厅骨架](../../../app/features/vibe-hall/VibeHallSkeleton.vue) 为标题、提交入口、筛选区和作品列表占位。正文就绪时通过 Neoverse-UI 的 `rise` 预设轻微上浮淡入，客户端快速返回且跳过路由快照时也复用该预设。直接访问由 SSR 输出正文，减少动态效果时直接替换占位。
-
-作品目录维护主分类和内置作品。自定义标签在卡片和详情中展示，标签和技术栈都可以在大厅搜索。大厅默认连接 Go API，展示通过审核的投稿。设置 `NUXT_PUBLIC_VIBE_LOCAL_REVIEW=true` 可预览投稿流程，提交资料和缩略图保存在当前浏览器的 IndexedDB。
+导航和终端跳转使用同一份路由配置。路由和数据调整时同步更新此表。
 
 ## 源码职责
 

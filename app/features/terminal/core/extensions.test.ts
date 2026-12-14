@@ -92,7 +92,7 @@ test("secure multi-step input is isolated from transcript, history and drafts", 
   await execution;
   expect(session.identity().user).toBe("member");
   expect(JSON.stringify(session.entries)).not.toContain("private-otp");
-  expect(session.history).toEqual([]);
+  expect(session.history).toEqual(["login"]);
   expect(session.draft).toBe("");
   await session.execute("logout");
   expect(session.identity().user).toBe("guest");
@@ -149,7 +149,7 @@ test("authentication provider errors cannot echo private input", async () => {
   if (session.interaction?.type === "prompt") session.interaction.submit("private-secret");
   await login;
   expect(JSON.stringify(session.entries)).not.toContain("private-secret");
-  expect(session.history).toEqual([]);
+  expect(session.history).toEqual(["login"]);
   expect(session.running).toBe(false);
 });
 test("TUI receives dimensions and keys, then returns to the preserved transcript", async () => {

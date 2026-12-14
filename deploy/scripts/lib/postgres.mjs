@@ -22,6 +22,28 @@ function escapeSqlLiteral(value) {
   return value.replaceAll("'", "''");
 }
 
+function postgresAdmin(options) {
+  const adminUser = options.adminUser ?? "postgres";
+  const adminDatabase = options.adminDatabase ?? "postgres";
+  assertSafeIdentifier(adminUser, "database admin role");
+  assertSafeIdentifier(adminDatabase, "management database");
+  return {
+    container: options.container ?? "postgresql_18_xca-postgresql_18_xca-1",
+    osUser: options.osUser ?? "postgres",
+    adminUser,
+    adminDatabase,
+  };
+}
+
+function adminExec(admin, command, { input = false, database = admin.adminDatabase } = {}) {
+  const args = ["exec", "-u", admin.osUser];
+  if (input) args.push("-i");
+  args.push(admin.container, command);
+  if (command === "psql") args.push("-X");
+  if (database !== null) args.push("-U", admin.adminUser, "-d", database);
+  return args;
+}
+
 function runDockerExec(args, input = undefined, binaryStdout = false, secrets = []) {
   const res = spawnSync("docker", args, {
     input,
@@ -75,10 +97,14 @@ export function inspectNetworkSubnet(networkName) {
 
 // Renders a tightly scoped pg_hba.conf replacing template placeholders with the actual DB, roles, and subnet.
 // 使用实际数据库、角色与 Docker 子网渲染收敛后的 pg_hba.conf。
-export function renderPgHba(templateContent, { dbName, migratorRole, appRole, xcaSubnet }) {
+export function renderPgHba(
+  templateContent,
+  { dbName, migratorRole, appRole, xcaSubnet, adminUser = "postgres", osUser = "postgres" },
+) {
   assertSafeIdentifier(dbName, "database");
   assertSafeIdentifier(migratorRole, "migrator role");
   assertSafeIdentifier(appRole, "app role");
+  assertSafeIdentifier(adminUser, "database admin role");
   if (!xcaSubnet || !/^[0-9a-fA-F:.]+\/\d{1,3}$/.test(xcaSubnet)) {
     throw new Error(`Invalid Docker network subnet for pg_hba.conf: ${xcaSubnet}`);
   }
@@ -86,7 +112,25 @@ export function renderPgHba(templateContent, { dbName, migratorRole, appRole, xc
     .replaceAll("__DB_NAME__", dbName)
     .replaceAll("__MIGRATOR_ROLE__", migratorRole)
     .replaceAll("__APP_ROLE__", appRole)
-    .replaceAll("__XCA_NET_SUBNET__", xcaSubnet);
+    .replaceAll("__XCA_NET_SUBNET__", xcaSubnet)
+    .replaceAll("__ADMIN_ROLE__", adminUser)
+    .replaceAll("__ADMIN_PEER_OPTIONS__", osUser === adminUser ? "" : " map=xca_container_admin");
+}
+
+// Writes a review candidate without replacing an existing HBA file, including symlinks.
+// 仅生成访问控制候选文件，不覆盖已有文件或符号链接。
+export function writePgHbaCandidate(outPath, rendered) {
+  const hbaPath = resolve(outPath);
+  mkdirSync(dirname(hbaPath), { recursive: true });
+  try {
+    writeFileSync(hbaPath, rendered, { encoding: "utf8", mode: 0o640, flag: "wx" });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    throw new Error(
+      `Refusing to overwrite existing HBA path ${hbaPath}; choose a fresh candidate path`,
+    );
+  }
+  restrictPermissions(hbaPath, 0o640);
 }
 
 // Builds post-restore SQL that reassigns all public objects to the migrator role and enforces least-privilege app grants.
@@ -179,10 +223,24 @@ function loadDatabaseRoles(envFiles) {
   return { merged, migrator, app };
 }
 
+function assertAppDatabase(admin, migrator, app) {
+  if (migrator.dbName === admin.adminDatabase || migrator.dbName === "postgres") {
+    throw new Error("XCA database must differ from the PostgreSQL management database");
+  }
+  if ([migrator.role, app.role].includes(admin.adminUser)) {
+    throw new Error("XCA application roles must differ from the PostgreSQL admin role");
+  }
+}
+
 // Idempotently provisions an isolated database and least-privilege migrator/app roles on an existing PostgreSQL container.
 // 在既有 PostgreSQL 容器上幂等初始化独立数据库及分离的迁移/运行角色，不破坏既有数据库。
 export function initPostgresDatabase(deployDir, envFiles, options) {
   const { merged, migrator, app } = loadDatabaseRoles(envFiles);
+  const admin = postgresAdmin(options);
+  assertAppDatabase(admin, migrator, app);
+  if (options.writeHba && existsSync(resolve(options.writeHba))) {
+    throw new Error("Refusing to overwrite an existing HBA file; choose a fresh candidate path");
+  }
   const network = merged.POSTGRES_NETWORK || "xca_net";
   const subnet = ensureNetwork(network);
 
@@ -195,21 +253,29 @@ export function initPostgresDatabase(deployDir, envFiles, options) {
     console.log(`Backed up PostgreSQL compose configuration to ${dst}`);
   }
 
-  const container = options.container || "postgresql_18_xca-postgresql_18_xca-1";
-  const adminUser = options.adminUser || "postgres";
   const template = readFileSync(resolve(deployDir, "postgres/init-db.sql.template"), "utf8");
-  const sql = template
-    .replaceAll("__DB_NAME__", migrator.dbName)
-    .replaceAll("__MIGRATOR_ROLE__", migrator.role)
-    .replaceAll("__MIGRATOR_PASSWORD__", escapeSqlLiteral(migrator.password))
-    .replaceAll("__APP_ROLE__", app.role)
-    .replaceAll("__APP_PASSWORD__", escapeSqlLiteral(app.password));
+  const replacements = {
+    __DB_NAME__: migrator.dbName,
+    __MIGRATOR_ROLE__: migrator.role,
+    __MIGRATOR_PASSWORD__: escapeSqlLiteral(migrator.password),
+    __APP_ROLE__: app.role,
+    __APP_PASSWORD__: escapeSqlLiteral(app.password),
+  };
+  const sql = template.replaceAll(
+    /__(?:DB_NAME|MIGRATOR_ROLE|MIGRATOR_PASSWORD|APP_ROLE|APP_PASSWORD)__/g,
+    (placeholder) => replacements[placeholder],
+  );
 
   runDockerExec(
-    ["exec", "-u", adminUser, "-i", container, "psql", "-U", adminUser, "-v", "ON_ERROR_STOP=1"],
+    [...adminExec(admin, "psql", { input: true }), "-v", "ON_ERROR_STOP=1"],
     sql,
     false,
-    [migrator.password, app.password],
+    [
+      migrator.password,
+      app.password,
+      escapeSqlLiteral(migrator.password),
+      escapeSqlLiteral(app.password),
+    ],
   );
 
   if (options.writeHba) {
@@ -223,16 +289,16 @@ export function initPostgresDatabase(deployDir, envFiles, options) {
       migratorRole: migrator.role,
       appRole: app.role,
       xcaSubnet: subnet,
+      adminUser: admin.adminUser,
+      osUser: admin.osUser,
     });
     const hbaPath = resolve(options.writeHba);
-    mkdirSync(dirname(hbaPath), { recursive: true });
-    writeFileSync(hbaPath, rendered, { encoding: "utf8", mode: 0o640 });
-    restrictPermissions(hbaPath, 0o640);
-    console.log(`Scoped pg_hba.conf written to ${hbaPath} (subnet=${subnet})`);
+    writePgHbaCandidate(hbaPath, rendered);
+    console.log(`HBA review candidate written to ${hbaPath} (subnet=${subnet}); not applied`);
   }
 
   console.log(
-    `Provisioned database ${migrator.dbName} with separated roles (${migrator.role} DDL, ${app.role} DML-only) in ${container}`,
+    `Provisioned database ${migrator.dbName} with separated roles (${migrator.role} DDL, ${app.role} DML-only) in ${admin.container}`,
   );
 }
 
@@ -246,23 +312,15 @@ export function backupDatabase(envFiles, options) {
     "DATABASE_URL",
     true,
   );
-  const container = options.container || "postgresql_18_xca-postgresql_18_xca-1";
-  const adminUser = options.adminUser || "postgres";
+  const admin = postgresAdmin(options);
   const outPath = resolve(options.out);
 
   const dump = runDockerExec(
     [
-      "exec",
-      "-u",
-      adminUser,
-      container,
-      "pg_dump",
-      "-U",
-      adminUser,
+      ...adminExec(admin, "pg_dump", { database: target.dbName }),
       "-Fc",
       "--no-owner",
       "--no-privileges",
-      target.dbName,
     ],
     undefined,
     true,
@@ -272,7 +330,7 @@ export function backupDatabase(envFiles, options) {
     throw new Error(`pg_dump produced an empty archive for ${target.dbName}`);
   }
   const toc = runDockerExec(
-    ["exec", "-u", adminUser, "-i", container, "pg_restore", "--list"],
+    [...adminExec(admin, "pg_restore", { input: true, database: null }), "--list"],
     dump,
   );
   const entries = toc
@@ -300,8 +358,8 @@ export function restoreDatabase(envFiles, options) {
     throw new Error("Database restore is destructive; pass --confirm to proceed");
   }
   const { migrator, app } = loadDatabaseRoles(envFiles);
-  const container = options.container || "postgresql_18_xca-postgresql_18_xca-1";
-  const adminUser = options.adminUser || "postgres";
+  const admin = postgresAdmin(options);
+  assertAppDatabase(admin, migrator, app);
   const inPath = resolve(options.in);
   if (!existsSync(inPath)) throw new Error(`Backup dump file not found: ${inPath}`);
 
@@ -320,7 +378,7 @@ export function restoreDatabase(envFiles, options) {
 
   // Verify dump archive integrity before touching the live database.
   const toc = runDockerExec(
-    ["exec", "-u", adminUser, "-i", container, "pg_restore", "--list"],
+    [...adminExec(admin, "pg_restore", { input: true, database: null }), "--list"],
     dumpBytes,
   );
   if (!toc.split(/\r?\n/).some((line) => line.trim() && !line.trim().startsWith(";"))) {
@@ -329,16 +387,7 @@ export function restoreDatabase(envFiles, options) {
 
   runDockerExec(
     [
-      "exec",
-      "-u",
-      adminUser,
-      "-i",
-      container,
-      "pg_restore",
-      "-U",
-      adminUser,
-      "-d",
-      migrator.dbName,
+      ...adminExec(admin, "pg_restore", { input: true, database: migrator.dbName }),
       "--clean",
       "--if-exists",
       "--no-owner",
@@ -353,16 +402,7 @@ export function restoreDatabase(envFiles, options) {
   const postSql = buildPostRestorePrivilegeSql(migrator.dbName, migrator.role, app.role);
   runDockerExec(
     [
-      "exec",
-      "-u",
-      adminUser,
-      "-i",
-      container,
-      "psql",
-      "-U",
-      adminUser,
-      "-d",
-      migrator.dbName,
+      ...adminExec(admin, "psql", { input: true, database: migrator.dbName }),
       "-v",
       "ON_ERROR_STOP=1",
     ],
@@ -371,6 +411,6 @@ export function restoreDatabase(envFiles, options) {
     [migrator.password, app.password],
   );
   console.log(
-    `Restored ${inPath} into ${migrator.dbName} on ${container} and reconciled ownership (${migrator.role}) and least-privilege grants (${app.role})`,
+    `Restored ${inPath} into ${migrator.dbName} on ${admin.container} and reconciled ownership (${migrator.role}) and least-privilege grants (${app.role})`,
   );
 }

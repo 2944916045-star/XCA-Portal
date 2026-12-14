@@ -3,6 +3,7 @@ package emailcode
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"time"
 
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth"
@@ -11,8 +12,9 @@ import (
 )
 
 const (
-	limitWindow = 15 * time.Minute
-	resendDelay = time.Minute
+	limitWindow       = 15 * time.Minute
+	resendDelay       = time.Minute
+	RequestDailyScope = "otp_request_daily"
 )
 
 func lockLimitSubjects(ctx context.Context, tx pgx.Tx, ipDigest, emailDigest []byte) error {
@@ -39,20 +41,53 @@ func (s *Service) applyLimits(ctx context.Context, tx pgx.Tx, ipDigest, emailDig
 		max           int
 		renewable     bool
 	}{
-		{"ip", ipDigest, start, expiry, 30, false},
-		{"email", emailDigest, start, expiry, 3, false},
+		{"ip", ipDigest, start, expiry, s.limits.PerIP, false},
+		{"email", emailDigest, start, expiry, s.limits.PerEmail, false},
 		{"email_cooldown", cooldownDigest, time.Unix(0, 0).UTC(), now.Add(resendDelay), 1, true},
 	}
 	for _, limit := range limits {
-		count, until, err := ratelimit.Count(ctx, tx, limit.scope, limit.digest, now, limit.start, limit.expiry, limit.max, limit.renewable)
+		var count int
+		var until time.Time
+		err := tx.QueryRow(ctx, `SELECT count, expires_at FROM auth_rate_limits
+			WHERE scope = $1 AND subject_digest = $2 AND window_start = $3`,
+			limit.scope, limit.digest, limit.start).Scan(&count, &until)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return 0, err
+		}
+		if err == nil && count >= limit.max && until.After(now) {
+			retry = max(retry, until.Sub(now))
+		}
+	}
+	day := now.UTC().Truncate(24 * time.Hour)
+	digest := make([]byte, 32)
+	if retry > 0 {
+		var exhausted bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM auth_rate_limits
+			WHERE scope = $4 AND subject_digest = $1 AND window_start = $2 AND count >= $3)`,
+			digest, day, s.limits.DailyRequestBudget, RequestDailyScope).Scan(&exhausted)
 		if err != nil {
 			return 0, err
 		}
-		if count > limit.max && until.After(now) && until.Sub(now) > retry {
-			retry = until.Sub(now)
+		if exhausted {
+			retry = max(retry, day.Add(24*time.Hour).Sub(now))
+		}
+		return retry, nil
+	}
+	// Charge every admitted attempt before eligibility to avoid revealing delivery or account status.
+	// 在资格检查前为每个获准尝试计数，避免泄露投递或账户状态。
+	count, until, err := ratelimit.Count(ctx, tx, RequestDailyScope, digest, now, day, day.Add(24*time.Hour), s.limits.DailyRequestBudget, false)
+	if err != nil {
+		return 0, err
+	}
+	if count > s.limits.DailyRequestBudget {
+		return until.Sub(now), nil
+	}
+	for _, limit := range limits {
+		if _, _, err := ratelimit.Count(ctx, tx, limit.scope, limit.digest, now, limit.start, limit.expiry, limit.max, limit.renewable); err != nil {
+			return 0, err
 		}
 	}
-	return retry, nil
+	return 0, nil
 }
 
 // CleanExpiredRateLimits removes only windows that have already expired.

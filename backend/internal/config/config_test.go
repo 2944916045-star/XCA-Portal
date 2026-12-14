@@ -42,6 +42,25 @@ func TestSMTPPortOverride(t *testing.T) {
 	}
 }
 
+func TestSMTPTimeoutIsIndependentOfHTTPAndDependencyTimeouts(t *testing.T) {
+	env := testEnv()
+	c, err := loadMap(env)
+	if err != nil || c.SMTPTimeout != 15*time.Second || c.DependencyTimeout != 2*time.Second {
+		t.Fatalf("unexpected default timeouts: %v", err)
+	}
+	env["SMTP_TIMEOUT"] = "30s"
+	c, err = loadMap(env)
+	if err != nil || c.SMTPTimeout != 30*time.Second || c.DependencyTimeout != 2*time.Second || c.WriteTimeout != 15*time.Second {
+		t.Fatalf("SMTP timeout override changed independent timeouts or failed: %v", err)
+	}
+	for _, invalid := range []string{"", "0s", "61s", "-2s", "+2s", "001s", "1.1s", "bad-value"} {
+		env["SMTP_TIMEOUT"] = invalid
+		if _, err := loadMap(env); err == nil || err.Error() != "SMTP_TIMEOUT is missing or invalid" {
+			t.Fatalf("expected sanitized timeout validation error, got %v", err)
+		}
+	}
+}
+
 func TestOTPKeyVersions(t *testing.T) {
 	env := testEnv()
 	env["OTP_HMAC_KEY_VERSION"] = "2"

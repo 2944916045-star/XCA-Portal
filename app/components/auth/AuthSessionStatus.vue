@@ -1,0 +1,61 @@
+<script setup lang="ts">
+import { UiButton, UiNotice, UiSpinner } from "@neoverse-ui/vue";
+import type { AuthSnapshot } from "~/features/auth/session/client";
+
+defineProps<{
+  snapshot: AuthSnapshot;
+  running: boolean;
+  writesReady?: boolean;
+  qa: boolean;
+}>();
+defineEmits<{ refresh: []; logout: [] }>();
+const { t } = useSiteLocale();
+</script>
+
+<template>
+  <section class="passkey-qa__section" aria-labelledby="passkey-qa-session">
+    <h2 id="passkey-qa-session">{{ t("passkeyQa.session") }}</h2>
+    <p class="passkey-qa__status" data-testid="qa-status" :data-status="snapshot.status">
+      <template v-if="snapshot.status === 'authenticated' && snapshot.identity">
+        {{ t("passkeyQa.authenticated") }}
+        <strong data-testid="qa-identity">{{ snapshot.identity.user }}</strong>
+      </template>
+      <template v-else-if="snapshot.status === 'guest'">{{ t("passkeyQa.guest") }}</template>
+      <template v-else-if="snapshot.status === 'error'">
+        {{ t("passkeyQa.error.unavailable") }}
+        <UiButton variant="ghost" @click="$emit('refresh')">
+          {{ t("passkeyQa.refresh") }}
+        </UiButton>
+      </template>
+      <template v-else>
+        <UiSpinner size="sm" :label="t('passkeyQa.checking')" />
+      </template>
+    </p>
+    <UiNotice
+      v-if="writesReady === false"
+      variant="warning"
+      role="status"
+      data-testid="auth-read-only"
+    >
+      {{ t("account.writeCoordinationUnavailable") }}
+    </UiNotice>
+    <UiNotice
+      v-if="snapshot.needsReconciliation"
+      class="passkey-qa__warning"
+      variant="warning"
+      role="status"
+    >
+      {{ t("passkeyQa.reconcile") }}
+    </UiNotice>
+    <div v-if="snapshot.status === 'authenticated'" class="passkey-qa__actions">
+      <UiButton
+        data-testid="qa-logout"
+        variant="secondary"
+        :disabled="running || writesReady !== true"
+        @click="$emit('logout')"
+      >
+        {{ t(qa ? "passkeyQa.logout" : "account.changeAccount") }}
+      </UiButton>
+    </div>
+  </section>
+</template>

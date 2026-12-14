@@ -86,12 +86,17 @@ node deploy/scripts/deploy.mjs init --env staging \
 ```sh
 PG_DIR="/www/dk_project/dk_app/postgresql_18/postgresql_18_xca"
 PG_CONTAINER="postgresql_18_xca-postgresql_18_xca-1"
+PG_OS_USER=postgres
+PG_ADMIN_ROLE='<实例现有数据库管理角色>'
+PG_ADMIN_DATABASE=postgres
 
 # 核对既有数据库列表与 TLS 当前状态
-docker exec -u postgres "$PG_CONTAINER" psql -U postgres -c '\l' -c 'SHOW ssl;'
+docker exec -u "$PG_OS_USER" "$PG_CONTAINER" psql -X -U "$PG_ADMIN_ROLE" \
+  -d "$PG_ADMIN_DATABASE" -c '\l' -c 'SHOW ssl;'
 
 # 对既有 xca 数据库做只读逻辑备份，绝不修改原数据目录
-docker exec -u postgres "$PG_CONTAINER" pg_dump -U postgres -Fc xca > /etc/xca/backups/legacy-xca-pre-d1.dump
+docker exec -u "$PG_OS_USER" "$PG_CONTAINER" pg_dump -U "$PG_ADMIN_ROLE" \
+  -Fc -d xca > /etc/xca/backups/legacy-xca-pre-d1.dump
 chmod 0600 /etc/xca/backups/legacy-xca-pre-d1.dump
 sha256sum /etc/xca/backups/legacy-xca-pre-d1.dump > /etc/xca/backups/legacy-xca-pre-d1.dump.sha256
 
@@ -100,6 +105,7 @@ cp /opt/xca-portal/deploy/postgres/compose.override.example.yaml /etc/xca/postgr
 ```
 
 - 预期输出：原 `xca` 数据库备份非空且有 `.sha256`；`/www/dk_project/dk_app/postgresql_18/postgresql_18_xca/postgresql` 原封不动。
+- 宝塔兼容：容器操作系统用户通常为 `postgres`，实例可能没有同名数据库角色。按现有实例填写三项参数；不要因此创建额外超级用户或将本地认证改为 `trust`。
 - 恢复边界：若后续 PostgreSQL 启动异常，直接用备份的原 `docker-compose.yml`（不带 `-f /etc/xca/postgres-override.yaml`）执行 `docker compose up -d` 即可恢复原配置，数据卷不受影响。
 
 ## 5. 创建预览数据库及独立权限角色
@@ -109,13 +115,14 @@ cd /opt/xca-portal
 node deploy/scripts/deploy.mjs pg-init \
   --config-file /etc/xca/api-staging.env \
   --migrate-file /etc/xca/api-staging.migrate.env \
-  --container postgresql_18_xca-postgresql_18_xca-1 \
+  --container "$PG_CONTAINER" --os-user "$PG_OS_USER" \
+  --admin-user "$PG_ADMIN_ROLE" --admin-database "$PG_ADMIN_DATABASE" \
   --backup-compose-file /www/dk_project/dk_app/postgresql_18/postgresql_18_xca/docker-compose.yml \
-  --write-hba /etc/xca/pki/postgres-tls/pg_hba.conf
+  --write-hba "/etc/xca/pg_hba.xca.$(date +%s).candidate.conf"
 ```
 
-- 预期输出：创建专用网络 `xca_net`、独立数据库 `xca_staging`、`xca_staging_migrator`（DDL 属主）、`xca_staging_app`（仅业务表 DML，已预先创建并撤销 `schema_migrations` 权限），同时生成收敛到 `xca_net` 精确子网的 `/etc/xca/pki/postgres-tls/pg_hba.conf`。
-- 核对命令：检查 `pg_hba.conf` 中 `hostnossl` 全部为 `reject`、仅放行 `xca_net` 精确子网与对应角色；若宝塔旧应用需经 `baota_net` 访问既有 `xca` 库，按文件内注释追加精确 `baota_net` 子网规则。
+- 预期输出：创建专用网络 `xca_net`、独立数据库 `xca_staging`、`xca_staging_migrator`（DDL 属主）、`xca_staging_app`（仅业务表 DML，无 `schema_migrations` 权限），并生成收敛到 `xca_net` 精确子网的 HBA 候选文件。命令不会覆盖已有文件、启用 HBA 或重载数据库。
+- 共享实例先用 `SHOW hba_file`、`SHOW ident_file` 确认实际路径并备份。按 PostgreSQL 首条匹配的顺序合入 XCA 条目，保留既有管理访问和 `baota_net` 旧业务规则；不能整份替换，也不要把放行条目放到拒绝兜底之后。若使用不同身份的 `peer` 管理连接，先核对现有 `pg_ident.conf` 的精确映射；候选中的 `xca_container_admin` 映射不会自动安装。经授权后把已合并并审核的文件放入覆盖模板所指路径，再执行第 6 步。已配置 TLS/PQC 的 Staging 不因升级应用镜像而重跑此步骤。
 
 ## 6. 配置 TLS/PQC 与数据库网络隔离
 
@@ -131,7 +138,7 @@ docker compose -f docker-compose.yml -f /etc/xca/postgres-override.yaml up -d
 
 # 确认公网 35432 映射已消失、TLS 1.3 与 X25519MLKEM768 生效、既有 xca 库仍在
 ss -tulnp | grep ':35432\b' || echo "OK: 35432 not exposed"
-docker exec -u postgres postgresql_18_xca-postgresql_18_xca-1 psql -U postgres \
+docker exec -u "$PG_OS_USER" "$PG_CONTAINER" psql -X -U "$PG_ADMIN_ROLE" -d "$PG_ADMIN_DATABASE" \
   -c "SHOW ssl; SHOW ssl_min_protocol_version; SHOW ssl_groups;" -c '\l'
 ```
 
@@ -140,16 +147,18 @@ docker exec -u postgres postgresql_18_xca-postgresql_18_xca-1 psql -U postgres \
 
 ## 7. 配置 SMTP 服务及真实邮件投递
 
-SMTP 服务商尚未最终确定；确定真实服务商后，填写 `/etc/xca/api-staging.env` 的以下字段（禁止回退 `mailpit`、回环地址或 `SMTP_TLS_MODE=none`）：
+Staging 已完成真实邮件投递验收。新建环境时，在 `/etc/xca/api-staging.env` 填写实际服务商参数，使用远端 TLS SMTP：
 
 - `MAIL_TRANSPORT=smtp`
 - `SMTP_HOST=<服务商真实 SMTP 主机>`
 - `SMTP_PORT=465`（`SMTP_TLS_MODE=implicit`）或 `587`（`SMTP_TLS_MODE=starttls`）
+- `SMTP_TIMEOUT=15s`（可选，允许 1 至 60 整秒）。只限制从 DNS 解析到 SMTP 服务确认收件的耗时，与 HTTP 和数据库的 `DEPENDENCY_TIMEOUT` 分开。
 - `SMTP_USERNAME=<真实发件账号>`
 - `SMTP_PASSWORD=<真实发件授权码 / 密码>`（推荐再次执行 `deploy.mjs init --env staging --config-file /etc/xca/api-staging.env` 通过无回显交互写入）
 - `MAIL_FROM=<与发件域 SPF/DKIM/DMARC 对齐的发件地址>`
 
 核对云服务器安全组已放行出站 TCP `465` / `587` 端口，并在第 11 步通过真实邀请与 OTP 发送验证实际投递。
+邮件确认写库使用独立的依赖超时，投递不自动重试。诊断日志只记录失败阶段和原因分类，不包含邮件内容或 SMTP 原始响应。
 
 ## 8. 执行数据库迁移并启动 Go API 容器
 
@@ -172,6 +181,7 @@ node deploy/scripts/deploy.mjs verify-tls \
 node deploy/scripts/deploy.mjs backup \
   --config-file /etc/xca/api-staging.env \
   --migrate-file /etc/xca/api-staging.migrate.env \
+  --container "$PG_CONTAINER" --os-user "$PG_OS_USER" --admin-user "$PG_ADMIN_ROLE" \
   --out /etc/xca/backups/xca_staging-pre-d1.dump
 
 # 4. 启动服务（migrate 成功退出后才启动 api，并等待 /readyz healthy）
@@ -209,13 +219,19 @@ nginx -t && nginx -s reload
 
 先由 GHCR 摘要发布包含 Passkey 能力接口的 Go 镜像，再部署兼容该接口的门户。验证能力接口结果与 Go 开关一致。初次接入可先关闭验证页，完成 OTP 与代理检查后，显式开放需要验证的管理、登录开关及验证页；真实验收结束后按上线决策关闭验证页或回退相关 Go 开关。
 
+## D1-12：升级现有 Staging
+
+沿用第 8 节的配置校验、备份、TLS 检查、`up` 和健康检查；不重复初始化 PostgreSQL 或修改生效的 HBA。只选择可验证的新后端镜像摘要，保留既有来源、RP ID、密钥和证书。先确保迁移 `000003_passkey_step_up` 成功，再发布对应的 Makers 门户。需要回退时先回退门户及后端镜像，不默认向下迁移。
+
+用已授权的测试账号检查双标签页、Passkey 登录、主动邮件回退和最后一把 Passkey 的邮箱恢复。分别核定 `OTP_DAILY_REQUEST_BUDGET`（默认 3000 次申请／UTC 日）、`OTP_DAILY_MAIL_BUDGET`（默认 100 次投递预占／UTC 日）和 `OTP_MONTHLY_MAIL_BUDGET`（默认 3000 次／UTC 月）。这些上限只记录门户自身的投递预占；月中升级时按服务商剩余额度设置月上限，不能假设旧用量为零。升级当天保守计入旧版日申请计数，不在同一数据库并行运行新旧发送进程。维持限流，检查汇总日志与警告，不批量发信验收。按下节检查实时代理、Cookie、缓存和数据库角色；未确认之前不得把本地验证等同于在线通过。
+
 ## 11. 完成真实环境安全、认证及功能验收
 
 按序核对以下真实验收项（任何一项失败均不得宣布上线）：
 
 1. **SSR 与静态资源**：在目标域名访问 `/` 与 `/about`，确认初始 HTML 已包含正文，静态资源与 `/api/documents/about` 可访问；本次发布若包含法律文本，再核对 `/privacy` 与 `/terms` 的正文与 `/api/documents/{privacy,terms}`。预览项目另核对 `robots.txt` 与 `X-Robots-Tag`。
 2. **边缘入口与代理**：无共享密钥访问上游 `/api/v1/auth/session` 返回 `403`，健康检查返回 `404`；正式门户的同源 Session 查询保留上游状态与 `no-store`，来自其他 Origin 的认证写请求被拒绝。
-3. **EdgeOne `eo-connecting-ip` 实测**：在 EdgeOne 真实请求下触发限流或查验后端日志/数据库限流分桶，确认 `NUXT_TRUST_EDGEONE_IP=true` 能获取到真实客户端来源 IP 且不受客户端伪造头影响（本地无法证明该平台注入行为，必须在 D1 实测）。
+3. **EdgeOne 客户端来源（D1-11B 待验收）**：保持 `NUXT_TRUST_EDGEONE_IP=false`。由部署方在获授权的隔离入口确认 Makers 的供应商覆盖保证，再核对不同客户端、平台备用入口及 Nitro → Nginx → Go 链路的一致性。在不能证明外部请求不能影响受信任值时，不启用信任，也不放宽限流。
 4. **数据库最小权限实测**：用被验收环境的运行角色（如 `xca_prod_app`）连接，确认不能查询或修改 `public.schema_migrations`，也不能执行 `CREATE TABLE` 等 DDL。
 5. **端到端 1A 认证闭环**：
    - 使用被验收环境的配置和受控邮箱执行 `deploy.mjs xcactl ... create --allow-production`（见 [运维命令](README.md#4-镜像发布tlspqc-校验与运维)）；一次性令牌仅显示在终端。

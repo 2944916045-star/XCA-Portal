@@ -32,6 +32,8 @@ export class TerminalSession {
   application: TerminalApplication | null = null;
   size: TerminalSize = { ...TERMINAL.layout.initialSize };
   private sequence = 0;
+  private sensitiveCommand = false;
+  private readonly transientEntries = new WeakSet<TerminalEntry>();
   private listeners = new Set<() => void>();
   private aborter: AbortController | null = null;
   private authIdentity: AuthIdentity | null = null;
@@ -88,12 +90,19 @@ export class TerminalSession {
     this.refresh();
   }
   append(...entries: EntryInput[]): void {
-    for (const entry of entries)
-      this.entries.push({ ...entry, id: ++this.sequence } as TerminalEntry);
+    for (const entry of entries) {
+      const row = { ...entry, id: ++this.sequence } as TerminalEntry;
+      if (this.sensitiveCommand) this.transientEntries.add(row);
+      this.entries.push(row);
+    }
     if (this.entries.length > TERMINAL.limits.output)
       this.entries.splice(0, this.entries.length - TERMINAL.limits.output);
     this.refresh();
   }
+  persistedEntries(): TerminalEntry[] {
+    return this.entries.filter((entry) => !this.transientEntries.has(entry));
+  }
+
   resetWelcome(): void {
     this.entries = [];
     this.append(
@@ -273,9 +282,16 @@ export class TerminalSession {
     }
     const [name = "", ...args] = tokens;
     const command = this.registry.resolve(name);
-    if (!command?.sensitive) {
-      if (this.history.at(-1) !== raw) this.history.push(raw);
+    const historyEntry = command?.sensitive
+      ? command.recordInvocation && args.length === 0
+        ? command.name
+        : null
+      : raw;
+    if (historyEntry && this.history.at(-1) !== historyEntry) {
+      this.history.push(historyEntry);
       if (this.history.length > TERMINAL.limits.history) this.history.shift();
+    }
+    if (!command?.sensitive) {
       this.append({ type: "command", source: raw, prompt: this.identity() });
     }
     if (!command) {
@@ -289,6 +305,7 @@ export class TerminalSession {
     }
     const controller = new AbortController();
     this.aborter = controller;
+    this.sensitiveCommand = Boolean(command.sensitive || command.privateOutput);
     this.running = true;
     this.status = 0;
     this.refresh();
@@ -325,6 +342,7 @@ export class TerminalSession {
       controller.abort();
       this.interaction = null;
       this.running = false;
+      this.sensitiveCommand = false;
       if (this.aborter === controller) this.aborter = null;
       this.refresh();
     }

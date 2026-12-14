@@ -25,7 +25,7 @@ import (
 func testConfig() config.Config {
 	return config.Config{
 		Environment: "test", SMTPHost: "smtp.example.com", SMTPPort: 587,
-		SMTPTLSMode: "none", MailFrom: "sender@example.com", DependencyTimeout: time.Second,
+		SMTPTLSMode: "none", MailFrom: "sender@example.com", SMTPTimeout: time.Second,
 	}
 }
 
@@ -72,7 +72,7 @@ func TestSMTPStartTLSRequiresExtension(t *testing.T) {
 		_, _ = r.ReadString('\n')
 		fmt.Fprint(conn, "250 server\r\n")
 	})
-	if err := s.Send(context.Background(), testMessage()); err == nil || err.Error() != "SMTP TLS failed" {
+	if err := s.Send(context.Background(), testMessage()); errorStage(err) != "tls" {
 		t.Fatalf("expected TLS failure, got %v", err)
 	}
 }
@@ -90,7 +90,7 @@ func TestSMTPImplicitTLSRejectsPlaintext(t *testing.T) {
 		}
 		_, _ = conn.Write([]byte("220 plaintext server\r\n"))
 	})
-	if err := s.Send(context.Background(), testMessage()); err == nil || err.Error() != "SMTP TLS failed" {
+	if err := s.Send(context.Background(), testMessage()); errorStage(err) != "tls" {
 		t.Fatalf("expected TLS failure, got %v", err)
 	}
 }
@@ -143,12 +143,13 @@ func TestSMTPSanitizesServerError(t *testing.T) {
 		fmt.Fprint(conn, "550 secret 123456 recipient@example.com\r\n")
 	})
 	err := s.Send(context.Background(), testMessage())
-	if err == nil || err.Error() != "SMTP delivery failed" || strings.Contains(err.Error(), "123456") {
+	if errorStage(err) != "submission" || strings.Contains(err.Error(), "123456") || strings.Contains(err.Error(), testMessage().To) {
 		t.Fatal("SMTP failure was not sanitized")
 	}
 }
 
-func TestSMTPRejectsUntrustedCertificate(t *testing.T) {
+func smtpTestCertificate(t *testing.T) (tls.Certificate, *x509.CertPool) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -162,20 +163,34 @@ func TestSMTPRejectsUntrustedCertificate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	certificate, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(certificate)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, roots
+}
+
+func TestSMTPRejectsUntrustedCertificate(t *testing.T) {
+	certificate, _ := smtpTestCertificate(t)
 	c := testConfig()
 	c.SMTPTLSMode = "implicit"
 	s := pipeSMTP(t, c, func(conn net.Conn) {
-		server := tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS12})
+		server := tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12})
 		_ = server.Handshake()
 	})
-	if err := s.Send(context.Background(), testMessage()); err == nil || err.Error() != "SMTP TLS failed" {
+	if err := s.Send(context.Background(), testMessage()); errorStage(err) != "tls" {
 		t.Fatalf("expected certificate rejection, got %v", err)
 	}
 }
 
 func TestSMTPDeliversBilingualCode(t *testing.T) {
 	data := make(chan string, 1)
-	s := pipeSMTP(t, testConfig(), func(conn net.Conn) {
+	cfg := testConfig()
+	cfg.DependencyTimeout = 5 * time.Millisecond
+	s := pipeSMTP(t, cfg, func(conn net.Conn) {
+		time.Sleep(20 * time.Millisecond)
 		fmt.Fprint(conn, "220 ready\r\n")
 		r := bufio.NewReader(conn)
 		for {
@@ -225,5 +240,69 @@ func TestSMTPDeliversBilingualCode(t *testing.T) {
 		if !strings.Contains(string(body), want) {
 			t.Fatal("mail body missing required content")
 		}
+	}
+}
+
+func errorStage(err error) string {
+	stage, _ := DeliveryFailure(err)
+	return stage
+}
+
+func TestSMTPClassifiesDNSAndTCPWithoutDetails(t *testing.T) {
+	s, err := NewSMTP(testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		stage string
+		cause error
+	}{
+		{"dns", &net.OpError{Op: "dial", Err: &net.DNSError{Err: "private response", Name: "private.internal"}}},
+		{"tcp", &net.OpError{Op: "dial", Err: errors.New("private response")}},
+	} {
+		t.Run(tc.stage, func(t *testing.T) {
+			s.dial = func(context.Context, string, string) (net.Conn, error) { return nil, tc.cause }
+			err := s.Send(context.Background(), testMessage())
+			if stage, reason := DeliveryFailure(err); stage != tc.stage || reason != "failed" || strings.Contains(err.Error(), "private") {
+				t.Fatalf("unexpected failure classification: %s/%s", stage, reason)
+			}
+		})
+	}
+}
+
+func TestSMTPGreetingTimeout(t *testing.T) {
+	cfg := testConfig()
+	cfg.SMTPTimeout = 25 * time.Millisecond
+	s := pipeSMTP(t, cfg, func(conn net.Conn) {
+		_, _ = io.Copy(io.Discard, conn)
+	})
+	err := s.Send(context.Background(), testMessage())
+	if stage, reason := DeliveryFailure(err); stage != "greeting" || reason != "timeout" || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected greeting timeout, got %s/%s", stage, reason)
+	}
+}
+
+func TestSMTPAuthenticationFailureRedactsResponse(t *testing.T) {
+	certificate, roots := smtpTestCertificate(t)
+	cfg := testConfig()
+	cfg.SMTPTLSMode = "implicit"
+	cfg.SMTPUsername, cfg.SMTPPassword = "test-user", "test-password"
+	s := pipeSMTP(t, cfg, func(conn net.Conn) {
+		secure := tls.Server(conn, &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12})
+		if _, err := fmt.Fprint(secure, "220 ready\r\n"); err != nil {
+			return
+		}
+		reader := bufio.NewReader(secure)
+		if line, _ := reader.ReadString('\n'); strings.HasPrefix(line, "EHLO ") {
+			_, _ = fmt.Fprint(secure, "250-server\r\n250 AUTH PLAIN\r\n")
+		}
+		if line, _ := reader.ReadString('\n'); strings.HasPrefix(line, "AUTH PLAIN ") {
+			_, _ = fmt.Fprint(secure, "535 private-test-password response\r\n")
+		}
+	})
+	s.tlsConfig.RootCAs = roots
+	err := s.Send(context.Background(), testMessage())
+	if stage, reason := DeliveryFailure(err); stage != "authentication" || reason != "failed" || strings.Contains(err.Error(), cfg.SMTPPassword) {
+		t.Fatalf("expected sanitized authentication rejection, got %s/%s", stage, reason)
 	}
 }

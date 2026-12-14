@@ -351,3 +351,50 @@ test("hero copy no longer carries accent markers", () => {
   }
   expect(firstSubtitle).not.toContain("**");
 });
+
+test.describe("fractional wordmark canvas", () => {
+  test.use({ deviceScaleFactor: 1.25 });
+
+  test("clears the physical canvas edges before drawing the assembling wordmark", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const prototype = CanvasRenderingContext2D.prototype;
+      const original = prototype.clearRect;
+      prototype.clearRect = function (x, y, width, height) {
+        if (!this.canvas.classList.contains("xca-terminal-title__particles")) {
+          original.call(this, x, y, width, height);
+          return;
+        }
+
+        // Seed both rounded edges so a partial clear fails without waiting for a random streak.
+        // 先在取整后的两条边缘写入像素，不依赖粒子恰好经过边缘就能检出清屏缺口。
+        const { width: physicalWidth, height: physicalHeight } = this.canvas;
+        this.save();
+        this.setTransform(1, 0, 0, 1, 0, 0);
+        this.fillStyle = "#000";
+        this.globalAlpha = 1;
+        this.fillRect(0, physicalHeight - 1, physicalWidth, 1);
+        this.fillRect(physicalWidth - 1, 0, 1, physicalHeight);
+        this.restore();
+
+        original.call(this, x, y, width, height);
+        const bottom = this.getImageData(0, physicalHeight - 1, physicalWidth, 1).data;
+        const right = this.getImageData(physicalWidth - 1, 0, 1, physicalHeight).data;
+        const clean = [bottom, right].every((edge) =>
+          edge.every((value, index) => index % 4 !== 3 || value === 0),
+        );
+        Object.assign(window, { xcaWordmarkEdgesClear: clean });
+        prototype.clearRect = original;
+      };
+    });
+    await openHero(page);
+    await settledHeading(page);
+    expect(
+      await page.evaluate(() =>
+        "xcaWordmarkEdgesClear" in window ? window.xcaWordmarkEdgesClear : undefined,
+      ),
+    ).toBe(true);
+    await expect(page.locator(".xca-terminal-title__particles")).toHaveCount(0);
+  });
+});

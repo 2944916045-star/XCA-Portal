@@ -174,6 +174,16 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("cannot listen on %s: %w", cfg.ListenAddr, err)
 	}
+	maintenanceCtx, cancelMaintenance := context.WithCancel(ctx)
+	maintenanceDone := make(chan struct{})
+	go func() {
+		defer close(maintenanceDone)
+		maintainAuth(maintenanceCtx, pool, cfg.DependencyTimeout, cfg.EmailLimits(), logger)
+	}()
+	defer func() {
+		cancelMaintenance()
+		<-maintenanceDone
+	}()
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	logger.Info("API listening", "addr", listener.Addr().String())

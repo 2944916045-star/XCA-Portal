@@ -11,8 +11,8 @@
       "reason": "2026-12-10: The header brand includes a shared tilted Beta badge with room for width motion. On phones the three navigation tabs occupy the central track, and the compact menu leaves its text label in the accessibility tree. The header rules share one stylesheet."
     },
     "backend/api/openapi.generated.ts": {
-      "ceiling": 1487,
-      "reason": "2026-12-12: The generated OpenAPI contract now includes gallery submissions, review decisions and the public list alongside authentication. The generator emits one file. Recheck its exact size whenever the contract changes."
+      "ceiling": 1932,
+      "reason": "2026-12-14: The generated contract includes gallery submissions and moderation alongside the accounts, authentication and Passkey APIs. The generator emits one file."
     },
     "app/features/intro/rendering/auditorium/intro-auditorium-pass.ts:createAuditoriumPass#1": {
       "ceiling": 106,

@@ -1,3 +1,6 @@
+export const TERMINAL_ANCHOR = "xca-terminal";
+export const TERMINAL_LOGIN_LINK = `/#${TERMINAL_ANCHOR}`;
+
 const vibeRoute = "/vibe";
 
 export const SITE = {

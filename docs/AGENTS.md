@@ -14,6 +14,7 @@ docs/
   architecture/                 架构说明与现行接口，只描述当前真实情况
     backend.md                  Go 后端配置、健康检查、接口定义与本地依赖
     backend-deployment.md       生产部署步骤、环境注入、发布与回滚
+    accounts.md                 用户资料、成员关系、部门与个人中心
     engineering-quality.md      环境与依赖维护、门禁分级、代码与文档规模阈值、CI 决策
     fonts.md                    字体角色、资源许可、加载与子集生成
     terminal-extending.md       终端命令、会话、外观与交互扩展接口
@@ -41,6 +42,7 @@ docs/
 | 项目定位、主要技术、常用命令与贡献入口 | `README.md` |
 | 环境准备、共享依赖、门禁分级、规模阈值、CI 决策 | `docs/architecture/engineering-quality.md` |
 | Go 后端配置、健康检查与本地依赖 | `docs/architecture/backend.md` |
+| 用户资料、成员关系和个人中心的接口与隐私 | `docs/architecture/accounts.md` |
 | 生产部署步骤、环境注入、发布与回滚 | `docs/architecture/backend-deployment.md` |
 | 测试层级、注册表与执行计划 | `docs/testing/README.md` |
 | 浏览器回归观测、运行要求与结果记录 | `docs/testing/browser-regression.md` |

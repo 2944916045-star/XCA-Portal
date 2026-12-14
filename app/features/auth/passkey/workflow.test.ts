@@ -61,6 +61,7 @@ function auth(
   }),
 ) {
   return {
+    canCoordinateWrites: async () => true,
     verifyPasskey,
     coordinateSensitive: async <T>(task: () => Promise<T>) => ({
       ok: true as const,

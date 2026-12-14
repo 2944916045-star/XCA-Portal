@@ -1,12 +1,14 @@
-CREATE SCHEMA gallery;
+BEGIN;
 
-CREATE TABLE gallery.access (
+CREATE SCHEMA IF NOT EXISTS gallery;
+
+CREATE TABLE IF NOT EXISTS gallery.access (
     user_id uuid PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
     is_member boolean NOT NULL DEFAULT false,
     can_review boolean NOT NULL DEFAULT false
 );
 
-CREATE TABLE gallery.projects (
+CREATE TABLE IF NOT EXISTS gallery.projects (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     author_id uuid NOT NULL REFERENCES public.users(id),
     request_id uuid NOT NULL,
@@ -15,10 +17,10 @@ CREATE TABLE gallery.projects (
     submitted_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (author_id, request_id)
 );
-CREATE INDEX gallery_publications ON gallery.projects (status, submitted_at DESC, id);
-CREATE INDEX gallery_author ON gallery.projects (author_id, submitted_at DESC);
+CREATE INDEX IF NOT EXISTS gallery_publications ON gallery.projects (status, submitted_at DESC, id);
+CREATE INDEX IF NOT EXISTS gallery_author ON gallery.projects (author_id, submitted_at DESC);
 
-CREATE TABLE gallery.reviews (
+CREATE TABLE IF NOT EXISTS gallery.reviews (
     project_id uuid NOT NULL REFERENCES gallery.projects(id),
     reviewer_id uuid NOT NULL REFERENCES public.users(id),
     decision text NOT NULL CHECK (decision IN ('approved', 'rejected', 'withdrawn')),
@@ -40,3 +42,5 @@ BEGIN
         EXECUTE format('GRANT SELECT, INSERT ON gallery.reviews TO %I', app_role);
     END IF;
 END $$;
+
+COMMIT;

@@ -29,7 +29,13 @@ export const COMPOSE_MANAGED_KEYS = [
   "POSTGRES_NETWORK",
   "XCACTL_DATABASE_URL",
   "MAIL_TRANSPORT",
+  "SMTP_TIMEOUT",
   "OTP_HMAC_KEY_VERSION",
+  "OTP_LIMIT_PER_IP",
+  "OTP_LIMIT_PER_EMAIL",
+  "OTP_DAILY_REQUEST_BUDGET",
+  "OTP_DAILY_MAIL_BUDGET",
+  "OTP_MONTHLY_MAIL_BUDGET",
   "OTP_PREVIOUS_HMAC_KEYS",
   "SESSION_TTL",
   "PASSKEY_MANAGEMENT_ENABLED",
@@ -347,6 +353,12 @@ function validateSmtp(values, errors) {
   if (values.SMTP_TLS_MODE !== "implicit" && values.SMTP_TLS_MODE !== "starttls") {
     errors.push("SMTP_TLS_MODE must be implicit or starttls");
   }
+  if (
+    values.SMTP_TIMEOUT !== undefined &&
+    !/^(?:[1-9]|[1-5][0-9]|60)s$/.test(values.SMTP_TIMEOUT)
+  ) {
+    errors.push("SMTP_TIMEOUT must be a whole number of seconds between 1s and 60s");
+  }
   if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(String(values.MAIL_FROM ?? ""))) {
     errors.push("MAIL_FROM must be a valid email address");
   }
@@ -453,6 +465,18 @@ export function validateEnv(values, checkCertFile, options = {}) {
   }
   if (values.SMTP_HOST && values.SMTP_PORT && values.SMTP_TLS_MODE && values.MAIL_FROM) {
     validateSmtp(values, errors);
+  }
+  for (const [key, max] of [
+    ["OTP_LIMIT_PER_IP", 1000],
+    ["OTP_LIMIT_PER_EMAIL", 20],
+    ["OTP_DAILY_REQUEST_BUDGET", 100000],
+    ["OTP_DAILY_MAIL_BUDGET", 10000],
+    ["OTP_MONTHLY_MAIL_BUDGET", 310000],
+  ]) {
+    const raw = values[key];
+    if (raw !== undefined && (!/^[1-9][0-9]*$/.test(raw) || Number(raw) > max)) {
+      errors.push(`${key} must be an integer between 1 and ${max}`);
+    }
   }
   if (values.OTP_HMAC_KEY && !values.OTP_HMAC_KEY.includes("CHANGE_ME")) {
     if (!decodeBase64Secret(values.OTP_HMAC_KEY)) {

@@ -4,8 +4,10 @@ export type AuthIdentity = components["schemas"]["Identity"];
 export type AuthErrorCode =
   | "invalid_request"
   | "invalid_or_expired_code"
+  | "already_authenticated"
   | "rate_limited"
-  | "service_unavailable";
+  | "service_unavailable"
+  | "write_coordination_unavailable";
 export type AuthFailure = { ok: false; code: AuthErrorCode; retryAfterSeconds?: number };
 export type AuthResult<T> = { ok: true; value: T } | AuthFailure;
 export type PasskeyAuthErrorCode =
@@ -116,15 +118,11 @@ export function failure(
   const code = result.body.error.code;
   const invalidStatuses = operation === "session" ? [413] : [400, 403, 413, 415];
   if (invalidStatuses.includes(status) && code === "invalid_request") return { ok: false, code };
+  if (status === 409 && code === "already_authenticated") return { ok: false, code };
   if (operation === "verify" && status === 400 && code === "invalid_or_expired_code")
     return { ok: false, code };
-  if (
-    (operation === "request" || operation === "verify") &&
-    status === 429 &&
-    code === "rate_limited"
-  ) {
-    const header = headers.get("Retry-After");
-    const seconds = header && /^[1-9]\d*$/.test(header) ? Number(header) : undefined;
+  if (operation !== "logout" && status === 429 && code === "rate_limited") {
+    const seconds = retryAfter(headers);
     return seconds && Number.isSafeInteger(seconds)
       ? { ok: false, code, retryAfterSeconds: seconds }
       : { ok: false, code };
@@ -141,13 +139,40 @@ export function passkeyFailure(
   const code = result.body.error.code;
   if (status === 400 && code === "invalid_request") return { ok: false, code };
   if (status === 400 && code === "invalid_or_expired_authentication") return { ok: false, code };
+  if (status === 409 && code === "already_authenticated") return { ok: false, code };
   if (status === 409 && code === "operation_abandoned") return { ok: false, code };
   if (status === 429 && code === "rate_limited") {
-    const header = headers.get("Retry-After");
-    const seconds = header && /^[1-9]\d*$/.test(header) ? Number(header) : undefined;
+    const seconds = retryAfter(headers);
     return seconds && Number.isSafeInteger(seconds)
       ? { ok: false, code, retryAfterSeconds: seconds }
       : { ok: false, code };
   }
   return { ok: false, code: "service_unavailable" };
+}
+
+export function retryAfter(headers: Headers, now = Date.now()): number | undefined {
+  const value = headers.get("Retry-After")?.trim();
+  if (!value) return undefined;
+  const seconds = /^\d+$/.test(value) ? Number(value) : Math.ceil((Date.parse(value) - now) / 1000);
+  return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : undefined;
+}
+
+export type AcceptedCode = components["schemas"]["EmailCodeAccepted"] & {
+  retryAfterSeconds?: number;
+};
+
+export async function sendCode(
+  fetcher: Fetcher,
+  input: components["schemas"]["EmailCodeRequest"],
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+): Promise<AuthResult<AcceptedCode>> {
+  const response = await send(fetcher, "/api/v1/auth/email/code", input, signal, timeoutMs);
+  const accepted = response?.response.status === 202 ? acceptedFrom(response.body) : undefined;
+  if (!accepted || !response) return failure(response, "request");
+  const seconds = retryAfter(response.response.headers);
+  return {
+    ok: true,
+    value: { ...accepted, ...(seconds === undefined ? {} : { retryAfterSeconds: seconds }) },
+  };
 }

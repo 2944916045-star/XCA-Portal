@@ -33,6 +33,10 @@ func (u passkeyUser) WebAuthnDisplayName() string                { return u.disp
 func (u passkeyUser) WebAuthnCredentials() []webauthn.Credential { return nil }
 
 func (p *Passkeys) Options(ctx context.Context, token string) (*PasskeyOptions, error) {
+	return p.OptionsWithStepUp(ctx, token, "")
+}
+
+func (p *Passkeys) OptionsWithStepUp(ctx context.Context, token, stepUpID string) (*PasskeyOptions, error) {
 	tx, digest, err := p.begin(ctx, token)
 	if err != nil {
 		return nil, err
@@ -40,6 +44,13 @@ func (p *Passkeys) Options(ctx context.Context, token string) (*PasskeyOptions, 
 	defer tx.Rollback(context.Background())
 	actor, err := p.lockActor(ctx, tx, digest, true)
 	if err != nil {
+		return nil, err
+	}
+	authorize := func() error {
+		_, err := p.authorizeManagement(ctx, tx, actor, stepUpID, StepUpRegister, false)
+		return err
+	}
+	if err := authorize(); err != nil {
 		return nil, err
 	}
 	if len(actor.user.handle) == 0 {
@@ -76,7 +87,7 @@ func (p *Passkeys) Options(ctx context.Context, token string) (*PasskeyOptions, 
 		flow[:], p.rpID, p.origin, passkeyCeremonyVersion, sessionData, actor.userID, actor.sessionID, passkeyChallengeTTL.Seconds()); err != nil {
 		return nil, auth.ErrUnavailable
 	}
-	if err := p.commitRecent(ctx, tx, actor); err != nil {
+	if err := p.commitAuthorized(ctx, tx, actor, authorize); err != nil {
 		return nil, err
 	}
 	return &PasskeyOptions{FlowID: base64.RawURLEncoding.EncodeToString(flow[:]), PublicKey: creation.Response}, nil
@@ -99,6 +110,10 @@ func (p *Passkeys) exclusions(ctx context.Context, tx pgx.Tx, userID string) ([]
 }
 
 func (p *Passkeys) Verify(ctx context.Context, token, flowID, operationID string, response *protocol.CredentialCreationResponse) (PasskeySummary, error) {
+	return p.VerifyWithStepUp(ctx, token, flowID, operationID, "", response)
+}
+
+func (p *Passkeys) VerifyWithStepUp(ctx context.Context, token, flowID, operationID, stepUpID string, response *protocol.CredentialCreationResponse) (PasskeySummary, error) {
 	var item PasskeySummary
 	if !session.ValidOperationID(operationID) || len(flowID) != 43 {
 		return item, auth.ErrInvalidRequest
@@ -107,7 +122,7 @@ func (p *Passkeys) Verify(ctx context.Context, token, flowID, operationID string
 	if err != nil || len(flow) != 32 {
 		return item, auth.ErrInvalidRequest
 	}
-	err = p.withMutation(ctx, token, operationID, func(tx pgx.Tx, actor passkeyActor, digest []byte) error {
+	err = p.withMutation(ctx, token, operationID, stepUpID, StepUpRegister, func(tx pgx.Tx, actor passkeyActor, digest []byte) error {
 		ceremony, err := p.registrationSession(ctx, tx, flow, actor)
 		if err != nil {
 			return err
