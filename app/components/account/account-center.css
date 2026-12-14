@@ -163,6 +163,10 @@
   gap: var(--neoverse-space-1);
 }
 
+.account-role-list__badge {
+  --neoverse-badge-backdrop-filter: none;
+}
+
 .account-role-list span {
   color: var(--neoverse-color-text-secondary);
   line-height: var(--neoverse-line-height-relaxed);
@@ -175,9 +179,11 @@
   gap: var(--neoverse-space-3);
 }
 
-/* The security panel takes the full row; a permission list reads better wide.
-   安全面板占满整行；权限列表更宽更好读。 */
+/* Keep the security panel and its role badges off the backdrop to avoid repaint bands.
+   账号安全面板与权限徽章都不采样背景，避免重绘时在文字上方留下横带。 */
 .account-overview > .account-panel--wide {
+  --neoverse-material-filter: none;
+  --neoverse-material-background: var(--neoverse-material-background-fallback);
   grid-column: 1 / -1;
 }
 

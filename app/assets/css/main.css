@@ -7,6 +7,11 @@
   font-synthesis: none;
   view-transition-name: none;
 }
+:root:lang(zh) {
+  /* Centre the visible strokes of Noto Sans SC without changing the badge's line box.
+     按 Noto Sans SC 中文字形的可见笔画居中，保留徽章原有行高。 */
+  --neoverse-badge-label-optical-offset: -0.015em;
+}
 /* A wider, slower feather turns the palette reveal into a soft wash instead of a drawn circle.
    Snapshot capture, masking and reduced-motion fallbacks stay owned by shared motion.
    更宽、更缓的羽化把配色揭示变成柔光铺开，而不是画出圆形边界；截取、遮罩与降级仍归共享动效。 */
@@ -312,9 +317,8 @@ body {
    measured brand width, and the status copy stays separate from the home link's accessible name.
    测试徽章落在联合标识右上角；绝对定位使它不参与标识宽度测量，状态文案也不并入首页链接的辅助名称。 */
 .site-brand-tag {
-  /* The shared badge nudges labels down for CJK optics; this Latin-only mark needs its optical
-     centre lifted to sit level inside the compact pill.
-     共享徽章为中日韩字形把标签下移；纯拉丁的标记需要抬高光学中心，才能在紧凑胶囊内垂直居中。 */
+  /* The Latin-only Beta label keeps the same baseline in both locales.
+     两种语言下的 Beta 标记使用相同的基线。 */
   --neoverse-badge-label-optical-offset: -0.12em;
   position: absolute;
   left: calc(100% - var(--neoverse-space-1));

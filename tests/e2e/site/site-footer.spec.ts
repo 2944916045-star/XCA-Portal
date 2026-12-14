@@ -145,6 +145,40 @@ test("the tagline flame paints embers above the quote without taking input", asy
   await expect(tagline).toHaveText(TAGLINE_EN);
 });
 
+test.describe("fractional tagline canvas", () => {
+  test.use({ deviceScaleFactor: 1.5, viewport: { width: 391, height: 844 } });
+
+  test("the flame clears the rounded bitmap edge between frames", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
+    await page.goto("/about", { waitUntil: "domcontentloaded" });
+    const flame = page.locator(".site-footer__tagline .xca-tagline-flame__canvas");
+    await flame.scrollIntoViewIfNeeded();
+    await page.evaluate(() => document.fonts.ready);
+
+    const edgeAlpha = await flame.evaluate((node) => {
+      const canvas = node as HTMLCanvasElement;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("The tagline flame needs a 2D context");
+      const { promise, resolve } = Promise.withResolvers<number | undefined>();
+      const clearRect = context.clearRect;
+      context.clearRect = (x, y, width, height) => {
+        context.clearRect = clearRect;
+        // Seed the bottom-right pixel before clearing, without relying on a random ember.
+        // 清屏前写入右下角像素，不依赖随机粒子恰好经过边缘。
+        const right = canvas.width - 1;
+        const bottom = canvas.height - 1;
+        const marker = new ImageData(1, 1);
+        marker.data[3] = 255;
+        context.putImageData(marker, right, bottom);
+        clearRect.call(context, x, y, width, height);
+        resolve(context.getImageData(right, bottom, 1, 1).data[3]);
+      };
+      return promise;
+    });
+    expect(edgeAlpha).toBe(0);
+  });
+});
+
 test("the tagline opens in English and its own click hands it to Chinese", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/about", { waitUntil: "domcontentloaded" });

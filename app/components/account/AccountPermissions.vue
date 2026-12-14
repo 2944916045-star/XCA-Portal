@@ -15,7 +15,7 @@ const { state } = props.controller;
         <template v-if="state.status === 'ready'">
           <ul v-if="state.value.roles.length" class="account-role-list">
             <li v-for="entry in state.value.roles" :key="entry.role">
-              <UiBadge>
+              <UiBadge class="account-role-list__badge">
                 {{ t(`accountPermissions.${entry.role}`) }} · {{ t("accountPermissions.global") }}
               </UiBadge>
               <span>{{ t(`accountPermissions.${entry.role}Description`) }}</span>

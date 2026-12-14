@@ -6,6 +6,7 @@ import {
   profileLink,
   sectionsButton,
 } from "../support/account-center";
+import { sampleRegionBrightness } from "../support/paint";
 
 const grants = [
   "membership.read",
@@ -83,7 +84,34 @@ async function installMemberAdmin(context: BrowserContext) {
   );
 }
 
-test("audit records share the panel's glass without a second blur or outer shadow", async ({
+test("account security keeps passkey and role details clear over a changing backdrop", async ({
+  page,
+  context,
+}) => {
+  await installMemberAdmin(context);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.route("**/api/v1/auth/passkeys/capabilities", (route) =>
+    route.fulfill({ json: { authentication: false, management: false } }),
+  );
+  await page.goto("/account");
+
+  const status = page.getByTestId("account-passkey-status");
+  await expect(status).toContainText(/本站未启用通行密钥管理|Passkey management is disabled/);
+  const badge = page.getByTestId("account-permissions").locator(".account-role-list__badge");
+  await expect(badge).toBeVisible();
+  await expect(badge).toHaveCSS("backdrop-filter", "none");
+  await status.scrollIntoViewIfNeeded();
+  const gap = await status.evaluate((el) => {
+    const { x, y } = el.getBoundingClientRect();
+    return { x: Math.floor(x + 14), y: Math.floor(y) - 6, width: 12, height: 4 };
+  });
+  const before = await sampleRegionBrightness(page, gap);
+  await page.addStyleTag({ content: "main { background: black; }" });
+  const after = await sampleRegionBrightness(page, gap);
+  expect(Math.abs(after - before)).toBeLessThan(5);
+});
+
+test("audit headers keep a visible rim without sampling the backdrop", async ({
   page,
   context,
 }) => {
@@ -106,9 +134,24 @@ test("audit records share the panel's glass without a second blur or outer shado
   const panel = page.getByRole("region", { name: /^(审计记录|Audit records)$/ });
   const table = panel.getByRole("table");
   await expect(table.getByRole("link")).toBeVisible();
-  await expect(panel).toHaveCSS("backdrop-filter", /blur\(/);
+  await expect(panel).toHaveCSS("backdrop-filter", "none");
   await expect(table).toHaveCSS("backdrop-filter", "none");
-  await expect(panel.locator("[data-ui-table-region]")).toHaveCSS("box-shadow", "none");
+
+  const header = table.getByRole("columnheader").first();
+  await header.scrollIntoViewIfNeeded();
+  const { padding, rim } = await header.evaluate((cell) => {
+    const { x, y, width, height } = cell.getBoundingClientRect();
+    return {
+      padding: { x: Math.floor(x + width / 2), y: Math.ceil(y) + 2, width: 8, height: 6 },
+      rim: { x: Math.round(x), y: Math.round(y + height / 2), width: 1, height: 4 },
+    };
+  });
+  const before = await sampleRegionBrightness(page, padding);
+  const edge = await sampleRegionBrightness(page, rim);
+  expect(before - edge).toBeGreaterThan(10);
+  await page.addStyleTag({ content: "main { background: black; }" });
+  const after = await sampleRegionBrightness(page, padding);
+  expect(Math.abs(after - before)).toBeLessThan(5);
 });
 
 test.describe("audit time filters", () => {

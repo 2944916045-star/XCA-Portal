@@ -49,7 +49,7 @@ test("usage errors name placeholders and list accepted values", async () => {
   const session = makeSession();
   expect(await run(session, "ls -x")).toBe("用法：ls [option] [path]\n可用参数：-a, -l, -la, -al");
   expect(await run(session, "xca open missing")).toBe(
-    "用法：xca open <page>\n可用参数：home, about",
+    "用法：xca open <page>\n可用参数：home, about, activities",
   );
   expect(await run(session, "xca theme missing")).toBe(
     "用法：xca theme [theme]\n可用参数：light, dark, system",

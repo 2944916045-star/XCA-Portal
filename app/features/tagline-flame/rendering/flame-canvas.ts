@@ -70,9 +70,18 @@ function emberSprite(palette: FlamePalette, heat: number): HTMLCanvasElement {
   return palette.body;
 }
 
+function clearFlame({ canvas, context }: FlameState) {
+  // Clear the rounded bitmap in device pixels; the drawing transform can miss an edge.
+  // 按设备像素清空取整后的画布，避免绘制变换漏掉边缘像素。
+  context.save();
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.restore();
+}
+
 function paintFlame(state: FlameState) {
   const { context, palette } = state;
-  context.clearRect(0, 0, state.width, state.height);
+  clearFlame(state);
   context.globalCompositeOperation = palette.blend;
   for (const particle of state.particles) {
     const burned = particle.age / particle.life;
@@ -243,7 +252,7 @@ export function mountFlameCanvas(host: HTMLElement, canvas: HTMLCanvasElement): 
       cancelAnimationFrame(state.frame);
       state.frame = 0;
       release();
-      context.clearRect(0, 0, state.width, state.height);
+      clearFlame(state);
     },
   };
 }

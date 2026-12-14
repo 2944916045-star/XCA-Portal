@@ -60,7 +60,7 @@ test("the banner opens from its own thumbnail and regains focus without a pointe
   await expect(trigger).toHaveCSS("outline-style", "none");
 });
 
-test("closing a scrolled banner preview clips the returning image below the sticky header", async ({
+test("closing the banner holds the page still and clips the return below the sticky header", async ({
   page,
 }) => {
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
@@ -77,6 +77,7 @@ test("closing a scrolled banner preview clips the returning image below the stic
     .locator(".site-header")
     .evaluate((header) => header.getBoundingClientRect().bottom);
   const bannerTopBeforeClick = await banner.evaluate((card) => card.getBoundingClientRect().top);
+  const scrollBeforeClick = await page.evaluate(() => window.scrollY);
 
   await trigger.click({ position: { x: 40, y: 180 } });
   const preview = page.getByRole("dialog");
@@ -92,11 +93,17 @@ test("closing a scrolled banner preview clips the returning image below the stic
   });
 
   await preview.getByRole("button").last().click();
-  const visibleReturnTop = await image.evaluate((element: HTMLElement) => {
+  await page.mouse.wheel(0, 550);
+  const visibleReturnTop = await image.evaluate(async (element: HTMLElement) => {
     const motion = element
       .getAnimations()
       .find((candidate) => !(candidate instanceof CSSTransition));
     if (!motion) throw new Error("The closing banner preview must animate");
+    // Let the browser apply the wheel input while the return is still paused.
+    // 在收回动画暂停期间等待浏览器处理滚轮输入。
+    const { promise, resolve } = Promise.withResolvers<void>();
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    await promise;
     motion.currentTime = Number(motion.effect?.getComputedTiming().endTime ?? 0);
     const rect = element.getBoundingClientRect();
     const inset = Number.parseFloat(
@@ -105,6 +112,7 @@ test("closing a scrolled banner preview clips the returning image below the stic
     return rect.top + inset * (rect.height / Math.max(1, element.offsetHeight));
   });
   expect(visibleReturnTop).toBeGreaterThanOrEqual(headerBottom - 1);
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollBeforeClick);
 
   await image.evaluate((element) => {
     for (const motion of element.getAnimations()) motion.finish();
@@ -115,6 +123,9 @@ test("closing a scrolled banner preview clips the returning image below the stic
       (await banner.evaluate((card) => card.getBoundingClientRect().top)) - bannerTopBeforeClick,
     ),
   ).toBeLessThan(1.5);
+
+  await page.mouse.wheel(0, 550);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(scrollBeforeClick);
 });
 
 test("opening the banner preview keeps the thumbnail rim behind the sticky header", async ({
