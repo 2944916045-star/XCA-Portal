@@ -268,6 +268,16 @@ function watchSettledOrigin(
   );
 }
 
+// Keep the mobile shell live on entry to About; a cold fetch can outlive the route capture.
+// 移动端切到关于页时保持外壳实时绘制，避免冷加载超出路由截取窗口。
+function keepMobileShellLive(from: string, to: string): boolean {
+  return (
+    from === SITE.routes.home &&
+    to === SITE.routes.about &&
+    document.querySelector(".site-navigation--dock") !== null
+  );
+}
+
 function isQuickReversal(last: { from: string; at: number } | undefined, target: string): boolean {
   return (
     last !== undefined &&
@@ -318,13 +328,8 @@ export default defineNuxtPlugin((nuxtApp) => {
     // A quick reversal must not capture the page it is leaving: that snapshot would fade in
     // over the destination and read as the old page flashing on the new one.
     // 快速反向导航不得截取正在离开的页面：该快照会在目的页上淡入，被看成旧页在新页上闪一下。
-    // Keep the mobile shell live on entry to About; a cold fetch can outlive the route capture.
-    // 移动端切到关于页时保持外壳实时绘制，避免冷加载超出路由截取窗口。
-    const keepMobileShellLive =
-      from.path === SITE.routes.home &&
-      to.path === SITE.routes.about &&
-      document.querySelector(".site-navigation--dock") !== null;
-    if (!active && !keepMobileShellLive && !isQuickReversal(lastRouteChange, to.fullPath)) {
+    const keepLive = keepMobileShellLive(from.path, to.path);
+    if (!active && !keepLive && !isQuickReversal(lastRouteChange, to.fullPath)) {
       captureHeaderMorphing = headerIsFloating() || headerIsMorphing();
       captureNeedsGlass = captureHeaderMorphing || headerIsResizing();
       return;
