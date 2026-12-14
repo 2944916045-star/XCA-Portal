@@ -10,7 +10,7 @@ import {
   UiSpinner,
   UiStatCard,
 } from "@neoverse-ui/vue";
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { NuxtLink } from "#components";
 import { getMyActivityPass, getMyPassport } from "~/features/activity/api";
 import {
@@ -41,6 +41,7 @@ const { locale, t } = useSiteLocale();
 const loading = ref(true);
 const unavailable = ref(false);
 const passport = ref<PassportSummary>();
+const passportItems = computed(() => passport.value?.items ?? []);
 const passDialog = ref(false);
 const activePass = ref<ActivityPass>();
 
@@ -102,7 +103,7 @@ onMounted(load);
           />
         </div>
 
-        <UiEmptyState v-if="!passport.items.length" :title="t('activity.passport.empty')">
+        <UiEmptyState v-if="!passportItems.length" :title="t('activity.passport.empty')">
           <template #actions>
             <UiAction :as="NuxtLink" to="/activities" variant="primary" size="sm">
               {{ t("activity.passport.browse") }}
@@ -112,7 +113,7 @@ onMounted(load);
 
         <div v-else class="activity-stack">
           <UiCard
-            v-for="item in passport.items"
+            v-for="item in passportItems"
             :key="item.activity_id"
             class="activity-panel"
             surface="auto"

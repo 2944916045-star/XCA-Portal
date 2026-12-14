@@ -453,7 +453,7 @@ func GetPassport(ctx context.Context, tx pgx.Tx, userID string) (domain.Passport
 	if err != nil {
 		return summary, domain.ErrUnavailable
 	}
-	var items []domain.PassportItem
+	items := []domain.PassportItem{}
 	for rows.Next() {
 		var item domain.PassportItem
 		if err := rows.Scan(&item.ActivityID, &item.ActivitySlug, &item.ActivityTitle, &item.Category,
