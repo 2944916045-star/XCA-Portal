@@ -59,6 +59,12 @@ bun run dev
 bun run backend:dev
 ```
 
+应用新迁移并重启后端（只停止本项目监听 `API_LISTEN_ADDR` 的 API）：
+
+```sh
+bun run backend:upgrade
+```
+
 停止本地 PostgreSQL 与 Mailpit 容器（数据卷将保留）：
 
 ```sh

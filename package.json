@@ -29,6 +29,7 @@
     "check:fast": "bun scripts/gates/run-gates.ts --fast",
     "backend:api:check": "bun --cwd=backend api:check",
     "backend:dev": "bun --cwd=backend dev",
+    "backend:upgrade": "bun --cwd=backend run upgrade",
     "backend:down": "bun --cwd=backend down"
   },
   "dependencies": {

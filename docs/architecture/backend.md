@@ -69,7 +69,7 @@ Nuxt 的服务端运行时配置 `NUXT_BACKEND_API` 指定 Go 上游，默认 `h
 
 准备 Go、Bun、Docker Engine 和 Compose。端口必须在启动前检查，不能终止现有进程或自动换端口。开发默认使用 PostgreSQL `127.0.0.1:5432`、Mailpit SMTP `127.0.0.1:2525`、Mailpit Web `127.0.0.1:8025` 与 Go `127.0.0.1:8080`。门户和浏览器测试端口仍分别为 `4100` 和 `4102`。PostgreSQL 的宿主机端口由 `POSTGRES_PORT` 指定，默认 `5432`；端口被占用时改为其他空闲端口并同步修改 `DATABASE_URL`，容器内端口仍是 `5432`。Compose 项目名为 `xca-portal-backend-dev`；启动前核对同名项目、容器与卷，不接管其他工作区的资源。
 
-在 `backend/` 填写 `.env`，使用无引号、无换行的 `NAME=value`。本地数据库密码使用字母或数字，并填入 `DATABASE_URL=postgres://xca_dev:<密码>@127.0.0.1:<POSTGRES_PORT>/xca_dev?sslmode=disable`。生成两个不同的 32 字节随机密钥后填入示例中的密钥项。`MAIL_FROM` 使用本地测试身份，不使用真实个人邮箱。仓库根目录的 `bun run backend:dev` 读取该文件，依次启动 Compose 依赖、执行迁移并启动 API。`bun run backend:down` 停止并移除该项目的 PostgreSQL 与 Mailpit 容器及其网络，默认保留数据库卷。
+在 `backend/` 填写 `.env`，使用无引号、无换行的 `NAME=value`。本地数据库密码使用字母或数字，并填入 `DATABASE_URL=postgres://xca_dev:<密码>@127.0.0.1:<POSTGRES_PORT>/xca_dev?sslmode=disable`。生成两个不同的 32 字节随机密钥后填入示例中的密钥项。`MAIL_FROM` 使用本地测试身份，不使用真实个人邮箱。仓库根目录的 `bun run backend:dev` 读取该文件，依次启动 Compose 依赖、执行迁移并启动 API；检测到本项目 API 已运行时直接复用，不重复启动。更新迁移或后端代码后运行 `bun run backend:upgrade`：先启动依赖并执行迁移，再停止本项目在 `API_LISTEN_ADDR` 上运行的 API 并启动新进程；端口属于其他进程时拒绝处理，不终止或改用其他端口。`bun run backend:down` 停止并移除该项目的 PostgreSQL 与 Mailpit 容器及其网络，默认保留数据库卷。
 
 本地由 Nuxt 转发到 Go 时，可将 `TRUSTED_PROXY_CIDRS` 设为 `127.0.0.1/32,::1/128`；仅在这些回环地址上的代理进程均可信时使用。`PUBLIC_ORIGIN` 按浏览器实际访问的协议、主机和端口填写，不能将 `localhost`、`127.0.0.1` 和 `[::1]` 混用。浏览器测试预览使用其他端口时必须同步调整该值。
 
