@@ -50,7 +50,7 @@ test("side walls span the entire depth without intermediate SVG slices", () => {
     expect(Math.min(...depths)).toBe(-72);
     expect(Math.max(...depths)).toBe(0);
   }
-  expect([...mesh].every(Number.isFinite)).toBe(true);
+  expect(mesh.every(Number.isFinite)).toBe(true);
 });
 
 test("reversing the source winding preserves the solid", () => {
@@ -66,8 +66,9 @@ test("reversing the source winding preserves the solid", () => {
   expect(extrudeContour([], 72).length).toBe(0);
 });
 
+const mesh = createMarkMesh([], 16);
+
 test("the road is a separate slab behind A, with no crossbar extension or etched geometry", () => {
-  const mesh = createMarkMesh([], 16);
   let roadVertices = 0,
     supportVertices = 0;
   for (let offset = 0; offset < mesh.length; offset += 7) {
@@ -99,7 +100,7 @@ test("the road is a separate slab behind A, with no crossbar extension or etched
   }
   expect(roadVertices / 3).toBeGreaterThan(1000);
   expect(supportVertices).toBeGreaterThan(0);
-  expect([...mesh].every(Number.isFinite)).toBe(true);
+  expect(mesh.every(Number.isFinite)).toBe(true);
   for (let offset = 0; offset < mesh.length; offset += 7) {
     expect(
       Math.hypot(mesh[offset + 3] ?? 0, mesh[offset + 4] ?? 0, mesh[offset + 5] ?? 0),
@@ -116,7 +117,7 @@ test("sign housing follows the same corner radius as its content face", () => {
     expect(Math.hypot(x - centerX, y - centerY)).toBeCloseTo(16, 8);
   }
   const body = extrudeContour(points, 48);
-  expect([...body].every(Number.isFinite)).toBe(true);
+  expect(body.every(Number.isFinite)).toBe(true);
   for (let offset = 0; offset < body.length; offset += 7) {
     const x = body[offset] ?? 0,
       y = body[offset + 1] ?? 0;
@@ -125,7 +126,6 @@ test("sign housing follows the same corner radius as its content face", () => {
 });
 
 test("city buildings clear the finite road and keep the central skyline behind the auditorium", () => {
-  const mesh = createMarkMesh([], 16);
   let count = 0;
   for (let offset = 0; offset < mesh.length; offset += 21) {
     const material = mesh[offset + 6] ?? 0;
@@ -155,7 +155,6 @@ test("city buildings clear the finite road and keep the central skyline behind t
 });
 
 test("the horizon stays filled above the road with gaps between clusters during approach", () => {
-  const mesh = createMarkMesh([], 16);
   const facades: { left: number; right: number; z: number; top: number }[] = [];
   for (let offset = 0; offset < mesh.length; offset += 21) {
     if (mesh[offset + 6] !== 8 || (mesh[offset + 5] ?? 0) < 0.9) continue;
@@ -189,7 +188,6 @@ test("the horizon stays filled above the road with gaps between clusters during 
 });
 
 test("forward horizon advertisements occupy mounted middle facades, not only crowns", () => {
-  const mesh = createMarkMesh([], 16);
   const walls: { x: number; y: number; z: number }[] = [];
   const screens: { x: number; y: number; z: number }[] = [];
   for (let offset = 0; offset < mesh.length; offset += 7) {
@@ -215,7 +213,6 @@ test("forward horizon advertisements occupy mounted middle facades, not only cro
 });
 
 test("moving traffic stays grounded inside real street lanes for its entire excursion", () => {
-  const mesh = createMarkMesh([], 16);
   for (let offset = 0; offset < mesh.length; offset += 7) {
     if (Math.abs((mesh[offset + 6] ?? 0) - 8.4) > 0.001) continue;
     const x = Math.abs((mesh[offset] ?? 0) - JOURNEY.roadX);
@@ -232,7 +229,6 @@ test("moving traffic stays grounded inside real street lanes for its entire excu
 });
 
 test("near-road cafe groups fit supported low roofs without entering the bridge corridor", () => {
-  const mesh = createMarkMesh([], 16);
   const roofs: { left: number; right: number; back: number; front: number; y: number }[] = [];
   for (let offset = 0; offset < mesh.length; offset += 21) {
     if (mesh[offset + 6] !== 5 || (mesh[offset + 4] ?? 0) > -0.9) continue;
@@ -289,7 +285,6 @@ test("roof glazing stays inside the parapet and clear of the cafe", () => {
 });
 
 test("the viaduct crosses between visible lower roofs and taller towers", () => {
-  const mesh = createMarkMesh([], 16);
   let lowerRoofs = 0,
     tallerRoofs = 0,
     piers = 0;
@@ -307,7 +302,6 @@ test("the viaduct crosses between visible lower roofs and taller towers", () => 
 });
 
 test("every sign footing has a solid outrigger reaching into the curved bridge deck", () => {
-  const mesh = createMarkMesh([], 16);
   for (const station of JOURNEY_STATIONS.filter((item) => item.hasPanel)) {
     const leg = station.left + (station.side < 0 ? 92 : station.width - 126);
     const bend = roadBend(station.depth).x;
@@ -336,7 +330,6 @@ test("every sign footing has a solid outrigger reaching into the curved bridge d
 });
 
 test("bridge supports do not overlap the driving surface with coplanar top faces", () => {
-  const mesh = createMarkMesh([], 16);
   let coplanarFaces = 0;
   for (let offset = 0; offset < mesh.length; offset += 21) {
     if (mesh[offset + 6] !== 2) continue;
@@ -361,7 +354,6 @@ test("bridge supports do not overlap the driving surface with coplanar top faces
 });
 
 test("the bridge and tiered central aisle form a continuous route without oversized drops", () => {
-  const mesh = createMarkMesh([], 16);
   type Point = readonly [number, number];
   const floors: { points: [Point, Point, Point]; height: number }[] = [];
   const cross = (a: Point, b: Point, x: number, z: number) =>
@@ -403,7 +395,6 @@ test("the bridge and tiered central aisle form a continuous route without oversi
 });
 
 test("the four rounded entrance corners extend from the portal plane to the room", () => {
-  const mesh = createMarkMesh([], 16);
   const { width, height, radius, front, back } = ARRIVAL_ENTRY;
   const corners = new Set<string>();
   expect(width - 2 * radius).toBe(JOURNEY.roadWidth);
@@ -426,7 +417,6 @@ test("the four rounded entrance corners extend from the portal plane to the room
 });
 
 test("the entrance cutout meets both bridge edges throughout the connection", () => {
-  const mesh = createMarkMesh([], 16);
   for (const z of [
     ARRIVAL_ENTRY.front - 1,
     (ARRIVAL_ENTRY.front + JOURNEY.roadEnd) / 2,

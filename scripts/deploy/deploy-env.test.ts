@@ -114,7 +114,6 @@ test("OIDC requires the canonical portal origin and an isolated encryption key",
     expect(() => validate({ OIDC_KEY_ENCRYPTION_KEY: bad })).toThrow(/OIDC_KEY_ENCRYPTION_KEY/);
   }
   expect(() => validate({ OTP_PREVIOUS_HMAC_KEYS: `1:${key}` })).toThrow(/OIDC_KEY_ENCRYPTION_KEY/);
-  expect(buildSanitizedDockerEnv({ ...oidc, PATH: "/bin" })).toEqual({ PATH: "/bin" });
 });
 
 test("OIDC CLI must not reuse API or migration privileges or target another database", () => {
@@ -143,7 +142,7 @@ test("OIDC CLI must not reuse API or migration privileges or target another data
   }
 });
 
-test("deployment validates and controls the independent SMTP timeout", () => {
+test("deployment validates the independent SMTP timeout", () => {
   const values = makeValidValues("/etc/xca/pg.crt");
   expect(() => validateEnv(values, false)).not.toThrow();
   for (const timeout of ["1s", "15s", "60s"]) {
@@ -152,12 +151,9 @@ test("deployment validates and controls the independent SMTP timeout", () => {
   for (const timeout of ["", "0s", "61s", "01s", "1.5s", "private-invalid-value"]) {
     expect(() => validateEnv({ ...values, SMTP_TIMEOUT: timeout }, false)).toThrow(/SMTP_TIMEOUT/);
   }
-  expect(buildSanitizedDockerEnv({ SMTP_TIMEOUT: "3s", PATH: "/usr/bin" })).toEqual({
-    PATH: "/usr/bin",
-  });
 });
 
-test("deployment bounds OTP limits and ignores host overrides", () => {
+test("deployment bounds OTP limits", () => {
   const values = makeValidValues("/etc/xca/pg.crt");
   expect(() =>
     validateEnv(
@@ -183,16 +179,6 @@ test("deployment bounds OTP limits and ignores host overrides", () => {
   expect(() => validateEnv({ ...values, OTP_DAILY_REQUEST_BUDGET: "100001" }, false)).toThrow(
     /OTP_DAILY_REQUEST_BUDGET/,
   );
-  expect(
-    buildSanitizedDockerEnv({
-      OTP_DAILY_MAIL_BUDGET: "999",
-      OTP_MONTHLY_MAIL_BUDGET: "9999",
-      OTP_DAILY_REQUEST_BUDGET: "999",
-      PATH: "/usr/bin",
-    }),
-  ).toEqual({
-    PATH: "/usr/bin",
-  });
 });
 
 test("validateEnv rejects malformed Postgres URLs, origins, ports, and CIDRs", () => {
@@ -310,12 +296,14 @@ test("buildSanitizedDockerEnv strips host overrides for Compose-managed keys", (
     XCA_BACKEND_IMAGE: "evil:latest",
     API_DATABASE_URL: "postgres://evil:evil@evil/db",
     COMPOSE_FILE: "/evil/compose.yaml",
+    OIDC_ISSUER: "https://evil.invalid",
+    OIDC_KEY_ENCRYPTION_KEY: "host-key",
+    SMTP_TIMEOUT: "3s",
+    OTP_DAILY_MAIL_BUDGET: "999",
+    OTP_MONTHLY_MAIL_BUDGET: "9999",
+    OTP_DAILY_REQUEST_BUDGET: "999",
   });
-  expect(sanitized.PATH).toBe("/usr/bin");
-  expect(sanitized.PUBLIC_ORIGIN).toBeUndefined();
-  expect(sanitized.XCA_BACKEND_IMAGE).toBeUndefined();
-  expect(sanitized.API_DATABASE_URL).toBeUndefined();
-  expect(sanitized.COMPOSE_FILE).toBeUndefined();
+  expect(sanitized).toEqual({ PATH: "/usr/bin" });
 });
 
 test("executeRollback leaves env file untouched on docker failure and updates only on success", () => {

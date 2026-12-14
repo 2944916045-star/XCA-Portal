@@ -349,7 +349,6 @@ test("hero copy no longer carries accent markers", () => {
   for (const lines of Object.values(heroSubtitles)) {
     for (const line of lines) expect(line).not.toContain("**");
   }
-  expect(firstSubtitle).not.toContain("**");
 });
 
 test.describe("fractional wordmark canvas", () => {

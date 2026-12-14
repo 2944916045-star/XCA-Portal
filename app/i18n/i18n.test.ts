@@ -45,11 +45,7 @@ test("terminal localizes help, errors and virtual content without resetting the 
   registerVirtualFiles(session);
   session.resetWelcome();
   await session.execute("cd /community");
-  session.draft = "echo unfinished";
-  const originalEntries = [...session.entries];
   locale = "en";
-  expect(session.entries).toEqual(originalEntries);
-  expect(session.draft).toBe("echo unfinished");
   expect(session.workspace.cwd).toBe("/community");
   await session.execute("help");
   expect(

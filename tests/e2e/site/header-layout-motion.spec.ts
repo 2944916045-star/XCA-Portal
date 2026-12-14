@@ -105,8 +105,8 @@ test("language changes resize the brand shell without rebounding and keep the na
       const current = samples.positions[index];
       const previous = samples.positions[index - 1];
       if (!current) throw new Error("A sampled position is required");
-      expect(current.centre).toBeCloseTo(first.centre, 0);
       if (!previous) continue;
+      expect(current.centre).toBeCloseTo(first.centre, 0);
       expect((current.width - previous.width) * direction).toBeGreaterThanOrEqual(-0.1);
       expect(current.width).toBeGreaterThanOrEqual(Math.min(first.width, last.width) - 0.1);
       expect(current.width).toBeLessThanOrEqual(Math.max(first.width, last.width) + 0.1);

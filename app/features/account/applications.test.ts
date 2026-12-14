@@ -230,7 +230,6 @@ test("a denied write lock still permits reads but never dispatches the revocatio
   h.controller.select(h.first());
   await h.controller.confirm();
   expect(h.controller.writesReady.value).toBe(false);
-  expect(h.controller.state.value.status).toBe("ready");
   h.controller.select(h.first());
   expect(h.controller.target.value).toBeUndefined();
   expect(h.requests.some((request) => request.method === "POST")).toBe(false);

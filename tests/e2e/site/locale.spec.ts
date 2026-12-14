@@ -189,7 +189,6 @@ test("locale switching keeps the header glass backdrop without chrome view-trans
     };
   });
 
-  expect(headerSurface).not.toBeNull();
   expect(headerSurface?.wrapHasChromeAttr).toBe(false);
   expect(headerSurface?.wrapViewTransitionName).toBe("none");
   expect(headerSurface?.backdropFilter).toContain("blur(");

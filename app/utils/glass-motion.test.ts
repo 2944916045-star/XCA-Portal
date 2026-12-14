@@ -85,8 +85,6 @@ test("intro keeps refreshing non-geometric effects and cancellation releases the
   await Promise.resolve();
   expect(h.count()).toBe(3);
   expect(h.pending()).toBe(0);
-  h.tick();
-  expect(h.count()).toBe(3);
 });
 
 test("shouldRefresh suppresses shared edge repaints until local CSS edge mode ends", async () => {

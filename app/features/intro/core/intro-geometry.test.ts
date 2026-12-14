@@ -12,20 +12,15 @@ import {
   skylineOpacity,
 } from "./intro-geometry";
 
-test("both entrance frames stay lit while passing them and switch off after entry", () => {
+test("arrival opacity stays high through both timing anchors and fades after entry", () => {
   expect(arrivalOpacity(ARRIVAL_FRAMES[0] + 1800)).toBe(0);
   for (const z of ARRIVAL_FRAMES) expect(arrivalOpacity(z)).toBeGreaterThan(0.95);
   expect(arrivalOpacity(ARRIVAL_ENTRY.back)).toBeGreaterThan(0.95);
   expect(arrivalOpacity(ARRIVAL_ENTRY.back - ARRIVAL_ENTRY.height * 3)).toBe(0);
 });
 
-test("CA and the early road cannot expose the future auditorium", () => {
-  for (const z of [4800, 900, 0, -2300, -6100, -6500]) {
-    expect(entryGrowth(z)).toBe(0);
-  }
-});
-
-test("arrival geometry unfolds smoothly while approaching the frames", () => {
+test("the auditorium stays hidden early and opens smoothly before arrival", () => {
+  for (const z of [4800, 900, 0, -2300, -6100, -6500]) expect(entryGrowth(z)).toBe(0);
   let previous = 0;
   for (let z = ARRIVAL_ENTRY.assemblyStart; z >= ARRIVAL_ENTRY.assemblyEnd; z -= 2) {
     const growth = entryGrowth(z);
@@ -34,9 +29,6 @@ test("arrival geometry unfolds smoothly while approaching the frames", () => {
     previous = growth;
   }
   expect(previous).toBe(1);
-});
-
-test("the auditorium is already present on approach to the first arrival frame", () => {
   expect(entryGrowth(ARRIVAL_FRAMES[0] + 1)).toBe(1);
 });
 

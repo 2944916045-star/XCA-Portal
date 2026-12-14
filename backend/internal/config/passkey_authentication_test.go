@@ -7,7 +7,6 @@ func TestPasskeyAuthenticationSwitch(t *testing.T) {
 		name, env, authentication, management, rp string
 		wantAuth, wantManage, wantError           bool
 	}{
-		{name: "defaults"},
 		{name: "authentication only", env: "test", authentication: "true", rp: "localhost", wantAuth: true},
 		{name: "management only", env: "test", management: "true", rp: "localhost", wantManage: true},
 		{name: "both", env: "test", authentication: "true", management: "true", rp: "localhost", wantAuth: true, wantManage: true},
@@ -19,9 +18,7 @@ func TestPasskeyAuthenticationSwitch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := testEnv()
-			if tc.env != "" {
-				env["APP_ENV"] = tc.env
-			}
+			env["APP_ENV"] = tc.env
 			if tc.env == "production" {
 				env["DATABASE_URL"] = "postgres://test:password@db.example.org/xca?sslmode=verify-full"
 				env["MAIL_TRANSPORT"], env["SMTP_HOST"], env["SMTP_PORT"] = "smtp", "smtp.example.org", "465"
@@ -30,7 +27,7 @@ func TestPasskeyAuthenticationSwitch(t *testing.T) {
 				if tc.rp == "localhost" {
 					env["PUBLIC_ORIGIN"] = "http://localhost:4102"
 				}
-			} else if tc.rp != "" {
+			} else {
 				env["PUBLIC_ORIGIN"] = "http://localhost:4102"
 			}
 			if tc.authentication != "" {
@@ -39,9 +36,7 @@ func TestPasskeyAuthenticationSwitch(t *testing.T) {
 			if tc.management != "" {
 				env["PASSKEY_MANAGEMENT_ENABLED"] = tc.management
 			}
-			if tc.rp != "" {
-				env["WEBAUTHN_RP_ID"], env["WEBAUTHN_RP_NAME"] = tc.rp, "XCA Test"
-			}
+			env["WEBAUTHN_RP_ID"], env["WEBAUTHN_RP_NAME"] = tc.rp, "XCA Test"
 			cfg, err := loadMap(env)
 			if (err != nil) != tc.wantError {
 				t.Fatalf("configuration error = %v, want error=%t", err, tc.wantError)

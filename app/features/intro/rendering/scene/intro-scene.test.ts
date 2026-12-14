@@ -61,7 +61,6 @@ test("surface batching corrects reflected winding without losing normals or road
   ]);
   const scene = createIntroScene(source, { get: () => material });
   const mesh = scene.world.children[0];
-  expect(mesh).toBeInstanceOf(Mesh);
   if (!(mesh instanceof Mesh)) throw new Error("Surface mesh required");
   const geometry = mesh.geometry;
   const positions = geometry.getAttribute("position");
@@ -107,7 +106,6 @@ test("auditorium triangles retain their winding and hard-edge normals after inde
     const index = geometry.getIndex();
     if (!index) throw new Error("Reusable seat vertices required");
     expect(positions.count).toBe(5);
-    expect(index.count).toBe(9);
     const corners = Array.from({ length: index.count }, (_, i) => {
       const vertex = index.getX(i);
       return [positions.getX(vertex), -positions.getY(vertex), normals.getZ(vertex)];

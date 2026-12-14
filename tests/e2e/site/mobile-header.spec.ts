@@ -205,6 +205,7 @@ for (const width of [1440, 390]) {
           };
         });
         expect(geometry.localeOptions).toHaveLength(2);
+        expect(geometry.expectedLanguageFontSize).not.toBe("");
         for (const option of geometry.localeOptions) {
           // Pills and tabs sizes come from different shared component tokens, so only the
           // shared compact-control band is pinned instead of an exact pixel match.
@@ -212,8 +213,6 @@ for (const width of [1440, 390]) {
           if (geometry.docked) expect(geometry.navHeight).toBeGreaterThan(option.height);
           else expect(Math.abs(option.height - geometry.navHeight)).toBeLessThanOrEqual(4);
           expect(option.fontWeight).toBe(geometry.expectedFontWeight);
-          expect(option.fontSize).not.toBe("");
-          expect(geometry.expectedLanguageFontSize).not.toBe("");
           expect(Math.abs(Number.parseFloat(option.fontSize) - 12)).toBeLessThanOrEqual(2);
         }
         expect(geometry.themeOptions).toHaveLength(3);

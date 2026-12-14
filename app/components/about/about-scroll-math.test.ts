@@ -96,7 +96,6 @@ describe("about scroll motion math", () => {
 
   it("snaps scroll parallax offsets to the physical device pixel grid", () => {
     expect(snapParallaxOffset(-1.6, 1.5)).toBeCloseTo(-4 / 3, 6);
-    expect(Math.round(snapParallaxOffset(-1.6, 1.5) * 1.5)).toBe(-2);
     expect(snapParallaxOffset(2.3, 1.5)).toBe(2);
     expect(snapParallaxOffset(2.4, 1.5)).toBeCloseTo(8 / 3, 6);
     expect(snapParallaxOffset(1.4, 2)).toBe(1.5);

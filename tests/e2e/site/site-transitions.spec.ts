@@ -15,7 +15,6 @@ function recordViewTransitions(page: Page) {
     const observations: {
       duration: string;
       shared: boolean;
-      groupAnimations: number;
       animationDuration: number;
       headerLive: boolean;
       documentCaptured: boolean;
@@ -31,7 +30,6 @@ function recordViewTransitions(page: Page) {
       const record = {
         duration: "",
         shared: false,
-        groupAnimations: 0,
         animationDuration: 0,
         headerLive: false,
         documentCaptured: false,
@@ -74,7 +72,6 @@ function recordViewTransitions(page: Page) {
             const pseudo = (animation.effect as KeyframeEffect | null)?.pseudoElement;
             return typeof pseudo === "string" && pseudo.startsWith("::view-transition");
           });
-          record.groupAnimations = groups.length;
           record.animationDuration = Math.max(
             0,
             ...groups.map((animation) =>
@@ -109,7 +106,6 @@ async function latestTransition(page: Page) {
       transitions: {
         duration: string;
         shared: boolean;
-        groupAnimations: number;
         animationDuration: number;
         headerLive: boolean;
         documentCaptured: boolean;
@@ -177,7 +173,6 @@ test("navigating between the pages crossfades instead of swapping the content", 
   const transition = await latestTransition(page);
   expect(parseFloat(transition.duration)).toBeGreaterThan(0);
   expect(transition.shared).toBe(true);
-  expect(transition.groupAnimations).toBeGreaterThan(0);
   expect(transition.animationDuration).toBeGreaterThan(0);
   expect(transition.headerLive).toBe(true);
   // Ordinary routes keep sampling the live header; only an in-flight header resize pauses it.
@@ -194,7 +189,6 @@ test("navigating between the pages crossfades instead of swapping the content", 
   const toAbout = await latestTransition(page);
   expect(parseFloat(toAbout.duration)).toBeGreaterThan(0);
   expect(toAbout.shared).toBe(true);
-  expect(toAbout.groupAnimations).toBeGreaterThan(0);
   expect(toAbout.animationDuration).toBeGreaterThan(0);
   expect(toAbout.headerLive).toBe(true);
 });

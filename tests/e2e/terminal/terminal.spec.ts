@@ -326,12 +326,10 @@ test("expanding and collapsing terminal morphs smoothly, including rapid reversa
     element.dataset.persistentWindow = "yes";
   });
   const compact = await term.boundingBox();
-  expect(compact).not.toBeNull();
   if (!compact) throw new Error("Compact terminal bounding box is missing");
   await page.getByRole("button", { name: "展开终端" }).click();
   await expect(page.locator(".xca-terminal-hero--focused")).toHaveCount(1);
   const intermediate = await term.boundingBox();
-  expect(intermediate).not.toBeNull();
   if (!intermediate) throw new Error("Expanding terminal bounding box is missing");
   expect(intermediate.width).toBeGreaterThan(compact.width - 1);
   await page.waitForTimeout(130);

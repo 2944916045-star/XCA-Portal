@@ -170,11 +170,15 @@ func TestAuthenticationHTTPLifecycle(t *testing.T) {
 	if result.Identity.UserID != memberID {
 		t.Fatal("verified identity does not identify the activated account")
 	}
-	cookies := response.Cookies()
-	if len(cookies) != 1 || cookies[0].Name != "__Host-xca_session" || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].Path != "/" || cookies[0].Domain != "" || cookies[0].SameSite != http.SameSiteLaxMode {
-		t.Fatal("invalid session cookie")
+	sessionCookie := func(response *http.Response) *http.Cookie {
+		t.Helper()
+		cookies := response.Cookies()
+		if len(cookies) != 1 || cookies[0].Name != "__Host-xca_session" || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].Path != "/" || cookies[0].Domain != "" || cookies[0].SameSite != http.SameSiteLaxMode {
+			t.Fatal("invalid session cookie")
+		}
+		return cookies[0]
 	}
-	cookie := cookies[0]
+	cookie := sessionCookie(response)
 	for _, attempt := range []struct{ path, body string }{
 		{"/api/v1/auth/email/code", `{"email":"http@example.invalid"}`},
 		{"/api/v1/auth/email/verify", string(payload)},
@@ -206,6 +210,9 @@ func TestAuthenticationHTTPLifecycle(t *testing.T) {
 	response.Body.Close()
 	if response.StatusCode != 204 {
 		t.Fatal("logout failed")
+	}
+	if cleared := sessionCookie(response); cleared.MaxAge >= 0 || cleared.Value != "" {
+		t.Fatal("logout did not clear the session cookie")
 	}
 	response = do("GET", "/api/v1/auth/session", "", cookie)
 	var body bytes.Buffer

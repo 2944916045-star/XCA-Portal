@@ -67,7 +67,7 @@ function menu(session: TerminalSession) {
   return interaction;
 }
 
-test("login keeps invitation and OTP out of transcript, history and completion", async () => {
+test("login keeps invitation and OTP out of transcript, history, draft and completion", async () => {
   const api = client();
   let sentInvitation = "";
   let sentCode = "";
@@ -100,6 +100,7 @@ test("login keeps invitation and OTP out of transcript, history and completion",
   expect(visible).not.toContain("123456");
   expect(visible).not.toContain("member@example.test");
   expect(session.history).toEqual(["login"]);
+  expect(session.draft).toBe("");
   expect(session.complete("log")).not.toContain("login");
 });
 

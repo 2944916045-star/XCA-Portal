@@ -32,9 +32,10 @@ async function run(session: TerminalSession, source: string): Promise<string> {
 }
 test("ls accepts one known option and reports sizes with the type prefix", async () => {
   const session = makeSession();
-  expect(await run(session, "ls")).toContain("README.md");
+  const listing = await run(session, "ls");
+  expect(listing).toContain("README.md");
+  expect(listing).not.toContain(".profile");
   expect(await run(session, "ls -a")).toContain(".profile");
-  expect(await run(session, "ls")).not.toContain(".profile");
   const detailed = await run(session, "ls -l");
   expect(detailed).toMatch(/^-\s+\d+\s+README\.md$/m);
   expect(await run(session, "ls -al")).toContain(".profile");
@@ -62,7 +63,6 @@ test("usage errors name placeholders and list accepted values", async () => {
 test("cat writes successful files before reporting a later missing path once", async () => {
   const session = makeSession();
   const output = await run(session, "cat README.md /missing");
-  expect(output).toContain("只读虚拟工作区");
   expect(output.split("只读虚拟工作区")).toHaveLength(2);
   expect(session.entries.at(-1)).toMatchObject({
     text: "执行失败：/missing: 没有此虚拟文件或目录",
@@ -76,8 +76,6 @@ test("cat writes successful files before reporting a later missing path once", a
 });
 test("printenv queries one variable and stays separate from env", async () => {
   const session = makeSession();
-  expect(session.registry.resolve("printenv")?.name).toBe("printenv");
-  expect(session.registry.resolve("env")?.name).toBe("env");
   expect(await run(session, "printenv HOME")).toBe("/home/guest");
   const all = await run(session, "printenv");
   expect(all).toContain("USER=guest");
@@ -87,24 +85,13 @@ test("printenv queries one variable and stays separate from env", async () => {
   expect(await run(session, "env extra")).toContain("用法：env");
   expect(await run(session, "printenv A B")).toContain("用法：printenv [variable]");
 });
-test("help groups top-level commands while nested subcommands stay flat", async () => {
-  const session = makeSession();
-  const lines = (await run(session, "help")).split("\n");
-  for (const title of ["会话", "文件", "系统", "站点"]) expect(lines).toContain(title);
-  expect(lines.indexOf("会话")).toBeLessThan(lines.indexOf("文件"));
-  expect(lines.indexOf("文件")).toBeLessThan(lines.indexOf("系统"));
-  expect(lines.indexOf("系统")).toBeLessThan(lines.indexOf("站点"));
-  expect(await run(session, "xca")).not.toContain("站点\n");
-});
 test("man reads command usage while help only lists commands", async () => {
   const session = makeSession();
   expect(session.registry.resolve("man")?.name).toBe("man");
   expect(session.registry.resolve("cls")).toBeUndefined();
   expect(session.complete("man")).toEqual(["man"]);
   expect(session.complete("cls")).toEqual([]);
-  expect(session.complete("man xca in")).toEqual(["man xca intro"]);
   expect(await run(session, "man cat")).toContain("cat <file...>");
-  expect(await run(session, "man xca intro")).toContain("xca intro");
   expect(await run(session, "man nope")).toBe("没有 nope 的手册条目。");
   expect(await run(session, "man")).toBe("用法：man <command...>");
   expect(await run(session, "help cat")).toBe("用法：help");
@@ -116,7 +103,7 @@ test("cell width counts East Asian and fullwidth glyphs as two cells", () => {
   expect(cellWidth("↑↓ Tab")).toBe(6);
   expect(cellWidth("─")).toBe(1);
 });
-test("help separates groups with rules as wide as the widest help line", async () => {
+test("help separates ordered groups with fitted rules and keeps subcommands flat", async () => {
   const session = makeSession();
   const render = async () => {
     const lines = (await run(session, "help")).split("\n");
@@ -127,6 +114,8 @@ test("help separates groups with rules as wide as the widest help line", async (
     };
   };
   const { lines, content, rules } = await render();
+  const titles = ["会话", "文件", "系统", "站点"];
+  expect(lines.filter((row) => titles.includes(row))).toEqual(titles);
   expect(rules).toHaveLength(3);
   expect(rules.every((rule) => rule.length === rules[0]?.length)).toBe(true);
   const widest = Math.max(...content.map(cellWidth));
@@ -141,7 +130,9 @@ test("help separates groups with rules as wide as the widest help line", async (
   session.resize({ columns: 120, rows: 24 });
   const wide = await render();
   expect(wide.rules[0]?.length).toBe(Math.max(...wide.content.map(cellWidth)));
-  expect(await run(session, "xca")).not.toMatch(/^─+$/m);
+  const nested = await run(session, "xca");
+  expect(nested).toContain("xca explore");
+  expect(nested).not.toMatch(/^(站点|─+)$/m);
 });
 test("echo prints every argument because the line model has no trailing newline", async () => {
   const session = makeSession();

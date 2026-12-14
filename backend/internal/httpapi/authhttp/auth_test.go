@@ -3,7 +3,6 @@ package authhttp_test
 import (
 	"context"
 	"io"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -71,12 +70,6 @@ func TestAuthenticationSecurityAndContract(t *testing.T) {
 		}
 		if w.Header().Get("Cache-Control") != "no-store" {
 			t.Error("missing no-store")
-		}
-		if w.Code == 204 {
-			cookies := w.Result().Cookies()
-			if len(cookies) != 1 || cookies[0].Name != "__Host-xca_session" || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].Path != "/" || cookies[0].Domain != "" || cookies[0].SameSite != http.SameSiteLaxMode || cookies[0].MaxAge >= 0 {
-				t.Error("invalid clearing cookie")
-			}
 		}
 	}
 }

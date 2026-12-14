@@ -48,9 +48,6 @@ test("terminal background is configurable while its font is fixed", async () => 
   const session = makeSession();
   expect(session.registry.resolve("font")).toBeUndefined();
   expect(session.appearanceRegistry.resolve(session.appearance)).toEqual({});
-  expect(session.appearanceRegistry.resolve(session.appearance)).not.toHaveProperty(
-    "--xca-terminal-font",
-  );
   session.appearanceRegistry.registerBackground({
     id: "custom",
     label: "Custom",
@@ -74,30 +71,7 @@ test("terminal background is configurable while its font is fixed", async () => 
     }),
   ).toThrow();
 });
-test("secure multi-step input is isolated from transcript, history and drafts", async () => {
-  const session = makeSession({
-    auth: {
-      getSession: async () => ({ ok: true, value: null }),
-      login: async (ctx) => {
-        const secret = await ctx.ask({ label: "验证码", kind: "otp" });
-        expect(secret).toBe("private-otp");
-        return { ok: true, value: { user: "member", label: "测试成员" } };
-      },
-      logout: async () => ({ ok: true, value: null }),
-    },
-  });
-  const execution = session.execute("login");
-  expect(session.interaction?.type).toBe("prompt");
-  if (session.interaction?.type === "prompt") session.interaction.submit("private-otp");
-  await execution;
-  expect(session.identity().user).toBe("member");
-  expect(JSON.stringify(session.entries)).not.toContain("private-otp");
-  expect(session.history).toEqual(["login"]);
-  expect(session.draft).toBe("");
-  await session.execute("logout");
-  expect(session.identity().user).toBe("guest");
-});
-test("interactive cancellation immediately releases session and rejects late effects", async () => {
+test("cancellation releases the session and rejects late writes, results and effects", async () => {
   const session = makeSession();
   const menu = session.execute("xca explore");
   expect(session.interaction?.type).toBe("menu");
@@ -105,34 +79,33 @@ test("interactive cancellation immediately releases session and rejects late eff
   await menu;
   expect(session.running).toBe(false);
   expect(session.interaction).toBeNull();
-  let resolve!: () => void;
+  const pending = Promise.withResolvers<void>();
   let late = false;
   session.registry.register({
     name: "slow-test",
     summary: "",
     usage: "",
     execute: async (_, ctx) => {
-      await new Promise<void>((done) => {
-        resolve = done;
-      });
+      await pending.promise;
       try {
         ctx.setAppearance({ background: "canvas" });
       } catch {
         late = true;
       }
       ctx.write({ type: "line", tone: "normal", text: "late output" });
+      return [{ type: "line", tone: "success", text: "late result" }];
     },
   });
   const slow = session.execute("slow-test");
   session.cancel();
   await slow;
+  expect(session.running).toBe(false);
   await session.execute("echo next-command");
-  resolve();
+  pending.resolve();
   await Promise.resolve();
   expect(late).toBe(true);
   expect(session.appearance.background).toBe("default");
-  expect(JSON.stringify(session.entries)).not.toContain("late output");
-  expect(JSON.stringify(session.entries)).toContain("next-command");
+  expect(session.entries.at(-1)).toMatchObject({ type: "line", text: "next-command" });
 });
 test("authentication provider errors cannot echo private input", async () => {
   const session = makeSession({
