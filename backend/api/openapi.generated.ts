@@ -475,10 +475,30 @@ export interface paths {
     get: operations["getCurrentProfile"];
     /**
      * Replace all editable fields of the signed-in user’s profile
-     * @description The existing session determines the user. Requires the exact browser Origin and a single JSON object with exactly the three editable fields plus the version returned by the last profile read. A stale version is rejected without changes.
+     * @description The existing session determines the user. Requires the exact browser Origin and a single JSON object with all profile fields and the last read version. Changing college, major, class or login email requires flow_id and code for the current address. Changing login email additionally requires new_email, new_flow_id and new_code. Both codes must be requested for the same new address, session and profile version. A stale version is rejected without changes.
      */
     put: operations["replaceCurrentProfile"];
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/account/profile/code": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Request a code for a signed-in user's profile changes
+     * @description Use target current for the current login address. To change email, include the same new_email in both requests, one for target current and one for target new. These codes cannot establish sessions or authorize other types of operation. Ineligible new addresses receive the same response without delivery.
+     */
+    post: operations["requestAccountProfileCode"];
     delete?: never;
     options?: never;
     head?: never;
@@ -530,7 +550,7 @@ export interface paths {
     put?: never;
     /**
      * Request a sign-in or invitation activation code
-     * @description Syntactically valid, non-rate-limited requests receive indistinguishable 202 responses for real and ineligible accounts or invitations. A single recipient's delivery failure or exhausted delivery budget does not change the public response. A new request invalidates earlier unused challenges for the same email address.
+     * @description Syntactically valid, non-rate-limited requests receive indistinguishable 202 responses for real and ineligible accounts or invitations. A single recipient's delivery failure or exhausted delivery budget does not change the public response. A new request invalidates earlier unused sign-in and invitation challenges for the same address.
      */
     post: operations["requestEmailCode"];
     delete?: never;
@@ -1859,11 +1879,30 @@ export interface components {
       /** Format: date-time */
       created_at: string;
     };
+    AccountProfileCodeRequest: {
+      version: components["schemas"]["AccountProfileVersion"];
+      /** @enum {string} */
+      target: "current" | "new";
+      new_email?: components["schemas"]["AccountEmail"];
+    };
+    /** Format: email */
+    AccountEmail: string;
     AccountProfileInput: {
       display_name: string;
       bio: string;
       avatar_style: components["schemas"]["AccountAvatarStyle"];
+      /** @description Exact college name from the academic directory, or empty together with major. */
+      college: string;
+      /** @description Exact program name offered by the selected college, or empty together with college. */
+      major: string;
+      /** @description Empty or YYYY级N班 with entry year from 2015 and class number 1 to 4. Each year opens on October 1 at 00:00 UTC+08:00. Legacy text can only be kept unchanged. */
+      class_name: string;
       version: components["schemas"]["AccountProfileVersion"];
+      flow_id?: components["schemas"]["FlowId"];
+      code?: string;
+      new_email?: components["schemas"]["AccountEmail"];
+      new_flow_id?: components["schemas"]["FlowId"];
+      new_code?: string;
     };
     /** @description Per-account profile revision, initialized to 1 and incremented after each successful replacement. */
     AccountProfileVersion: number;
@@ -1873,6 +1912,10 @@ export interface components {
       display_name: string;
       bio: string;
       avatar_style: components["schemas"]["AccountAvatarStyle"];
+      college: string;
+      major: string;
+      class_name: string;
+      email: components["schemas"]["AccountEmail"];
       /** Format: date-time */
       updated_at: string;
       version: components["schemas"]["AccountProfileVersion"];
@@ -4124,12 +4167,59 @@ export interface operations {
           "application/json": components["schemas"]["AccountProfile"];
         };
       };
-      400: components["responses"]["InvalidRequest"];
+      /** @description Invalid profile, unavailable address or invalid, missing or expired verification code. */
+      400: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VerifyError"];
+        };
+      };
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["InvalidOrigin"];
       409: components["responses"]["AccountProfileVersionConflict"];
       413: components["responses"]["TooLarge"];
       415: components["responses"]["PasskeyUnsupportedMedia"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  requestAccountProfileCode: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccountProfileCodeRequest"];
+      };
+    };
+    responses: {
+      /** @description An opaque profile verification flow. */
+      202: {
+        headers: {
+          "Retry-After": components["headers"]["RetryAfter"];
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EmailCodeAccepted"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["InvalidOrigin"];
+      405: components["responses"]["PasskeyMethodNotAllowed"];
+      409: components["responses"]["AccountProfileVersionConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
       503: components["responses"]["Unavailable"];
     };
   };

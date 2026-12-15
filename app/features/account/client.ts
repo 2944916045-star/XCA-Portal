@@ -1,11 +1,23 @@
 import type { components } from "../../../backend/api/openapi.generated";
 import { isUUID } from "../../utils/uuid";
-import { avatarStyle, type ProfileInput } from "./profile";
+import { acceptedFrom, retryAfter } from "../auth/session/http";
+import { avatarStyle, type ProfileInput, validProgram } from "./profile";
 
 export type AccountProfile = components["schemas"]["AccountProfile"];
 export type AccountOverview = components["schemas"]["AccountCenter"];
-export type AccountFailure = "unauthenticated" | "invalid" | "conflict" | "unavailable";
-export type AccountReply<T> = { ok: true; value: T } | { ok: false; code: AccountFailure };
+export type ProfileCodeRequest = components["schemas"]["AccountProfileCodeRequest"];
+export type CodeTarget = ProfileCodeRequest["target"];
+export type CodeReply = AccountReply<components["schemas"]["EmailCodeAccepted"]>;
+export type AccountFailure =
+  | "unauthenticated"
+  | "invalid"
+  | "invalidCode"
+  | "rateLimited"
+  | "conflict"
+  | "unavailable";
+export type AccountReply<T> = ({ ok: true; value: T } | { ok: false; code: AccountFailure }) & {
+  retryAfterSeconds?: number;
+};
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -20,6 +32,12 @@ function profileFrom(value: unknown): AccountProfile | undefined {
     !record(value) ||
     typeof value.display_name !== "string" ||
     typeof value.bio !== "string" ||
+    typeof value.college !== "string" ||
+    typeof value.major !== "string" ||
+    !validProgram(value.college, value.major) ||
+    typeof value.class_name !== "string" ||
+    typeof value.email !== "string" ||
+    !value.email ||
     !avatarStyle(value.avatar_style) ||
     !timestamp(value.updated_at) ||
     typeof value.version !== "number" ||
@@ -31,6 +49,10 @@ function profileFrom(value: unknown): AccountProfile | undefined {
     display_name: value.display_name,
     bio: value.bio,
     avatar_style: value.avatar_style,
+    college: value.college,
+    major: value.major,
+    class_name: value.class_name,
+    email: value.email,
     updated_at: value.updated_at,
     version: value.version,
   };
@@ -91,11 +113,12 @@ function accountFrom(value: unknown): AccountOverview | undefined {
 }
 
 async function request<T>(
-  path: "/api/v1/account/me" | "/api/v1/account/profile",
+  path: "/api/v1/account/me" | "/api/v1/account/profile" | "/api/v1/account/profile/code",
   decode: (value: unknown) => T | undefined,
   signal: AbortSignal,
-  input?: ProfileInput,
+  input?: ProfileInput | ProfileCodeRequest,
 ): Promise<AccountReply<T>> {
+  const sendingCode = path === "/api/v1/account/profile/code";
   try {
     const response = await fetch(path, {
       credentials: "same-origin",
@@ -103,25 +126,38 @@ async function request<T>(
       signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
       ...(input
         ? {
-            method: "PUT",
+            method: sendingCode ? "POST" : "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(input),
           }
         : {}),
     });
     if (response.status === 401) return { ok: false, code: "unauthenticated" };
-    if (response.status === 400) return { ok: false, code: "invalid" };
-    if (input && response.status === 409) {
+    if (response.status === 429)
+      return { ok: false, code: "rateLimited", retryAfterSeconds: retryAfter(response.headers) };
+    if (input && (response.status === 400 || response.status === 409)) {
       const body: unknown = await response.json();
-      if (record(body) && record(body.error) && body.error.code === "profile_version_conflict")
-        return { ok: false, code: "conflict" };
+      const code = record(body) && record(body.error) && body.error.code;
+      if (response.status === 400)
+        return { ok: false, code: code === "invalid_or_expired_code" ? "invalidCode" : "invalid" };
+      if (code === "profile_version_conflict") return { ok: false, code: "conflict" };
     }
-    if (response.status !== 200) return { ok: false, code: "unavailable" };
+    if (response.status !== (sendingCode ? 202 : 200)) return { ok: false, code: "unavailable" };
     const value = decode(await response.json());
-    return value === undefined ? { ok: false, code: "unavailable" } : { ok: true, value };
+    if (value === undefined) return { ok: false, code: "unavailable" };
+    return sendingCode
+      ? { ok: true, value, retryAfterSeconds: retryAfter(response.headers) }
+      : { ok: true, value };
   } catch {
     return { ok: false, code: "unavailable" };
   }
+}
+
+export function requestProfileCode(
+  input: ProfileCodeRequest,
+  signal: AbortSignal,
+): Promise<CodeReply> {
+  return request("/api/v1/account/profile/code", acceptedFrom, signal, input);
 }
 
 export function getAccount(signal: AbortSignal): Promise<AccountReply<AccountOverview>> {

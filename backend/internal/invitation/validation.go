@@ -2,7 +2,6 @@ package invitation
 
 import (
 	"errors"
-	"net/mail"
 	"slices"
 	"strings"
 	"time"
@@ -77,8 +76,8 @@ func NormalizeCreate(input CreateInput) (CreateInput, error) {
 		return CreateInput{}, ErrInvalidInput
 	}
 	var err error
-	if input.Email, err = NormalizeEmail(input.Email); err != nil {
-		return CreateInput{}, err
+	if input.Email, err = account.NormalizeEmail(input.Email); err != nil {
+		return CreateInput{}, ErrInvalidInput
 	}
 	if input.LoginName, err = NormalizeLogin(input.LoginName); err != nil {
 		return CreateInput{}, err
@@ -105,25 +104,6 @@ func NormalizeCreate(input CreateInput) (CreateInput, error) {
 		return CreateInput{}, ErrInvalidInput
 	}
 	return input, nil
-}
-
-// NormalizeEmail validates and normalizes an email address used as an account identifier.
-// NormalizeEmail 校验并规范化用作账户标识的邮箱地址。
-func NormalizeEmail(value string) (string, error) {
-	value = strings.ToLower(strings.TrimSpace(value))
-	if len(value) < 3 || len(value) > 254 {
-		return "", ErrInvalidInput
-	}
-	for _, c := range value {
-		if c < 33 || c > 126 {
-			return "", ErrInvalidInput
-		}
-	}
-	address, err := mail.ParseAddress(value)
-	if err != nil || address.Address != value || address.Name != "" || strings.Count(value, "@") != 1 {
-		return "", ErrInvalidInput
-	}
-	return value, nil
 }
 
 // NormalizeLogin validates and normalizes a stable terminal login name.

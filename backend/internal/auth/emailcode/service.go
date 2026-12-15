@@ -9,11 +9,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/account"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/ratelimit"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/config"
-	"github.com/XAUFE-CA/XCA-Portal/backend/internal/invitation"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/mail"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -120,22 +121,29 @@ func (s *Service) Close() {
 	s.work.Wait()
 }
 
+type challengeRequest struct {
+	invitationToken string
+	reauth          []byte
+	profile         []byte
+	userID          string
+}
+
 // Request creates an opaque flow without revealing whether the account or invitation is eligible or waiting for SMTP.
 // Request 创建不暴露账户与邀请是否可用的流程，并且不等待 SMTP。
 func (s *Service) Request(ctx context.Context, email, invitationToken string, ip netip.Addr) (Challenge, error) {
-	return s.request(ctx, email, invitationToken, ip, nil)
+	return s.request(ctx, email, ip, challengeRequest{invitationToken: invitationToken})
 }
 
 func (s *Service) RequestReauthentication(ctx context.Context, email string, ip netip.Addr, request []byte) (Challenge, error) {
 	if len(request) != sha256.Size {
 		return Challenge{}, auth.ErrInvalidRequest
 	}
-	return s.request(ctx, email, "", ip, request)
+	return s.request(ctx, email, ip, challengeRequest{reauth: request})
 }
 
-func (s *Service) request(ctx context.Context, email, invitationToken string, ip netip.Addr, request []byte) (Challenge, error) {
-	email, err := invitation.NormalizeEmail(email)
-	if err != nil || !ip.IsValid() || len(invitationToken) > 512 {
+func (s *Service) request(ctx context.Context, email string, ip netip.Addr, request challengeRequest) (Challenge, error) {
+	email, err := account.NormalizeEmail(email)
+	if err != nil || !ip.IsValid() || len(request.invitationToken) > 512 {
 		return Challenge{}, auth.ErrInvalidRequest
 	}
 	if !s.reserve() {
@@ -177,35 +185,61 @@ func (s *Service) request(ctx context.Context, email, invitationToken string, ip
 	if retry > 0 {
 		return Challenge{}, &ratelimit.Error{RetryAfterSeconds: int((retry + time.Second - 1) / time.Second)}
 	}
-	var userID, invitationID *string
-	tokenDigest := sha256.Sum256([]byte(invitationToken))
-	err = tx.QueryRow(ctx, `
-		SELECT
-			(SELECT id::text FROM users WHERE email = $1 AND status = 'active' AND NOT $3),
-			(SELECT id::text FROM invitations WHERE email = $1 AND token_digest = $2 AND $3
-			 AND active_slot AND revoked_at IS NULL AND used_at IS NULL AND expires_at > $4)`,
-		email, tokenDigest[:], invitationToken != "", now).Scan(&userID, &invitationID)
+	eligible, err := s.storeChallenge(ctx, tx, request, email, flow, code, now)
 	if err != nil {
-		return Challenge{}, auth.ErrUnavailable
+		return Challenge{}, err
 	}
-	if request != nil && userID == nil {
-		return Challenge{}, auth.ErrInvalidRequest
-	}
-	if _, err := tx.Exec(ctx, `UPDATE email_challenges SET used_at = $2 WHERE email = $1 AND used_at IS NULL
-		AND (reauth_request IS NULL) = ($3::bytea IS NULL)`, email, now, request); err != nil {
-		return Challenge{}, auth.ErrUnavailable
-	}
-	expires := now.Add(challengeTTL)
-	_, err = tx.Exec(ctx, `
-		INSERT INTO email_challenges (flow_id, email, otp_digest, key_version, invitation_id, user_id, expires_at, created_at, reauth_request)
-		VALUES ($1, $2, $3, $4, $5::uuid, $6::uuid, $7, $8, $9)`,
-		flow, email, challengeDigest(s.keys[s.keyVersion], flow, code, request), s.keyVersion, invitationID, userID, expires, now, request)
-	if err != nil || tx.Commit(ctx) != nil {
+	if tx.Commit(ctx) != nil {
 		return Challenge{}, auth.ErrUnavailable
 	}
 	owned = false
-	go s.deliver(flow, email, code, userID != nil || invitationID != nil)
-	return Challenge{FlowID: flow, ExpiresAt: expires.UTC(), RetryAfterSeconds: int(resendDelay / time.Second)}, nil
+	go s.deliver(flow, email, code, eligible)
+	return Challenge{FlowID: flow, ExpiresAt: now.Add(challengeTTL).UTC(), RetryAfterSeconds: int(resendDelay / time.Second)}, nil
+}
+
+func (s *Service) storeChallenge(ctx context.Context, tx pgx.Tx, request challengeRequest, email, flow, code string, now time.Time) (bool, error) {
+	var userID, invitationID *string
+	var eligible bool
+	var digest []byte
+	key := s.keys[s.keyVersion]
+	if request.profile != nil {
+		var err error
+		userID, eligible, err = profileRecipient(ctx, tx, request.userID, email)
+		if err != nil || userID == nil {
+			return false, err
+		}
+		digest = profileDigest(key, request.profile, *userID, email, flow, code)
+	} else {
+		tokenDigest := sha256.Sum256([]byte(request.invitationToken))
+		err := tx.QueryRow(ctx, `
+			SELECT
+				(SELECT id::text FROM users WHERE email = $1 AND status = 'active' AND NOT $3),
+				(SELECT id::text FROM invitations WHERE email = $1 AND token_digest = $2 AND $3
+				 AND active_slot AND revoked_at IS NULL AND used_at IS NULL AND expires_at > $4)`,
+			email, tokenDigest[:], request.invitationToken != "", now).Scan(&userID, &invitationID)
+		if err != nil {
+			return false, auth.ErrUnavailable
+		}
+		if request.reauth != nil && userID == nil {
+			return false, auth.ErrInvalidRequest
+		}
+		eligible = userID != nil || invitationID != nil
+		digest = challengeDigest(key, flow, code, request.reauth)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE email_challenges SET used_at = $2 WHERE email = $1 AND used_at IS NULL
+		AND (reauth_request IS NULL) = ($3::bytea IS NULL)
+		AND (profile_request IS NULL) = ($4::bytea IS NULL)
+		AND ($4::bytea IS NULL OR user_id = $5::uuid)`, email, now, request.reauth, request.profile, userID); err != nil {
+		return false, auth.ErrUnavailable
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO email_challenges (flow_id, email, otp_digest, key_version, invitation_id, user_id, expires_at, created_at, reauth_request, profile_request)
+		VALUES ($1, $2, $3, $4, $5::uuid, $6::uuid, $7, $8, $9, $10)`,
+		flow, email, digest, s.keyVersion, invitationID, userID, now.Add(challengeTTL), now, request.reauth, request.profile)
+	if err != nil {
+		return false, auth.ErrUnavailable
+	}
+	return eligible, nil
 }
 
 func (s *Service) deliver(flow, email, code string, eligible bool) {

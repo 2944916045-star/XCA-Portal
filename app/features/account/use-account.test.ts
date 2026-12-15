@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import { type AuthClient, type AuthSnapshot, createAuthClient } from "../auth/session/client";
-import type { AccountOverview, AccountReply } from "./client";
+import type {
+  AccountOverview,
+  AccountReply,
+  CodeReply,
+  ProfileCodeRequest,
+  requestProfileCode,
+} from "./client";
 import type { ProfileInput } from "./profile";
 import { AccountController } from "./use-account";
 
@@ -21,6 +27,10 @@ function overview(version: number, bio = "", login = "member"): AccountOverview 
     profile: {
       avatar_style: "default",
       display_name: login,
+      college: "",
+      major: "",
+      class_name: "",
+      email: `${login}@example.test`,
       version,
       bio,
       updated_at: "2026-01-01T00:00:00Z",
@@ -37,7 +47,7 @@ const snapshot = (user: string, profileRevision?: number): AuthSnapshot => ({
 });
 const accountReply = (value: AccountOverview) => ({ ok: true as const, value });
 
-function harness() {
+function harness(postCode?: typeof requestProfileCode) {
   let current: AuthSnapshot = { status: "unknown", identity: null, needsReconciliation: false };
   let listen: ((next: AuthSnapshot) => void) | undefined;
   let verifies = 0;
@@ -86,6 +96,7 @@ function harness() {
       if (!put) throw new Error("Missing writer");
       return put(input, signal);
     },
+    postCode,
   );
   controller.start();
   return {
@@ -115,8 +126,8 @@ async function tick() {
   for (let i = 0; i < 16; i++) await Promise.resolve();
 }
 
-async function startReady() {
-  const test = harness();
+async function startReady(postCode?: typeof requestProfileCode) {
+  const test = harness(postCode);
   test.publish(snapshot("member"));
   await tick();
   expect(test.controller.status.value).toBe("ready");
@@ -208,7 +219,15 @@ test("a refreshed version retains draft and resubmits only following an explicit
   }));
   await h.controller.save();
   expect(h.writes).toEqual([
-    { display_name: "member", bio: "my local text", avatar_style: "ocean", version: 2 },
+    {
+      display_name: "member",
+      bio: "my local text",
+      avatar_style: "ocean",
+      college: "",
+      major: "",
+      class_name: "",
+      version: 2,
+    },
   ]);
   expect(h.controller.notice.value).toBe("saved");
   expect(h.notifications).toBe(1);
@@ -246,6 +265,175 @@ test("an uncertain write rereads server data without retrying the mutation", asy
   expect(h.controller.notice.value).toBe("saved");
   expect(h.controller.dirty.value).toBe(false);
   expect(h.writes).toHaveLength(1);
+});
+
+function accepted(target: string): CodeReply {
+  return {
+    ok: true,
+    value: { flow_id: target.repeat(32), expires_at: new Date(Date.now() + 300_000).toISOString() },
+    retryAfterSeconds: 30,
+  };
+}
+
+test("email changes require both proofs for the same destination and reconcile a lost save without replay", async () => {
+  const requests: ProfileCodeRequest[] = [];
+  const h = await startReady(async (input) => {
+    requests.push(input);
+    return accepted(input.target === "current" ? "a" : "b");
+  });
+  const c = h.controller;
+  try {
+    const draft = c.draft.value;
+    if (!draft) throw new Error("Missing draft");
+    draft.email = " Other@Example.test ";
+    draft.class_name = "2020级3班";
+    await c.requestCode("current");
+    c.codes.edit("current", "001234");
+    await c.requestCode("current");
+    await c.save();
+    expect(h.writes).toHaveLength(0);
+    await c.requestCode("new");
+    c.codes.edit("new", "654321");
+    expect(requests).toEqual([
+      { target: "current", version: 1, new_email: "other@example.test" },
+      { target: "new", version: 1, new_email: "other@example.test" },
+    ]);
+    expect(JSON.stringify(draft)).not.toContain("001234");
+    expect(JSON.stringify(draft)).not.toContain("654321");
+    expect(JSON.stringify(draft)).not.toContain("flow_id");
+    const committed = overview(2);
+    committed.profile.class_name = "2020级3班";
+    committed.profile.email = "other@example.test";
+    h.readWith(async () => accountReply(committed));
+    await c.save();
+    await tick();
+    expect(h.writes).toEqual([
+      {
+        version: 1,
+        display_name: "member",
+        bio: "",
+        avatar_style: "default",
+        college: "",
+        major: "",
+        class_name: "2020级3班",
+        flow_id: "a".repeat(32),
+        code: "001234",
+        new_email: "other@example.test",
+        new_flow_id: "b".repeat(32),
+        new_code: "654321",
+      },
+    ]);
+    expect(c.notice.value).toBe("saved");
+    expect(c.dirty.value).toBe(false);
+    expect(c.draft.value?.email).toBe("other@example.test");
+    expect(c.codes.fields.current.code).toBe("");
+    expect(c.codes.fields.new.flowId).toBe("");
+  } finally {
+    c.dispose();
+  }
+});
+
+test("late code responses cannot survive editing the destination, reset or account changes", async () => {
+  let pending = Promise.withResolvers<CodeReply>();
+  const signals: AbortSignal[] = [];
+  const h = await startReady((_input, signal) => {
+    signals.push(signal);
+    return pending.promise;
+  });
+  const c = h.controller;
+  try {
+    for (const action of ["edit", "reset", "account"]) {
+      pending = Promise.withResolvers<CodeReply>();
+      const draft = c.draft.value;
+      if (!draft) throw new Error("Missing draft");
+      draft.email = "next@example.test";
+      const send = c.requestCode("new");
+      await tick();
+      if (action === "edit") {
+        draft.email = "different@example.test";
+        draft.email = "next@example.test";
+      } else if (action === "reset") c.discard();
+      else {
+        h.readWith(async () => accountReply(overview(1, "", "another")));
+        h.publish(snapshot("another"));
+      }
+      pending.resolve(accepted("a"));
+      await send;
+      expect(signals.at(-1)?.aborted).toBe(true);
+      expect(c.codes.fields.new.flowId).toBe("");
+      expect(c.codes.sending).toBe(false);
+    }
+    expect(signals).toHaveLength(3);
+  } finally {
+    c.dispose();
+  }
+});
+
+test("a profile code conflict keeps the edited program together and drops old proofs", async () => {
+  const first = overview(1);
+  Object.assign(first.profile, { college: "信息学院", major: "软件工程" });
+  const h = await startReady(async () => accepted("a"));
+  const c = h.controller;
+  try {
+    h.readWith(async () => accountReply(first));
+    await c.retry();
+    const draft = c.draft.value;
+    if (!draft) throw new Error("Missing draft");
+    draft.major = "网络工程";
+    await c.requestCode("current");
+    c.codes.edit("current", "123456");
+    expect(c.codes.ready(c.verification.value)).toBe(true);
+    const latest = overview(2);
+    Object.assign(latest.profile, {
+      college: "法学院",
+      major: "法学",
+      class_name: "二班",
+      email: "new@example.test",
+    });
+    h.readWith(async () => accountReply(latest));
+    h.publish(snapshot("member", 2));
+    await tick();
+    expect(c.conflictReady.value).toBe(true);
+    expect(c.codes.fields.current.flowId).toBe("");
+    c.keepDraft();
+    expect(c.draft.value).toMatchObject({
+      college: "信息学院",
+      major: "网络工程",
+      class_name: "二班",
+      email: "new@example.test",
+    });
+    await c.save();
+    expect(h.writes).toHaveLength(0);
+  } finally {
+    c.dispose();
+  }
+});
+
+test("expired challenges cannot authorize a save and a code endpoint 401 clears private state", async () => {
+  let expired = true;
+  const h = await startReady(async () =>
+    expired
+      ? { ok: true, value: { flow_id: "a".repeat(32), expires_at: new Date(0).toISOString() } }
+      : { ok: false, code: "unauthenticated" },
+  );
+  const c = h.controller;
+  try {
+    const draft = c.draft.value;
+    if (!draft) throw new Error("Missing draft");
+    draft.class_name = "2015级1班";
+    await c.requestCode("current");
+    c.codes.edit("current", "123456");
+    await c.save();
+    expect(h.writes).toHaveLength(0);
+    expect(c.codes.fields.current.error).toBe("auth.invalidCode");
+    expired = false;
+    await c.requestCode("current");
+    expect(c.status.value).toBe("guest");
+    expect(c.draft.value).toBeUndefined();
+    expect(c.info.value).toBeUndefined();
+  } finally {
+    c.dispose();
+  }
 });
 
 test("disposal cancels a pending read and prevents late publication", async () => {

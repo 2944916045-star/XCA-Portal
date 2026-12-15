@@ -82,8 +82,9 @@ func TestAccountPrivacyDefaultsAndSessionMethod(t *testing.T) {
 		}
 		body, err := json.Marshal(data)
 		checkErr(t, err, nil)
-		if strings.Contains(string(body), "email\":") || strings.Contains(string(body), "example.invalid") || strings.Contains(string(body), "student_id") {
-			t.Fatalf("private account fields present: %s", body)
+		if data.Profile.Email != "reader@example.invalid" || data.Profile.College != "" || data.Profile.Major != "" || data.Profile.ClassName != "" ||
+			strings.Count(string(body), `"email":`) != 1 || strings.Contains(string(body), "student_id") || strings.Contains(string(body), "session_digest") {
+			t.Fatalf("unexpected personal fields: %s", body)
 		}
 	}
 	departments, err := f.svc.Departments(t.Context())
@@ -139,6 +140,27 @@ func mustDigest(t *testing.T, token string) []byte {
 		t.Fatal("fixture token did not decode")
 	}
 	return digest
+}
+
+func TestProfileLegacyClassCanOnlyBePreservedOrReplacedWithASelection(t *testing.T) {
+	f := setup(t)
+	id := f.user(t, "legacy-class")
+	token := f.issueSession(t, id, "email_otp")
+	f.exec(t, `INSERT INTO account_profiles (user_id, bio, avatar_style, class_name) VALUES ($1, '', 'default', '旧班级')`, id)
+	update := ProfileUpdate{Version: 1, DisplayName: "Reader", Bio: "new bio", AvatarStyle: "default", ClassName: "旧班级"}
+	saved, err := f.svc.UpdateProfile(t.Context(), token, update)
+	checkErr(t, err, nil)
+	if saved.ClassName != update.ClassName || saved.Bio != update.Bio {
+		t.Fatal("editing a biography lost an existing class")
+	}
+	update.Version, update.ClassName = saved.Version, "新班级"
+	_, err = f.svc.UpdateProfile(t.Context(), token, update)
+	checkErr(t, err, ErrInvalidProfile)
+	for _, value := range []string{"", "2015级4班"} {
+		update.ClassName = value
+		_, err = f.svc.UpdateProfile(t.Context(), token, update)
+		checkErr(t, err, ErrInvalidProfileCode)
+	}
 }
 
 func TestProfileSessionExpiryRollsBackBothWrites(t *testing.T) {

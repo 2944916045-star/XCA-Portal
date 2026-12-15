@@ -35,6 +35,10 @@ func challengeDigest(key []byte, flow, code string, request []byte) []byte {
 	return signOTP(key, flow, code)
 }
 
+func profileDigest(key, binding []byte, userID, email, flow, code string) []byte {
+	return signOTP(key, "profile."+base64.RawURLEncoding.EncodeToString(binding)+"."+userID+"."+email+"."+flow, code)
+}
+
 func signOTP(key []byte, flow, code string) []byte {
 	mac := hmac.New(sha256.New, key)
 	_, _ = mac.Write([]byte("xca/email-otp/v1\x00"))

@@ -3,6 +3,7 @@ package invitation
 import (
 	"context"
 
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/account"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -41,7 +42,7 @@ func CreateBatchInTx(ctx context.Context, tx pgx.Tx, entries []BatchEntry) ([]Ba
 		presets[i] = input.Preset
 		emails[i], logins[i], requests[i] = input.Email, input.LoginName, entry.RequestID
 	}
-	if err := lockIdentities(ctx, tx, emails, logins, requests); err != nil {
+	if err := account.LockIdentities(ctx, tx, emails, logins, requests); err != nil {
 		return nil, err
 	}
 	if err := releaseExpired(ctx, tx, emails, logins); err != nil {

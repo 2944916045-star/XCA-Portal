@@ -20,10 +20,15 @@ var (
 )
 
 type Service struct {
-	pool *pgxpool.Pool
+	pool  *pgxpool.Pool
+	codes ProfileCodes
 }
 
 func New(pool *pgxpool.Pool) *Service { return &Service{pool: pool} }
+
+func NewWithProfileCodes(pool *pgxpool.Pool, codes ProfileCodes) *Service {
+	return &Service{pool: pool, codes: codes}
+}
 
 type Account struct {
 	ID                   string    `json:"id"`
@@ -37,15 +42,27 @@ type Profile struct {
 	DisplayName string    `json:"display_name"`
 	Bio         string    `json:"bio"`
 	AvatarStyle string    `json:"avatar_style"`
+	College     string    `json:"college"`
+	Major       string    `json:"major"`
+	ClassName   string    `json:"class_name"`
+	Email       string    `json:"email"`
 	UpdatedAt   time.Time `json:"updated_at"`
 	Version     int64     `json:"version"`
 }
 
 type ProfileUpdate struct {
-	DisplayName string `json:"display_name"`
-	Bio         string `json:"bio"`
-	AvatarStyle string `json:"avatar_style"`
-	Version     int64  `json:"version"`
+	DisplayName string  `json:"display_name"`
+	Bio         string  `json:"bio"`
+	AvatarStyle string  `json:"avatar_style"`
+	College     string  `json:"college"`
+	Major       string  `json:"major"`
+	ClassName   string  `json:"class_name"`
+	Version     int64   `json:"version"`
+	FlowID      string  `json:"flow_id,omitempty"`
+	Code        string  `json:"code,omitempty"`
+	NewEmail    *string `json:"new_email,omitempty"`
+	NewFlowID   string  `json:"new_flow_id,omitempty"`
+	NewCode     string  `json:"new_code,omitempty"`
 }
 
 type Membership struct {
@@ -66,7 +83,9 @@ type Me struct {
 	Membership *Membership `json:"membership"`
 }
 
-const profileFieldsSQL = `u.display_name, COALESCE(p.bio, ''), COALESCE(p.avatar_style, 'default'), COALESCE(p.updated_at, u.updated_at), COALESCE(p.version, 1)`
+const profileFieldsSQL = `u.display_name, COALESCE(p.bio, ''), COALESCE(p.avatar_style, 'default'),
+	COALESCE(p.college, ''), COALESCE(p.major, ''), COALESCE(p.class_name, ''), u.email,
+	COALESCE(p.updated_at, u.updated_at), COALESCE(p.version, 1)`
 const membershipFieldsSQL = `CASE WHEN m.user_id IS NOT NULL THEN jsonb_build_object(
 	'status', m.status, 'joined_at', m.joined_at, 'departments', COALESCE((
 		SELECT jsonb_agg(jsonb_build_object('slug', d.slug, 'name_zh', d.name_zh, 'name_en', d.name_en) ORDER BY d.position)
@@ -108,7 +127,7 @@ func (s *Service) Me(ctx context.Context, token string) (Me, error) {
 		COALESCE(s.authentication_method, 'unknown'), u.created_at, `+profileFieldsSQL+`, `+membershipFieldsSQL+
 		session.PrincipalSourceSQL+`LEFT JOIN account_profiles AS p ON p.user_id = u.id LEFT JOIN memberships AS m ON m.user_id = u.id`+
 		session.ActivePrincipalWhereSQL, digest).Scan(&a.ID, &a.LoginName, &a.Status, &a.AuthenticationMethod, &a.CreatedAt,
-		&p.DisplayName, &p.Bio, &p.AvatarStyle, &p.UpdatedAt, &p.Version, &membership)
+		&p.DisplayName, &p.Bio, &p.AvatarStyle, &p.College, &p.Major, &p.ClassName, &p.Email, &p.UpdatedAt, &p.Version, &membership)
 	if err := accountReadError(err); err != nil {
 		return Me{}, err
 	}
@@ -118,15 +137,18 @@ func (s *Service) Me(ctx context.Context, token string) (Me, error) {
 	return result, nil
 }
 
+func (p *Profile) scan(row pgx.Row) error {
+	return row.Scan(&p.DisplayName, &p.Bio, &p.AvatarStyle, &p.College, &p.Major, &p.ClassName, &p.Email, &p.UpdatedAt, &p.Version)
+}
+
 func (s *Service) Profile(ctx context.Context, token string) (Profile, error) {
 	var result Profile
 	digest, err := s.actorDigest(token)
 	if err != nil {
 		return result, err
 	}
-	err = s.pool.QueryRow(ctx, `SELECT `+profileFieldsSQL+session.PrincipalSourceSQL+
-		`LEFT JOIN account_profiles AS p ON p.user_id = u.id`+session.ActivePrincipalWhereSQL, digest).
-		Scan(&result.DisplayName, &result.Bio, &result.AvatarStyle, &result.UpdatedAt, &result.Version)
+	err = result.scan(s.pool.QueryRow(ctx, `SELECT `+profileFieldsSQL+session.PrincipalSourceSQL+
+		`LEFT JOIN account_profiles AS p ON p.user_id = u.id`+session.ActivePrincipalWhereSQL, digest))
 	if err := accountReadError(err); err != nil {
 		return Profile{}, err
 	}

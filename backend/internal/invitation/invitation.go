@@ -8,6 +8,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/account"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -56,18 +57,7 @@ type CreateInput struct {
 // LockKeys serializes invitation creation and activation for matching identities.
 // LockKeys 对匹配身份的邀请创建和激活进行串行化。
 func LockKeys(ctx context.Context, tx pgx.Tx, email, login string) error {
-	return lockIdentities(ctx, tx, []string{email}, []string{login}, nil)
-}
-
-// Acquire all email locks before login and request locks, independently of the submitted order.
-// 不论名单顺序如何，都按邮箱、登录名和请求编号的顺序分组加锁。
-func lockIdentities(ctx context.Context, tx pgx.Tx, emails, logins, requests []string) error {
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended(k, 0)) FROM (
-        SELECT 'xca-invitation-email:' || unnest($1::text[]) AS k
-        UNION ALL SELECT 'xca-invitation-login:' || unnest($2::text[])
-        UNION ALL SELECT 'xca-invitation-request:' || unnest($3::text[])
-    ) keys ORDER BY k COLLATE "C"`, emails, logins, requests)
-	return err
+	return account.LockIdentities(ctx, tx, []string{email}, []string{login}, nil)
 }
 
 type Store struct {

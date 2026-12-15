@@ -48,7 +48,8 @@ func (s *Service) verify(ctx context.Context, flow, code string, request []byte,
 	err = tx.QueryRow(ctx, `
 		SELECT email, otp_digest, key_version, invitation_id::text, user_id::text,
 		       expires_at, attempts, used_at, delivered_at
-		FROM email_challenges WHERE flow_id = $1 AND reauth_request IS NOT DISTINCT FROM $2 FOR UPDATE`, flow, request).
+		FROM email_challenges WHERE flow_id = $1 AND profile_request IS NULL
+			AND reauth_request IS NOT DISTINCT FROM $2 FOR UPDATE`, flow, request).
 		Scan(&email, &digest, &version, &invitationID, &userID, &expires, &attempts, &used, &delivered)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_ = equalDigest(signOTP(s.keys[s.keyVersion], flow, code), make([]byte, 32))

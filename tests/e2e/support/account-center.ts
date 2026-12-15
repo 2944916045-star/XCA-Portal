@@ -16,6 +16,10 @@ export const member: AccountCenter = {
     display_name: "Portal Member",
     bio: "A local browser fixture.",
     avatar_style: "ocean",
+    college: "",
+    major: "",
+    class_name: "",
+    email: "member@example.test",
     updated_at: "2026-01-01T00:00:00Z",
     version: 1,
   },
@@ -34,7 +38,12 @@ export const alternate: AccountCenter = {
     id: "25699a7b-00da-49ae-a2c2-538ce2c4029c",
     login_name: "alternate",
   },
-  profile: { ...member.profile, display_name: "Alternate Member", bio: "Alternate profile" },
+  profile: {
+    ...member.profile,
+    display_name: "Alternate Member",
+    bio: "Alternate profile",
+    email: "alternate@example.test",
+  },
   membership: null,
 };
 const unavailable = { error: { code: "service_unavailable" } };
@@ -143,7 +152,13 @@ async function mockAccount(context: BrowserContext, fixture: FixtureState) {
     if (input.version !== current.profile.version)
       return route.fulfill({ status: 409, json: { error: { code: "profile_version_conflict" } } });
     current.profile = {
-      ...input,
+      display_name: input.display_name,
+      avatar_style: input.avatar_style,
+      bio: input.bio,
+      college: input.college,
+      major: input.major,
+      class_name: input.class_name,
+      email: input.new_email ?? current.profile.email,
       version: input.version + 1,
       updated_at: current.profile.updated_at,
     };

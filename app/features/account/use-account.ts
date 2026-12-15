@@ -1,18 +1,24 @@
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { type AuthClient, type AuthSnapshot, getAuthClient } from "../auth/session/client";
 import {
-  type AccountFailure,
   type AccountOverview,
   type AccountProfile,
   type AccountReply,
+  type CodeReply,
+  type CodeTarget,
   getAccount,
+  requestProfileCode,
   updateProfile,
 } from "./client";
+import { normalizedEmail, validateProfile } from "./profile";
+import { ProfileCodes } from "./profile-codes";
 import { ProfileDraft, type SaveAttempt } from "./profile-draft";
 
 type AccountState = "checking" | "guest" | "ready" | "unavailable";
-type Notice =
+export type ProfileNotice =
   | "saved"
+  | "invalidCode"
+  | "rateLimited"
   | "badProfile"
   | "saveFailed"
   | "saveUncertain"
@@ -29,7 +35,9 @@ export class AccountController {
   readonly writesReady = ref<boolean>();
   readonly saving = ref(false);
   readonly refreshing = ref(false);
-  readonly notice = ref<Notice>();
+  readonly notice = ref<ProfileNotice>();
+  readonly codes = new ProfileCodes();
+  readonly verification = this.editor.verification;
   readonly validationShown = this.editor.validationShown;
   readonly dirty = this.editor.dirty;
   readonly conflict = computed(() => this.editor.conflictsWith(this.info.value?.profile));
@@ -39,6 +47,26 @@ export class AccountController {
       this.status.value === "ready" &&
       !this.refreshing.value &&
       this.editor.hasNewVersion(this.info.value?.profile),
+  );
+
+  private readonly stopCodes = watch(
+    [
+      this.dirty,
+      this.verification,
+      this.conflict,
+      () => this.draft.value?.email,
+      () => this.info.value?.profile.version,
+    ],
+    () => {
+      this.codes.reset();
+      if (
+        this.notice.value === "saved" ||
+        this.notice.value === "invalidCode" ||
+        this.notice.value === "rateLimited"
+      )
+        this.notice.value = undefined;
+    },
+    { flush: "sync" },
   );
 
   private readonly life = new AbortController();
@@ -53,6 +81,7 @@ export class AccountController {
     private readonly auth: AuthClient,
     private readonly fetchAccount = getAccount,
     private readonly putProfile = updateProfile,
+    private readonly postCode = requestProfileCode,
   ) {}
 
   start() {
@@ -70,11 +99,14 @@ export class AccountController {
     this.life.abort();
     this.unsub?.();
     this.stop?.();
+    this.stopCodes();
+    this.codes.reset();
     this.clear();
   }
 
   discard = () => {
-    if (this.info.value) this.editor.reset(this.info.value.profile);
+    if (this.info.value) this.editor.confirm(this.info.value.profile);
+    this.codes.reset();
     this.notice.value = undefined;
   };
 
@@ -206,15 +238,92 @@ export class AccountController {
     }
   }
 
-  private profileFailure(code: AccountFailure, owner: Owner, attempt: SaveAttempt) {
+  private async coordinate<T>(owner: Owner, signal: AbortSignal, submit: () => Promise<T>) {
+    const outcome = await this.auth.coordinateSensitive(async () => {
+      const session = await this.auth.getSession(signal);
+      if (
+        signal.aborted ||
+        this.owner !== owner ||
+        !session.ok ||
+        session.value?.user_id !== owner.id
+      )
+        return;
+      return submit();
+    }, signal);
+    if (signal.aborted || this.owner !== owner) return;
+    if (outcome.ok) return outcome.value;
+    if (outcome.code === "write_coordination_unavailable") {
+      this.writesReady.value = false;
+      this.notice.value = "writeCoordinationUnavailable";
+    }
+  }
+
+  requestCode = async (target: CodeTarget) => {
+    const owner = this.owner;
+    const profile = this.info.value?.profile;
+    const draft = this.draft.value;
+    const verification = this.verification.value;
+    if (
+      !owner ||
+      !profile ||
+      !draft ||
+      !verification ||
+      this.status.value !== "ready" ||
+      !this.writesReady.value ||
+      this.saving.value ||
+      this.conflict.value ||
+      (target === "new" && verification !== "both")
+    )
+      return;
+    const issues = validateProfile(draft, profile.class_name);
+    if (issues.email || issues.program || issues.className) return;
+    const signal = this.codes.begin(target);
+    if (!signal) return;
+    this.notice.value = undefined;
+    const version = profile.version;
+    const input =
+      verification === "both"
+        ? { target, version, new_email: normalizedEmail(draft.email) }
+        : { target, version };
+    let reply: CodeReply | undefined;
+    try {
+      reply = await this.coordinate(owner, signal, () => this.postCode(input, signal));
+    } catch {
+      if (!signal.aborted) this.codes.finish(target);
+      return;
+    }
+    if (signal.aborted || this.owner !== owner) return;
+    if (reply && !reply.ok && reply.code === "unauthenticated") this.guest();
+    else if (reply && !reply.ok && reply.code === "conflict") this.rejectVersion(owner, version);
+    else this.codes.finish(target, reply);
+  };
+
+  private rejectVersion(owner: Owner, version: number) {
+    this.editor.reject(version);
+    void this.load(owner, true);
+  }
+
+  private profileFailure(
+    reply: Extract<SavedReply, { ok: false }>,
+    owner: Owner,
+    attempt: SaveAttempt,
+  ) {
+    const { code } = reply;
     if (code === "unauthenticated") {
       this.guest();
     } else if (code === "invalid") {
       this.notice.value = "badProfile";
+    } else if (code === "invalidCode") {
+      this.codes.fields.current.code = "";
+      this.codes.fields.new.code = "";
+      this.notice.value = "invalidCode";
+    } else if (code === "rateLimited") {
+      this.codes.pauseSave(reply.retryAfterSeconds);
+      this.notice.value = "rateLimited";
     } else if (code === "conflict") {
-      this.editor.reject(attempt);
-      void this.load(owner, true);
+      this.rejectVersion(owner, attempt.version);
     } else {
+      this.codes.reset();
       this.editor.markUncertain(attempt);
       this.notice.value = "saveUncertain";
       void this.load(owner, true);
@@ -223,11 +332,11 @@ export class AccountController {
 
   private confirmSave(owner: Owner, reply: SavedReply | undefined, attempt: SaveAttempt) {
     if (!reply) {
-      this.notice.value = "saveFailed";
+      if (this.writesReady.value) this.notice.value = "saveFailed";
       return;
     }
     if (!reply.ok) {
-      this.profileFailure(reply.code, owner, attempt);
+      this.profileFailure(reply, owner, attempt);
       return;
     }
     if (!this.info.value) return;
@@ -239,25 +348,20 @@ export class AccountController {
 
   private async write(owner: Owner, attempt: SaveAttempt) {
     const signal = owner.life.signal;
+    const verification = this.verification.value;
     let sent = false;
     try {
-      const outcome = await this.auth.coordinateSensitive(async () => {
-        const session = await this.auth.getSession(signal);
-        if (!session.ok || session.value?.user_id !== owner.id) return;
+      const reply = await this.coordinate(owner, signal, async () => {
+        const input = this.codes.input(attempt, verification);
+        if (!input || this.conflict.value) return;
         sent = true;
-        return this.putProfile({ ...attempt.prepared, version: attempt.version }, signal);
-      }, signal);
+        return this.putProfile(input, signal);
+      });
       if (signal.aborted || this.owner !== owner) return;
-      if (outcome.ok) this.confirmSave(owner, outcome.value, attempt);
-      else if (outcome.code === "write_coordination_unavailable") {
-        this.writesReady.value = false;
-        this.notice.value = "writeCoordinationUnavailable";
-      } else {
-        this.notice.value = "saveFailed";
-      }
+      this.confirmSave(owner, reply, attempt);
     } catch {
       if (!signal.aborted) {
-        if (sent) this.profileFailure("unavailable", owner, attempt);
+        if (sent) this.profileFailure({ ok: false, code: "unavailable" }, owner, attempt);
         else this.notice.value = "saveFailed";
       }
     } finally {
@@ -275,7 +379,7 @@ export class AccountController {
     if (!owner || blocked || this.status.value !== "ready") return;
     this.notice.value = undefined;
     const attempt = this.editor.prepare();
-    if (!attempt) return;
+    if (!attempt || !this.codes.ready(this.verification.value)) return;
     this.saving.value = true;
     await this.write(owner, attempt);
   };

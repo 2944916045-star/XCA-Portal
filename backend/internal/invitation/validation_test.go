@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/account"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/invitation"
 )
 
@@ -24,7 +25,7 @@ func TestNormalizeEmail(t *testing.T) {
 		{"member", "", false},
 		{strings.Repeat("a", 250) + "@x.org", "", false},
 	} {
-		got, err := invitation.NormalizeEmail(tc.input)
+		got, err := account.NormalizeEmail(tc.input)
 		if (err == nil) != tc.valid || got != tc.want {
 			t.Errorf("NormalizeEmail(%q) = %q, %v", tc.input, got, err)
 		}

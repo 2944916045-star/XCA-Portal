@@ -7,8 +7,8 @@
   },
   "exceptions": {
     "backend/api/openapi.generated.ts": {
-      "ceiling": 5869,
-      "reason": "2026-12-15: OpenAPI generates the single portal contract including role bundles and immutable invitation roles. Its exact length follows the schema and cannot be split by hand."
+      "ceiling": 5959,
+      "reason": "2026-12-15: OpenAPI generates the single portal contract including role bundles, invitation roles and verified profile changes. Its exact length follows the schema and cannot be split by hand."
     },
     "app/features/intro/rendering/auditorium/intro-auditorium-pass.ts:createAuditoriumPass#1": {
       "ceiling": 106,
