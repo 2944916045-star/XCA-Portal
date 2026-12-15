@@ -28,6 +28,7 @@ type WriteTx interface {
 	ChangeStatus(target string, change MembershipChange, proof string) error
 	ChangeDepartments(target string, change DepartmentChange) error
 	CreateInvitation(InvitationDraft, string) (InvitationCreated, error)
+	CreateInvitationBatch(InvitationBatch, string) ([]InvitationCreated, error)
 	RevokeInvitation(InvitationRevocation, string) error
 }
 

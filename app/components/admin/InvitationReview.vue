@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { UiButton, UiNotice } from "@neoverse-ui/vue";
+import { UiButton, UiNotice, UiTable } from "@neoverse-ui/vue";
 import { onMounted, useTemplateRef } from "vue";
 import { useSiteLocale } from "~/composables/useSiteLocale";
 import type { InvitationIntent } from "~/features/admin/invitation-intent";
 import type { StepUpMethod } from "~/features/admin/member-step-up";
 
 defineProps<{ intent: InvitationIntent; busy: boolean }>();
-const emit = defineEmits<{ confirm: [method: StepUpMethod]; cancel: [] }>();
+const emit = defineEmits<{ confirm: [method: StepUpMethod]; cancel: []; edit: [] }>();
 const { t } = useSiteLocale();
 const heading = useTemplateRef<HTMLHeadingElement>("heading");
 onMounted(() => heading.value?.focus());
@@ -15,13 +15,38 @@ onMounted(() => heading.value?.focus());
 <template>
   <h2 ref="heading" tabindex="-1">
     {{
-      t(
-        intent.kind === "create"
-          ? "adminInvitations.confirmCreate"
-          : "adminInvitations.confirmRevoke",
-      )
+      intent.kind === "batch"
+        ? t("adminInvitations.confirmBatch", { count: intent.target.recipients.length })
+        : t(
+            intent.kind === "create"
+              ? "adminInvitations.confirmCreate"
+              : "adminInvitations.confirmRevoke",
+          )
     }}
   </h2>
+  <UiTable
+    v-if="intent.kind === 'batch'"
+    class="admin-table"
+    data-testid="invitation-preview"
+    :aria-label="t('adminInvitations.list')"
+  >
+    <thead>
+      <tr>
+        <th scope="col">{{ t("adminInvitations.row") }}</th>
+        <th scope="col">{{ t("adminInvitations.email") }}</th>
+        <th scope="col">{{ t("adminInvitations.login") }}</th>
+        <th scope="col">{{ t("adminInvitations.display") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr v-for="(recipient, index) in intent.target.recipients" :key="recipient.request_id">
+        <td :data-label="t('adminInvitations.row')">{{ intent.lines[index] }}</td>
+        <td :data-label="t('adminInvitations.email')">{{ recipient.email }}</td>
+        <td :data-label="t('adminInvitations.login')">{{ recipient.login_name }}</td>
+        <td :data-label="t('adminInvitations.display')"><bdi>{{ recipient.display_name }}</bdi></td>
+      </tr>
+    </tbody>
+  </UiTable>
   <dl class="admin-facts">
     <div>
       <dt>{{ t("adminMembers.actor") }}</dt>
@@ -40,11 +65,11 @@ onMounted(() => heading.value?.focus());
         <dt>{{ t("adminInvitations.display") }}</dt>
         <dd>{{ intent.target.display_name }}</dd>
       </div>
-      <div>
-        <dt>{{ t("adminInvitations.ttl") }}</dt>
-        <dd>{{ intent.duration }} {{ t(`adminInvitations.unit.${intent.unit}`) }}</dd>
-      </div>
     </template>
+    <div v-if="intent.kind !== 'revoke'">
+      <dt>{{ t("adminInvitations.ttl") }}</dt>
+      <dd>{{ intent.duration }} {{ t(`adminInvitations.unit.${intent.unit}`) }}</dd>
+    </div>
     <template v-else>
       <div>
         <dt>{{ t("adminInvitations.id") }}</dt>
@@ -58,14 +83,14 @@ onMounted(() => heading.value?.focus());
     <div>
       <dt>
         {{
-          t(intent.kind === "create" ? "adminInvitations.reason" : "adminInvitations.revokeReason")
+          t(intent.kind === "revoke" ? "adminInvitations.revokeReason" : "adminInvitations.reason")
         }}
       </dt>
       <dd>{{ intent.target.reason }}</dd>
     </div>
   </dl>
   <UiNotice variant="warning">{{
-    t(intent.kind === "create" ? "adminInvitations.oneTime" : "adminInvitations.revokeRisk")
+    t(intent.kind === "revoke" ? "adminInvitations.revokeRisk" : "adminInvitations.oneTime")
   }}</UiNotice>
   <p>{{ t("adminMembers.methodHint") }}</p>
   <p v-if="busy" role="status">{{ t("adminMembers.submitting") }}</p>
@@ -87,6 +112,16 @@ onMounted(() => heading.value?.focus());
       @click="emit('confirm', 'email_otp')"
       >{{
         t("adminMembers.confirmOtp")
+      }}</UiButton
+    >
+    <UiButton
+      v-if="!busy"
+      type="button"
+      variant="ghost"
+      data-testid="invitation-edit"
+      @click="emit('edit')"
+      >{{
+        t("adminInvitations.edit")
       }}</UiButton
     >
     <UiButton

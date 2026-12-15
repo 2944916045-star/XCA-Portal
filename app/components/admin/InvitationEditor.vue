@@ -1,29 +1,33 @@
 <script setup lang="ts">
-import { UiButton, UiCard, UiNotice } from "@neoverse-ui/vue";
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
+import { UiCard } from "@neoverse-ui/vue";
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
+import InvitationDelivery from "~/components/admin/InvitationDelivery.vue";
 import InvitationForm from "~/components/admin/InvitationForm.vue";
 import InvitationReview from "~/components/admin/InvitationReview.vue";
-import { useAuditDisplay } from "~/features/admin/audit-display";
 import { useAdmin } from "~/features/admin/context";
-import { InvitationChange, type InvitationResult } from "~/features/admin/invitation-change";
+import {
+  InvitationChange,
+  type InvitationResult,
+  invitationMessage,
+} from "~/features/admin/invitation-change";
 import type { InvitationIntent } from "~/features/admin/invitation-intent";
-import type { Invitation } from "~/features/admin/invitation-records";
+import type { Invitation, InvitationCreated } from "~/features/admin/invitation-records";
 import type { StepUpMethod } from "~/features/admin/member-step-up";
+import type { MessageKey } from "~/i18n";
 
-const props = defineProps<{ row?: Invitation }>();
-const emit = defineEmits<{ finish: [result?: InvitationResult, requestId?: string] }>();
+const props = defineProps<{ row?: Invitation; mode?: "single" | "batch" }>();
+const emit = defineEmits<{ finish: [result?: InvitationResult, requestIds?: string[]] }>();
 const admin = useAdmin();
 const { currentRoute } = useRouter();
-const { t, time } = useAuditDisplay();
+
 const actor = admin.actor.value;
 const route = currentRoute.value;
 const id = props.row?.id;
 const attempt = shallowRef<InvitationChange>();
 const busy = ref(false);
-const secret = shallowRef<{ link: string; expires: string }>();
-const heading = useTemplateRef<HTMLHeadingElement>("heading");
-const feedback = ref<"copyFailed" | "copied" | "copying">();
+const deliveries = shallowRef<InvitationCreated[]>();
+const failure = ref<{ key: MessageKey; line?: number }>();
 let disposed = false;
 function current() {
   return (
@@ -39,7 +43,7 @@ function current() {
 }
 function dispose() {
   disposed = true;
-  secret.value = undefined;
+  deliveries.value = undefined;
   attempt.value?.cancel();
   attempt.value = undefined;
 }
@@ -59,7 +63,13 @@ onBeforeUnmount(() => {
 function review(intent: InvitationIntent) {
   if (!current() || attempt.value || intent.actor !== actor) return;
   if (intent.kind === "revoke" ? id !== intent.target.invitation_id : !!id) return;
+  failure.value = undefined;
   attempt.value = new InvitationChange(intent, admin.request, current);
+}
+function edit() {
+  if (busy.value) return;
+  attempt.value?.cancel();
+  attempt.value = undefined;
 }
 function cancel() {
   attempt.value?.cancel();
@@ -73,90 +83,64 @@ async function submit(method: StepUpMethod) {
   if (!current() || op !== attempt.value) return;
   busy.value = false;
   attempt.value = undefined;
-  if (typeof result === "string") {
-    const requestId =
-      op.intent.kind === "create" && (result === "uncertain" || result === "conflict")
-        ? op.intent.target.request_id
-        : undefined;
-    emit("finish", result, requestId);
+  if (typeof result !== "string") {
+    const items = Array.isArray(result) ? result : [result];
+    if (items.every((item) => item.invitation.status === "expired")) emit("finish", "expired");
+    else deliveries.value = items;
     return;
   }
-  if (result.invitation.status === "expired") {
-    emit("finish", "expired");
-    return;
+  const { intent } = op;
+  if (intent.kind !== "revoke") {
+    if (result === "uncertain" || (result === "conflict" && !op.conflictLine)) {
+      const ids =
+        intent.kind === "batch"
+          ? intent.target.recipients.map((row) => row.request_id)
+          : [intent.target.request_id];
+      emit("finish", result, ids);
+      return;
+    }
+    if (result !== "denied" && result !== "sessionChanged" && result !== "signIn") {
+      failure.value = op.conflictLine
+        ? { key: "adminInvitations.batchConflict", line: op.conflictLine }
+        : { key: invitationMessage(result, intent.kind) };
+      return;
+    }
   }
-  // Keep the fragment out of navigation, emitted events, forms and the server-rendered payload.
-  // 链接片段只在当前界面显示，不进入导航、组件事件、表单或服务端渲染数据。
-  secret.value = {
-    link: `${window.location.origin}/#invite=${result.token}`,
-    expires: result.invitation.expires_at,
-  };
-  await nextTick();
-  heading.value?.focus();
-}
-async function copy() {
-  if (!current() || !secret.value || feedback.value === "copying") return;
-  feedback.value = "copying";
-  try {
-    await navigator.clipboard.writeText(secret.value.link);
-    if (current() && secret.value) feedback.value = "copied";
-  } catch {
-    if (current() && secret.value) feedback.value = "copyFailed";
-  }
+  emit("finish", result);
 }
 function dismiss() {
-  secret.value = undefined;
+  deliveries.value = undefined;
   emit("finish", "saved");
 }
 </script>
 
 <template>
   <UiCard as="section" class="admin-panel admin-stack">
-    <template v-if="secret">
-      <h2 ref="heading" tabindex="-1">{{ t("adminInvitations.saved") }}</h2>
-      <UiNotice variant="warning">{{ t("adminInvitations.oneTime") }}</UiNotice>
-      <p>{{ t("adminInvitations.delivery", { time: time(secret.expires) }) }}</p>
-      <code data-testid="invitation-secret" class="invitation-link" dir="ltr" translate="no">{{
-        secret.link
-      }}</code>
-      <div class="admin-actions">
-        <UiButton
-          type="button"
-          data-testid="invitation-copy"
-          :disabled="feedback === 'copying'"
-          @click="copy"
-          >{{
-            t("adminInvitations.copy")
-          }}</UiButton
-        >
-        <UiButton
-          type="button"
-          variant="secondary"
-          data-testid="invitation-dismiss"
-          @click="dismiss"
-          >{{
-            t("adminInvitations.dismiss")
-          }}</UiButton
-        >
-      </div>
-      <p v-if="feedback" role="status" data-testid="invitation-copy-feedback">
-        {{ t(`adminInvitations.${feedback}`) }}
-      </p>
-    </template>
-    <InvitationReview
-      v-else-if="attempt"
-      :intent="attempt.intent"
-      :busy="busy"
-      @confirm="submit"
-      @cancel="cancel"
+    <InvitationDelivery
+      v-if="deliveries"
+      :items="deliveries"
+      :current="current"
+      @dismiss="dismiss"
     />
-    <InvitationForm v-else :row="row" @review="review" @cancel="cancel" />
+    <template v-else>
+      <InvitationForm
+        v-show="!attempt"
+        :row="row"
+        :mode="mode"
+        :reviewing="!!attempt"
+        :failure="failure"
+        @review="review"
+        @cancel="cancel"
+        @edit="failure = undefined"
+      />
+      <InvitationReview
+        v-if="attempt"
+        :intent="attempt.intent"
+        :busy="busy"
+        @confirm="submit"
+        @edit="edit"
+        @cancel="cancel"
+      />
+    </template>
   </UiCard>
 </template>
-
-<style scoped>
-.invitation-link {
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-</style>

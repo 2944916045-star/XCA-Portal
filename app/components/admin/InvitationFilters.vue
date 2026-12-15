@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { UiButton, UiCard, UiField, UiInput, UiNotice, UiSelect } from "@neoverse-ui/vue";
+import { UiButton, UiField, UiInput, UiNotice, UiSelect } from "@neoverse-ui/vue";
 import { computed, reactive, ref } from "vue";
 import AuditRange from "~/components/admin/AuditRange.vue";
 import { useSiteLocale } from "~/composables/useSiteLocale";
@@ -17,6 +17,7 @@ const props = defineProps<{ applied: InvitationFilters }>();
 const emit = defineEmits<{ apply: [selection: InvitationSelection] }>();
 const { t } = useSiteLocale();
 const draft = reactive({ ...props.applied });
+const advanced = ref(!!(draft.creator || draft.from || draft.to));
 const invalidClock = ref(false);
 const error = ref<MessageKey>();
 const statuses = computed(() => [
@@ -26,7 +27,10 @@ const statuses = computed(() => [
 function apply() {
   const result = invitationSearch(draft);
   error.value = invalidClock.value ? "adminAudit.invalidClock" : result.error;
-  if (error.value || !result.query) return;
+  if (error.value || !result.query) {
+    advanced.value = true;
+    return;
+  }
   emit("apply", { filters: { ...draft }, params: result.query, cursors: [] });
 }
 function reset() {
@@ -37,14 +41,14 @@ function reset() {
 </script>
 
 <template>
-  <UiCard as="section" class="admin-panel admin-stack">
-    <form
-      autocomplete="off"
-      class="admin-stack"
-      :aria-label="t('adminInvitations.filters')"
-      @submit.prevent="apply"
-    >
-      <div class="admin-toolbar">
+  <form
+    autocomplete="off"
+    class="admin-stack"
+    :aria-label="t('adminInvitations.filters')"
+    @submit.prevent="apply"
+  >
+    <div class="invitation-filter-bar">
+      <div class="invitation-quick">
         <UiField
           v-slot="{ controlAttrs }"
           control-id="invitation-status"
@@ -61,19 +65,6 @@ function reset() {
         </UiField>
         <UiField
           v-slot="{ controlAttrs }"
-          control-id="invitation-creator"
-          :label="t('adminInvitations.creatorId')"
-        >
-          <UiInput
-            v-bind="controlAttrs"
-            v-model="draft.creator"
-            data-testid="invitation-creator"
-            autocomplete="off"
-            :spellcheck="false"
-          />
-        </UiField>
-        <UiField
-          v-slot="{ controlAttrs }"
           control-id="invitation-limit"
           :label="t('adminMembers.pageSize')"
         >
@@ -86,20 +77,63 @@ function reset() {
           />
         </UiField>
       </div>
+
+      <div class="admin-actions">
+        <UiButton type="submit" data-testid="invitation-apply">{{
+          t("adminInvitations.apply")
+        }}</UiButton>
+        <UiButton
+          type="button"
+          variant="secondary"
+          data-testid="invitation-advanced"
+          aria-controls="invitation-advanced"
+          :aria-expanded="advanced"
+          @click="advanced = !advanced"
+          >{{
+            t(advanced ? "adminInvitations.hideFilters" : "adminInvitations.moreFilters")
+          }}</UiButton
+        >
+        <UiButton type="button" variant="ghost" @click="reset">{{
+          t("adminInvitations.reset")
+        }}</UiButton>
+      </div>
+    </div>
+    <div id="invitation-advanced" v-show="advanced" class="admin-stack">
+      <UiField
+        v-slot="{ controlAttrs }"
+        control-id="invitation-creator"
+        :label="t('adminInvitations.creatorId')"
+      >
+        <UiInput
+          v-bind="controlAttrs"
+          v-model="draft.creator"
+          data-testid="invitation-creator"
+          autocomplete="off"
+          :spellcheck="false"
+        />
+      </UiField>
       <AuditRange
         v-model:from="draft.from"
         v-model:to="draft.to"
         @update:invalid="invalidClock = $event"
       />
-      <UiNotice v-if="error" variant="warning" role="alert">{{ t(error) }}</UiNotice>
-      <div class="admin-actions">
-        <UiButton type="submit" data-testid="invitation-apply">{{
-          t("adminMembers.applyFilters")
-        }}</UiButton>
-        <UiButton type="button" variant="ghost" @click="reset">{{
-          t("adminMembers.resetFilters")
-        }}</UiButton>
-      </div>
-    </form>
-  </UiCard>
+    </div>
+    <UiNotice v-if="error" variant="warning" role="alert">{{ t(error) }}</UiNotice>
+  </form>
 </template>
+
+<style scoped>
+.invitation-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--neoverse-space-3);
+}
+.invitation-quick {
+  flex: 1 1 17rem;
+  min-inline-size: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--neoverse-space-3);
+}
+</style>

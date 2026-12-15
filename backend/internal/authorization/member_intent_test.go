@@ -1,6 +1,7 @@
 package authorization
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -33,6 +34,36 @@ func TestInvitationBindingRejectsDurationOverflowAndPrivateAuditText(t *testing.
 		}
 		if (Operation{Action: "bootstrap", UserID: draft.RequestID, Reason: "Approved", Operator: secret}).Valid() {
 			t.Fatal("accepted unsafe operator label")
+		}
+	}
+}
+
+func TestInvitationBatchSizeAndProofIsolation(t *testing.T) {
+	batch := InvitationBatch{TTLUS: 1, Reason: "Approved"}
+	if _, err := batch.prepare(); err != ErrInvalid {
+		t.Fatal("empty batch accepted")
+	}
+	for i := 1; i <= 21; i++ {
+		login := fmt.Sprintf("member-%d", i)
+		recipient := InvitationRecipient{Email: login + "@example.org", LoginName: login, DisplayName: "New member",
+			RequestID: fmt.Sprintf("2649dbe0-f334-48c9-a2eb-%012d", i)}
+		batch.Recipients = append(batch.Recipients, recipient)
+		decision, err := batch.prepare()
+		if i > 20 {
+			if err != ErrInvalid {
+				t.Fatal("batch above the documented limit was accepted")
+			}
+			continue
+		}
+		if err != nil || len(decision.batch) != i {
+			t.Fatalf("valid batch size %d was not preserved", i)
+		}
+		if i == 1 {
+			single, err := (InvitationDraft{Email: recipient.Email, LoginName: login, DisplayName: recipient.DisplayName,
+				RequestID: recipient.RequestID, TTLUS: batch.TTLUS, Reason: batch.Reason}).prepare()
+			if err != nil || single.binding == decision.binding {
+				t.Fatal("single and batch proofs must be distinct")
+			}
 		}
 	}
 }

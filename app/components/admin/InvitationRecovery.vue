@@ -7,18 +7,18 @@ import { useAdmin } from "~/features/admin/context";
 import { invitationsPath, recoveredInvitation } from "~/features/admin/invitation-records";
 import { useAdminQuery } from "~/features/admin/query";
 
-const props = defineProps<{ requestId: string }>();
+const props = defineProps<{ requestIds: string[] }>();
 const emit = defineEmits<{ dismiss: [] }>();
 const admin = useAdmin();
 const { t } = useSiteLocale();
 const { data, state, refresh } = useAdminQuery(
   () =>
     admin.can("invitation.read")
-      ? `${invitationsPath}?request_id=${encodeURIComponent(props.requestId)}`
+      ? `${invitationsPath}?${props.requestIds.length === 1 ? "request_id" : "request_ids"}=${encodeURIComponent(props.requestIds.join(","))}`
       : undefined,
-  (raw) => recoveredInvitation(raw, admin.actor.value),
+  (raw) => recoveredInvitation(raw, admin.actor.value, props.requestIds.length),
 );
-const row = computed(() => data.value?.invitations[0]);
+const active = computed(() => data.value?.invitations.some((row) => row.status === "active"));
 </script>
 
 <template>
@@ -30,17 +30,15 @@ const row = computed(() => data.value?.invitations[0]);
   >
     <h3>{{ t("adminInvitations.recovery") }}</h3>
     <InvitationReadState :state="state" @refresh="refresh" />
-    <template v-if="row">
-      <p class="invitation-match">
+    <template v-if="data?.invitations.length">
+      <p v-for="row in data.invitations" :key="row.id" class="invitation-match">
         <NuxtLink :to="{ path: '/admin/invitations', query: { id: row.id } }" no-prefetch
           >{{ row.login_name }} · {{ row.masked_email }}</NuxtLink
         >
         · {{ t(`adminInvitations.status.${row.status}`) }}
       </p>
       <p>
-        {{
-          t(row.status === "active" ? "adminInvitations.recovered" : "adminInvitations.inactive")
-        }}
+        {{ t(active ? "adminInvitations.recovered" : "adminInvitations.inactive") }}
       </p>
     </template>
     <p v-else-if="data">{{ t("adminInvitations.notConfirmed") }}</p>

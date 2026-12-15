@@ -175,6 +175,41 @@ func TestRevocationDoesNotReleaseCreationRequest(t *testing.T) {
 	}
 }
 
+func TestOppositeInvitationBatchOrdersSerialize(t *testing.T) {
+	ctx := t.Context()
+	pool := invitationDB(t)
+	first := invitation.BatchEntry{Input: invitation.CreateInput{Email: "a@example.org", LoginName: "z", DisplayName: "First", TTL: time.Hour}, RequestID: "80000000-0000-4000-a000-000000000001"}
+	last := invitation.BatchEntry{Input: invitation.CreateInput{Email: "b@example.org", LoginName: "y", DisplayName: "Last", TTL: time.Hour}, RequestID: "80000000-0000-4000-a000-000000000002"}
+	blocker, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocker.Rollback(ctx)
+	if err = invitation.LockKeys(ctx, blocker, first.Input.Email, first.Input.LoginName); err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 2)
+	for _, rows := range [][]invitation.BatchEntry{{first, last}, {last, first}} {
+		go func() {
+			results <- pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+				created, err := invitation.CreateBatchInTx(ctx, tx, rows)
+				if (err == nil && len(created) != 2) || (err != nil && len(created) != 0) {
+					t.Error("partial batch result")
+				}
+				return err
+			})
+		}()
+	}
+	waitForContenders(t, blocker, 2)
+	if err = blocker.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a, b := <-results, <-results
+	if !(a == nil && errors.Is(b, invitation.ErrConflict) || b == nil && errors.Is(a, invitation.ErrConflict)) {
+		t.Fatalf("expected one winner and one conflict, got %v and %v", a, b)
+	}
+}
+
 func TestConcurrentInvitationCreation(t *testing.T) {
 	pool := invitationDB(t)
 	store := invitation.NewStore(pool)

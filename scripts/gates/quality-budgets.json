@@ -7,8 +7,8 @@
   },
   "exceptions": {
     "backend/api/openapi.generated.ts": {
-      "ceiling": 5643,
-      "reason": "2026-12-14: The generated portal contract includes D1–D6 resources including the Activity Center, XCA Pulse check-in, Activity Pass/Passport, and activity admin/audit endpoints. Keep the single generated contract at its exact line count; remove the exception if generation returns under the hard limit."
+      "ceiling": 5725,
+      "reason": "2026-12-15: OpenAPI generates one portal contract for D1–D6, including batch invitation creation and reconciliation. Its exact length follows the schema and cannot be split by hand."
     },
     "app/features/intro/rendering/auditorium/intro-auditorium-pass.ts:createAuditoriumPass#1": {
       "ceiling": 106,

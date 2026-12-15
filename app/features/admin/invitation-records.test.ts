@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import { initialSelection, invitationSearch } from "./invitation-filters";
-import { captureCreation, captureRevocation, type InvitationDraft } from "./invitation-intent";
+import {
+  batchLimit,
+  captureBatch,
+  captureCreation,
+  captureRevocation,
+  type InvitationDraft,
+  parseRecipients,
+} from "./invitation-intent";
 import {
   type Invitation,
   invitationDetail,
@@ -37,6 +44,49 @@ test("review binds normalized identifiers, Unicode display name, exact lifetime 
   ] as const) {
     expect(captureCreation(actor, { ...draft, ttl, unit })?.target.ttl_us).toBe(expected);
   }
+});
+
+test("pasted spreadsheet and comma-separated rows keep original lines and share the reviewed settings", () => {
+  const text =
+    " A@Example.org \tAlpha\tDoe, Jane\r\n\r\nb@example.org，beta，陈雨\nc@example.org, C, Sam Lee";
+  const batch = captureBatch(actor, draft, text);
+  if (!batch) throw new Error("Expected a batch");
+  expect(batch.lines).toEqual([1, 3, 4]);
+  expect(batch.target.ttl_us).toBe(604800000000);
+  expect(batch.target.reason).toBe("Approved");
+  expect(
+    batch.target.recipients.map(({ email, login_name, display_name }) => [
+      email,
+      login_name,
+      display_name,
+    ]),
+  ).toEqual([
+    ["a@example.org", "alpha", "Doe, Jane"],
+    ["b@example.org", "beta", "陈雨"],
+    ["c@example.org", "c", "Sam Lee"],
+  ]);
+  expect(new Set(batch.target.recipients.map((row) => row.request_id)).size).toBe(3);
+  expect(Object.isFrozen(batch.target.recipients)).toBe(true);
+  expect(batch.target.recipients.every(Object.isFrozen)).toBe(true);
+  for (const changes of [{ reason: "token: test" }, { ttl: "0" }])
+    expect(captureBatch(actor, { ...draft, ...changes }, text)).toBeUndefined();
+});
+
+test("a batch rejects malformed, reserved, duplicated and excessive rows without silently dropping recipients", () => {
+  const text =
+    "a@b.c,abc,A\n\nA@B.C,def,B\nd@b.c,ABC,D\ne@b.c,guest,E\nf@b.c,f,\ninvalid,g,G\nextra,g,h,i";
+  expect(parseRecipients(text).issues).toEqual([
+    { line: 3, problem: "duplicateEmail" },
+    { line: 4, problem: "duplicateLogin" },
+    { line: 5, problem: "login" },
+    { line: 6, problem: "display" },
+    { line: 7, problem: "email" },
+    { line: 8, problem: "columns" },
+  ]);
+  const limit = Array.from({ length: batchLimit }, (_, i) => `m${i}@b.c,m${i},Member`).join("\n");
+  expect(captureBatch(actor, draft, limit)?.target.recipients).toHaveLength(20);
+  for (const invalid of ["\n ", text, `${limit}\nlast@b.c,last,Last`])
+    expect(captureBatch(actor, draft, invalid)).toBeUndefined();
 });
 
 test("an invalid D1 field or a sensitive reason cannot be reviewed", () => {
@@ -134,6 +184,13 @@ test("directory reads are masked and scoped to the selected invitation or own re
   expect(recoveredInvitation(page, id)).toBeUndefined();
   expect(recoveredInvitation({ ...page, invitations: [row, row] }, actor)).toBeUndefined();
   expect(recoveredInvitation({ ...page, next_cursor: "more" }, actor)).toBeUndefined();
+  const second = { ...row, id: actor, login_name: "second" };
+  const batch = { ...page, invitations: [row, second] };
+  expect(recoveredInvitation(batch, actor, 2)).toEqual(batch);
+  expect(recoveredInvitation(page, actor, 2)).toBeUndefined();
+  expect(
+    recoveredInvitation({ ...page, invitations: [row, { ...second, creator_id: id }] }, actor, 2),
+  ).toBeUndefined();
 });
 
 test("only an active invitation can be revoked, with an explicit safe reason", () => {

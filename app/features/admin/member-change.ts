@@ -19,6 +19,7 @@ type Browser = Pick<PasskeyBrowser, "get" | "supported">;
 type DepartmentWrite = components["schemas"]["MemberDepartmentWrite"];
 type WriteBody =
   | components["schemas"]["InvitationCreateRequest"]
+  | components["schemas"]["InvitationBatchRequest"]
   | components["schemas"]["InvitationRevokeRequest"]
   | components["schemas"]["MemberStatusWrite"]
   | (Omit<DepartmentWrite, "departments"> & {
@@ -83,11 +84,17 @@ export abstract class SensitiveChange<I extends { readonly actor: string }, T = 
     return result.value;
   }
 
-  protected async write(method: "PUT" | "POST" | "DELETE", path: string, body: WriteBody) {
+  protected async write(
+    method: "PUT" | "POST" | "DELETE",
+    path: string,
+    body: WriteBody,
+    onConflict?: (data: unknown) => void,
+  ) {
     this.check();
     const dispatch: Fetcher = (url, init) => this.request(url, { ...init, method });
     this.dispatched = true;
     const reply = await send(dispatch, path, body, this.controller.signal, 12_000);
+    if (reply?.response.status === 409) onConflict?.(reply.body);
     ensureStatus(reply, method === "POST" ? 201 : 204, true);
     return reply?.body;
   }

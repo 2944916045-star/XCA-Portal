@@ -53,10 +53,17 @@ type CreateInput struct {
 // LockKeys serializes invitation creation and activation for matching identities.
 // LockKeys 对匹配身份的邀请创建和激活进行串行化。
 func LockKeys(ctx context.Context, tx pgx.Tx, email, login string) error {
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('xca-invitation-email:' || $1, 0))`, email); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('xca-invitation-login:' || $1, 0))`, login)
+	return lockIdentities(ctx, tx, []string{email}, []string{login}, nil)
+}
+
+// Acquire all email locks before login and request locks, independently of the submitted order.
+// 不论名单顺序如何，都按邮箱、登录名和请求编号的顺序分组加锁。
+func lockIdentities(ctx context.Context, tx pgx.Tx, emails, logins, requests []string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended(k, 0)) FROM (
+        SELECT 'xca-invitation-email:' || unnest($1::text[]) AS k
+        UNION ALL SELECT 'xca-invitation-login:' || unnest($2::text[])
+        UNION ALL SELECT 'xca-invitation-request:' || unnest($3::text[])
+    ) keys ORDER BY k COLLATE "C"`, emails, logins, requests)
 	return err
 }
 
@@ -107,6 +114,25 @@ func insert(ctx context.Context, tx pgx.Tx, input CreateInput, requestID *string
 	if err := LockKeys(ctx, tx, input.Email, input.LoginName); err != nil {
 		return Invitation{}, "", err
 	}
+	if err := releaseExpired(ctx, tx, []string{input.Email}, []string{input.LoginName}); err != nil {
+		return Invitation{}, "", err
+	}
+	return insertLocked(ctx, tx, input, requestID)
+}
+
+// One stable row order also covers old invitations matching different recipients in a batch.
+// 同一批的邮箱和登录名可能命中不同的旧邀请，统一按邀请编号加锁。
+func releaseExpired(ctx context.Context, tx pgx.Tx, emails, logins []string) error {
+	_, err := tx.Exec(ctx, `WITH locked AS (
+        SELECT id, expires_at FROM invitations WHERE active_slot AND (email = ANY($1::text[]) OR login_name = ANY($2::text[]))
+        ORDER BY id FOR UPDATE
+    )
+    UPDATE invitations i SET active_slot = false FROM locked
+    WHERE i.id = locked.id AND locked.expires_at <= clock_timestamp()`, emails, logins)
+	return err
+}
+
+func insertLocked(ctx context.Context, tx pgx.Tx, input CreateInput, requestID *string) (Invitation, string, error) {
 	var registered bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE email = $1 OR login_name = $2)`,
 		input.Email, input.LoginName).Scan(&registered); err != nil {
@@ -114,16 +140,6 @@ func insert(ctx context.Context, tx pgx.Tx, input CreateInput, requestID *string
 	}
 	if registered {
 		return Invitation{}, "", ErrConflict
-	}
-	// The two identifiers may hold different slots, so lock them in a stable order before checking expiry.
-	// 邮箱和登录名可能分别占用不同邀请，先按固定顺序加锁再检查有效期。
-	if _, err := tx.Exec(ctx, `WITH locked AS (
-			SELECT id, expires_at FROM invitations WHERE active_slot AND (email = $1 OR login_name = $2)
-			ORDER BY id FOR UPDATE
-		)
-		UPDATE invitations i SET active_slot = false FROM locked
-		WHERE i.id = locked.id AND locked.expires_at <= clock_timestamp()`, input.Email, input.LoginName); err != nil {
-		return Invitation{}, "", err
 	}
 	var random [32]byte
 	if _, err := rand.Read(random[:]); err != nil {

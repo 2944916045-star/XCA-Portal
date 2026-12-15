@@ -11,6 +11,7 @@ import (
 
 type InvitationFilter struct {
 	Status, CreatorID, RequestID, From, To, Cursor string
+	RequestIDs                                     []string
 	Limit                                          int
 }
 
@@ -73,8 +74,13 @@ func (d domainRead) Invitation(id string) (AdminInvitation, error) {
 }
 
 func (f InvitationFilter) window() (auditWindow, error) {
-	if f.Limit < 1 || f.Limit > 50 {
+	if f.Limit < 1 || f.Limit > 50 || len(f.RequestIDs) > invitation.MaxBatchSize || (f.RequestID != "" && f.RequestIDs != nil) {
 		return auditWindow{}, ErrInvalid
+	}
+	for _, id := range f.RequestIDs {
+		if _, valid := canonicalID(id); !valid {
+			return auditWindow{}, ErrInvalid
+		}
 	}
 	for _, id := range []string{f.CreatorID, f.RequestID} {
 		if id != "" {
@@ -97,13 +103,17 @@ func (d domainRead) Invitations(f InvitationFilter) (InvitationPage, error) {
 		if err != nil {
 			return err
 		}
+		ids := f.RequestIDs
+		if f.RequestID != "" {
+			ids = []string{f.RequestID}
+		}
 		rows, err := tx.Query(ctx, invitationSelect+`
 			WHERE ($1='' OR (`+invitation.StatusSQL+`)=$1)
 			AND ($2='' OR a.actor_id=NULLIF($2,'')::uuid)
-			AND ($3='' OR (i.request_id=NULLIF($3,'')::uuid AND a.actor_id=$4))
+			AND ($3::text[] IS NULL OR (i.request_id=ANY($3::text[]::uuid[]) AND a.actor_id=$4))
 			AND ($5::timestamptz IS NULL OR i.created_at >= $5) AND ($6::timestamptz IS NULL OR i.created_at <= $6)
 			AND ($7::timestamptz IS NULL OR (i.created_at,i.id)<($7,NULLIF($8,'')::uuid))
-			ORDER BY i.created_at DESC,i.id DESC LIMIT $9`, f.Status, f.CreatorID, f.RequestID, d.lease.actor,
+			ORDER BY i.created_at DESC,i.id DESC LIMIT $9`, f.Status, f.CreatorID, ids, d.lease.actor,
 			w.from, w.to, w.cursorAt, w.cursorID, f.Limit+1)
 		if err != nil {
 			return ErrUnavailable
