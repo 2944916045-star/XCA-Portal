@@ -417,9 +417,9 @@ test("account security keeps passkey and role details clear over a changing back
 
   const status = page.getByTestId("account-passkey-status");
   await expect(status).toContainText(/本站未启用通行密钥管理|Passkey management is disabled/);
-  const badge = page.getByTestId("account-permissions").locator(".account-role-list__badge");
-  await expect(badge).toBeVisible();
-  await expect(badge).toHaveCSS("backdrop-filter", "none");
+  const role = page.getByTestId("account-permissions").getByRole("listitem");
+  await expect(role).toContainText(/内容管理员|Content administrator/);
+  await expect(role).toHaveCSS("backdrop-filter", "none");
   await status.scrollIntoViewIfNeeded();
   const gap = await status.evaluate((el) => {
     const { x, y } = el.getBoundingClientRect();

@@ -10,7 +10,7 @@ const { t } = useSiteLocale();
 
 <template>
   <div class="admin-actions">
-    <span role="status">
+    <span role="status" class="read-status">
       <template v-if="state === 'loading'">{{ t("adminRoles.loading") }}</template>
       <template v-else-if="state === 'error'">{{ t("adminRoles.readError") }}</template>
       <template v-else-if="state === 'denied'">{{ t("accountPermissions.denied") }}</template>
@@ -38,3 +38,9 @@ const { t } = useSiteLocale();
     >
   </div>
 </template>
+
+<style scoped>
+.read-status:empty {
+  display: none;
+}
+</style>

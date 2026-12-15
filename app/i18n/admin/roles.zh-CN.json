@@ -1,6 +1,8 @@
 {
   "adminRoles.paging": "切换记录页",
   "adminRoles.catalog": "角色目录",
+  "adminRoles.bundles": "角色组合",
+  "adminRoles.bundleHint": "活动管理员和内容管理员可单独授予。只有全局管理员可以分配角色。",
   "adminRoles.preset": "角色或角色组",
   "adminRoles.candidates": "可授予角色的成员",
   "adminRoles.searchLabel": "按登录名、显示名称或完整账户 UUID 查找",

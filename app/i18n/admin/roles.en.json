@@ -1,6 +1,8 @@
 {
   "adminRoles.paging": "Browse record pages",
   "adminRoles.catalog": "Role catalog",
+  "adminRoles.bundles": "Role bundles",
+  "adminRoles.bundleHint": "Activity and content roles can be granted individually. Only global administrators can assign roles.",
   "adminRoles.preset": "Role or bundle",
   "adminRoles.candidates": "Eligible members",
   "adminRoles.searchLabel": "Search by login name, display name or full account UUID",

@@ -22,7 +22,7 @@ const { t } = useSiteLocale();
           :title="t('accountCenter.accountStatus')"
           size="sm"
         >
-          {{ t(`accountCenter.${info.account.status}`) }}
+          {{ t(`accountCenter.account.${info.account.status}`) }}
         </UiBadge>
       </div>
       <p class="account-identity__handle">@{{ info.account.login_name }}</p>

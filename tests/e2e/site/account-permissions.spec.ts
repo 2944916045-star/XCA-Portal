@@ -61,14 +61,110 @@ test("the account panel hides incomplete role-management grants and displays all
   complete = true;
   await panel.getByRole("button", { name: /重试|Try again/ }).click();
   await expect(panel.getByRole("listitem")).toHaveCount(3);
+  await expect(panel).toContainText(/全局管理员|Global administrator/);
+  await expect(panel).not.toContainText(/运营管理员|Operations administrator/);
   await expect(panel).toContainText(/角色管理员|Role administrator/);
   await expect(panel).toContainText(/内容管理员|Content administrator/);
   await expect(panel).toContainText(/活动管理员|Activity administrator/);
   await expect(page.getByTestId("account-admin-entry")).toHaveCount(1);
+  await test.info().attach("global-permissions", {
+    body: await panel.screenshot({ animations: "disabled" }),
+    contentType: "image/png",
+  });
   complete = false;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(panel.getByRole("status")).toHaveAttribute("data-state", "unavailable");
   await expect(page.getByTestId("account-admin-entry")).toHaveCount(0);
+});
+
+test("effective roles form one summary regardless of grant order, separate from membership", async ({
+  page,
+  context,
+}) => {
+  await installAccountFixture(context);
+  await context.route("**/api/v1/account/permissions", (route) =>
+    route.fulfill({
+      json: {
+        user_id: member.account.id,
+        roles: ["membership_admin", "activity_admin"].map((role) => ({
+          role,
+          scope: { type: "global" },
+        })),
+        permissions: [...membershipPermissions, ...activityPermissions],
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await openAccount(page);
+  const panel = page.getByTestId("account-permissions");
+  await expect(page.getByTestId("account-identity")).toContainText("账号已启用");
+  await expect(page.getByTestId("account-overview")).toContainText("在籍成员");
+  await expect(panel).toContainText("运营管理员");
+  await expect(panel).not.toContainText(/全局管理员|角色管理员/);
+  await expect(panel.getByRole("listitem")).toHaveCount(2);
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await test.info().attach("operations-permissions", {
+    body: await panel.screenshot({ animations: "disabled" }),
+    contentType: "image/png",
+  });
+  await context.addCookies([{ name: "xca-locale", value: "en", url: page.url() }]);
+  await page.reload();
+  await expect(page.getByTestId("account-identity")).toContainText("Account enabled");
+  await expect(panel).toContainText("Operations administrator");
+  await expect(panel).toContainText("Includes 2 roles");
+});
+
+test("the role catalog explains grant bundles without treating them as extra assignments", async ({
+  page,
+  context,
+}) => {
+  await installAccountFixture(context);
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  const permissions = roleSnapshot(true);
+  await context.route("**/api/v1/account/permissions", (route) =>
+    route.fulfill({ json: permissions }),
+  );
+  await context.route("**/api/v1/admin/overview", (route) =>
+    route.fulfill({ json: { rbac: { total: 3, effective: 3, revoked: 0, recent: [] } } }),
+  );
+  const grants = {
+    membership_admin: membershipPermissions,
+    access_admin: accessPermissions,
+    activity_admin: activityPermissions,
+  };
+  await context.route("**/api/v1/rbac/roles", (route) =>
+    route.fulfill({
+      json: {
+        roles: Object.entries(grants).map(([role, permissions]) => ({
+          role,
+          permissions,
+          scope: { type: "global" },
+          web_delegable: role !== "access_admin",
+          requires_active_member: true,
+        })),
+      },
+    }),
+  );
+  await page.goto("/admin");
+  const catalog = page.getByRole("region", { name: "角色目录" });
+  await expect(catalog.getByRole("listitem")).toHaveCount(3);
+  const combinations = catalog.getByRole("region", { name: "角色组合" });
+  const operations = combinations.getByText("运营管理员", { exact: true }).locator("+ dd");
+  await expect(operations).toContainText("活动管理员");
+  await expect(operations).toContainText("内容管理员");
+  await expect(operations).not.toContainText("角色管理员");
+  await expect(combinations.getByText("全局管理员", { exact: true }).locator("+ dd")).toContainText(
+    "角色管理员",
+  );
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 812 });
+    expect(await catalog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await test.info().attach(`role-catalog-${width}`, {
+      body: await catalog.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+  }
 });
 
 test("mobile role grants show only two individual roles and two bundles, with no OTP for global access", async ({
@@ -167,6 +263,9 @@ test("account center reloads effective roles after an invalidation event without
   const panel = page.getByTestId("account-permissions");
   await expect(panel).toContainText(/内容管理员|Content administrator/);
   await expect(panel).toContainText(/成员审计记录|membership audit records/);
+  await expect(panel).not.toContainText(
+    /运营管理员|全局管理员|Operations administrator|Global administrator/,
+  );
   const admin = page.getByTestId("account-admin-entry");
   await expect(admin).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(

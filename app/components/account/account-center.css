@@ -148,30 +148,6 @@
   overflow-wrap: anywhere;
 }
 
-.account-role-list {
-  display: grid;
-  gap: var(--neoverse-space-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.account-role-list li {
-  max-inline-size: 38rem;
-  display: grid;
-  justify-items: start;
-  gap: var(--neoverse-space-1);
-}
-
-.account-role-list__badge {
-  --neoverse-badge-backdrop-filter: none;
-}
-
-.account-role-list span {
-  color: var(--neoverse-color-text-secondary);
-  line-height: var(--neoverse-line-height-relaxed);
-}
-
 .account-actions {
   display: flex;
   flex-wrap: wrap;
@@ -179,8 +155,8 @@
   gap: var(--neoverse-space-3);
 }
 
-/* Keep the security panel and its role badges off the backdrop to avoid repaint bands.
-   账号安全面板与权限徽章都不采样背景，避免重绘时在文字上方留下横带。 */
+/* Keep the security panel off the backdrop to avoid repaint bands.
+   账号安全面板不采样背景，避免重绘时在文字上方留下横带。 */
 .account-overview > .account-panel--wide {
   --neoverse-material-filter: none;
   --neoverse-material-background: var(--neoverse-material-background-fallback);
