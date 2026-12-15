@@ -73,7 +73,9 @@
   grid-template-columns: minmax(0, 1fr) var(--overlap) minmax(0, 1fr);
   align-items: start;
   min-inline-size: 0;
-  margin-block-end: var(--neoverse-space-6);
+  /* Reserve space for the tilted cards in proportion to the artwork grid.
+     为倾斜卡片预留随插画网格宽度变化的空间。 */
+  margin-block-end: max(var(--neoverse-space-6), calc(var(--overlap) / 2));
   z-index: var(--neoverse-layout-layer-raised);
   pointer-events: none;
 }

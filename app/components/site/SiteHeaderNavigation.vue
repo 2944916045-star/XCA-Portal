@@ -120,6 +120,7 @@ async function handleClick(event: MouseEvent) {
     :ref="bindRegion"
     class="site-navigation"
     :class="{ 'site-navigation--dock': docked }"
+    :style="{ '--xca-dock-max-tabs': SITE.navigation.length + 1 }"
     :data-xca-locale="docked ? locale : undefined"
     :data-xca-account="docked ? (account ? 'member' : 'guest') : undefined"
     :aria-label="t('nav.label')"

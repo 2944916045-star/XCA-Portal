@@ -1,5 +1,5 @@
 ---
 locale: zh-CN
 title: 创意大厅
-description: XCA作品展
+description: 学社成员的创意作品
 ---

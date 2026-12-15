@@ -16,10 +16,10 @@ test("the mobile dock only adds the account tab for a member and keeps the share
   const dock = page.locator(".site-navigation--dock");
   const list = dock.getByRole("tablist");
   const tabs = list.getByRole("tab");
-  const publicTabs = ["门户首页", "活动中心", "关于学社"];
+  const publicTabs = ["门户首页", "活动中心", "创意大厅", "关于学社"];
   await expect(tabs).toHaveText(publicTabs);
   const guestWidth = (await list.boundingBox())?.width ?? 0;
-  expect(guestWidth).toBeLessThanOrEqual(250);
+  await expect(list).toBeInViewport({ ratio: 1 });
 
   fixture.account = member;
   const resized = await list.evaluate(async (node) => {
@@ -73,6 +73,7 @@ test("the mobile dock only adds the account tab for a member and keeps the share
 
   await page.setViewportSize({ width: 320, height: 844 });
   await expect(list).toBeInViewport({ ratio: 1 });
+  await expect(tabs.last()).toBeInViewport({ ratio: 1 });
   await tabs.last().click();
   await expect(page).toHaveURL(/\/account$/);
   await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
@@ -251,7 +252,7 @@ test("touch-drag moves the shared Dock slider before opening the destination on 
     type: "touchStart",
     touchPoints: [{ x: startX, y }],
   });
-  for (const step of [0.2, 0.5, 0.8]) {
+  for (const step of [0.2, 0.5, 0.8, 1]) {
     await cdp.send("Input.dispatchTouchEvent", {
       type: "touchMove",
       touchPoints: [{ x: startX + (endX - startX) * step, y }],

@@ -38,7 +38,7 @@ async function seedSubmissions(page: Page) {
 
 test("the hall has localized SSR content and no terminal", async ({ request }) => {
   for (const [locale, title, subtitle] of [
-    ["zh-CN", "创意大厅", "XCA作品展"],
+    ["zh-CN", "创意大厅", "学社成员的创意作品"],
     ["en", "Showcase", "Projects by XCA members"],
   ]) {
     const response = await request.get("/showcase", {
@@ -71,7 +71,6 @@ for (const width of [1440, 390]) {
   test(`pending hall content preserves the first row layout at ${width}px`, async ({ page }) => {
     await seedSubmissions(page);
     await page.setViewportSize({ width, height: 900 });
-    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto("/about");
     await waitForPortal(page);
     await expect(page.getByRole("heading", { level: 1, name: "关于我们" })).toBeVisible();
@@ -456,6 +455,10 @@ test("the pixel illustrations overlap without acting as project links", async ({
   const intro = page.locator(".vibe-hall__intro");
   const showcase = intro.locator(".vibe-hall__showcase");
   const placard = intro.locator(".vibe-hall__placard");
+  await expect(showcase.locator('.vibe-hall__cover[data-neoverse-reveal="visible"]')).toHaveCount(
+    2,
+  );
+  await page.evaluate(() => document.fonts.ready);
   await expect(showcase).toHaveAttribute("aria-hidden", "true");
   await expect(showcase.locator("button, a, [tabindex]")).toHaveCount(0);
   await expect(showcase).toHaveText("");
