@@ -4,12 +4,14 @@ import { useRoute } from "vue-router";
 import SiteFooter from "~/components/site/SiteFooter.vue";
 import SiteHeader from "~/components/site/SiteHeader.vue";
 import { SITE } from "~/config/site";
+import VibeBackdrop from "~/features/vibe-hall/VibeBackdrop.vue";
 
 const route = useRoute();
 </script>
 
 <template>
   <div class="site-shell" :class="{ 'site-shell--home': route.path === SITE.routes.home }">
+    <VibeBackdrop v-if="route.path === SITE.routes.vibe || route.path === SITE.routes.vibeSubmit" />
     <SiteHeader />
     <main id="main-content" class="site-main">
       <slot />

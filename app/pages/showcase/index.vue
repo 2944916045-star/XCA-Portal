@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { presenceTransitionName } from "@neoverse-ui/motion";
 import { presence, UiButton, UiEmptyState } from "@neoverse-ui/vue";
-import AboutBackdrop from "~/components/about/AboutBackdrop.vue";
 import "~/features/vibe-hall/vibe-hall-layout.css";
 import { useVibeContent } from "~/features/vibe-hall/useVibeContent";
 import VibeHall from "~/features/vibe-hall/VibeHall.vue";
@@ -29,11 +28,9 @@ useSeoMeta({
 <template>
   <section
     class="vibe-hall-frame"
-    data-neoverse-glass-occlusion="surfaces"
     :aria-label="t(showSkeleton ? 'vibe.loading' : 'nav.vibe')"
     :aria-busy="showSkeleton"
   >
-    <AboutBackdrop composition="exhibition" />
     <VibeHallSkeleton v-if="showSkeleton" />
     <div v-else-if="!page" class="page-container vibe-hall-fallback">
       <h1>{{ t("nav.vibe") }}</h1>
@@ -48,7 +45,6 @@ useSeoMeta({
         v-if="page && data"
         v-bind="presence('rise')"
         :page="page"
-        :editions="data.editions"
         :catalogue="data.catalogue"
       />
     </Transition>
@@ -59,7 +55,6 @@ useSeoMeta({
 .vibe-hall-frame {
   position: relative;
   overflow-x: clip;
-  background-color: var(--neoverse-color-surface-canvas);
 }
 
 .vibe-hall-fallback {

@@ -20,34 +20,10 @@ export interface LegalDocument extends DocumentContent {
   status: "draft" | "effective";
 }
 
-interface VibeProjectText {
-  description: string;
-  details: string;
-  tags: string[];
-}
-
-export interface VibeHallDocument extends DocumentContent {
-  projects: Record<string, VibeProjectText>;
-}
-
-export const vibeThumbnailTones = ["blue", "mint", "rose", "violet", "cyan", "amber"] as const;
-export type VibeThumbnailTone = (typeof vibeThumbnailTones)[number];
+export type VibeHallDocument = Pick<DocumentContent, "locale" | "title" | "description">;
 
 export interface VibeCatalogue {
   categories: { id: string; labels: Record<DocumentContent["locale"], string> }[];
-  projects: {
-    id: string;
-    name: string;
-    author: string;
-    category: string;
-    tools: string[];
-    thumbnail?: string;
-    thumbnailTone?: VibeThumbnailTone;
-    featuredThumbnail?: string;
-    demo?: "atlas" | "training" | "focus";
-    source?: string;
-  }[];
-  discussion?: number;
 }
 
 export interface VibeHallContent {

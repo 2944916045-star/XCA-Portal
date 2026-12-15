@@ -11,7 +11,17 @@ const { t } = useSiteLocale();
 
 <template>
   <UiCard as="article" class="vibe-project">
-    <ProjectThumbnail :src="project.thumbnail" :tone="project.thumbnailTone" lazy />
+    <UiButton
+      class="vibe-project__preview"
+      variant="ghost"
+      surface="none"
+      stretch
+      aria-haspopup="dialog"
+      :aria-label="t('vibe.openDetails', { name: project.name })"
+      @click="$emit('details')"
+    >
+      <ProjectThumbnail :src="project.thumbnail" lazy />
+    </UiButton>
     <div class="vibe-project__copy">
       <h3 class="vibe-project__title">{{ project.name }}</h3>
       <p class="vibe-project__secondary">{{ project.description }}</p>
@@ -28,6 +38,7 @@ const { t } = useSiteLocale();
     <UiButton
       size="sm"
       variant="secondary"
+      aria-haspopup="dialog"
       :aria-label="t('vibe.namedDetails', { name: project.name })"
       @click="$emit('details')"
     >

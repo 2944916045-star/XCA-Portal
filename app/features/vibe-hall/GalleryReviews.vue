@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { UiBadge, UiButton, UiCard, UiDisclosure, UiNotice } from "@neoverse-ui/vue";
+import { UiBadge, UiButton, UiDisclosure, UiNotice } from "@neoverse-ui/vue";
 import { onMounted, ref, shallowRef } from "vue";
 import {
   type Decision,
@@ -53,7 +53,15 @@ async function decide(id: string, decision: Decision) {
 </script>
 
 <template>
-  <UiDisclosure :summary="t('vibe.reviewQueue', { count: pending.length })">
+  <UiDisclosure :summary="t('vibe.reviewQueue')">
+    <template #summary>
+      <span class="gallery-review__row">
+        {{ t("vibe.reviewQueue") }}
+        <UiBadge size="sm" :variant="pending.length ? 'warning' : 'neutral'">
+          {{ t("vibe.pendingCount", { count: pending.length }) }}
+        </UiBadge>
+      </span>
+    </template>
     <div class="gallery-reviews">
       <UiNotice v-if="failed" variant="warning">{{ t("vibe.reviewFailed") }}</UiNotice>
       <div>
@@ -61,49 +69,56 @@ async function decide(id: string, decision: Decision) {
           t("vibe.refresh")
         }}</UiButton>
       </div>
-      <UiCard
+      <UiDisclosure
         v-for="item in [...pending, ...published]"
-        :key="item.id"
-        as="article"
-        class="gallery-review"
+        :key="`${item.id}:${item.status}`"
+        :summary="item.name"
       >
-        <div class="gallery-review__actions">
-          <h3>{{ item.name }} · {{ item.author }}</h3>
-          <UiBadge>{{ t(`vibe.status.${item.status}`) }}</UiBadge>
-          <UiBadge>{{ labels.get(item.category) }}</UiBadge>
-        </div>
-        <p>{{ item.version }} · {{ item.releaseDate }}</p>
-        <div v-if="item.thumbnail" class="gallery-review__image">
-          <ProjectThumbnail :src="item.thumbnail" :alt="t('vibe.thumbnail')" />
-        </div>
-        <p>{{ item.description }}</p>
-        <ProjectTags :tags="item.tags" />
-        <ProjectPublication :project="item" link />
-        <ProjectField
-          :model-value="reasons[item.id] ?? ''"
-          @update:model-value="reasons[item.id] = $event"
-          :label="t('vibe.reason')"
-          :rows="2"
-          :max-length="500"
-        />
-        <div class="gallery-review__actions">
-          <UiButton
-            v-if="item.status === 'pending'"
-            :disabled="busy"
-            @click="decide(item.id, 'approved')"
-            >{{
-              t("vibe.approve")
-            }}</UiButton
-          >
-          <UiButton
-            variant="secondary"
-            :disabled="busy || !reasons[item.id]?.trim()"
-            @click="decide(item.id, item.status === 'pending' ? 'rejected' : 'withdrawn')"
-          >
-            {{ t(item.status === "pending" ? "vibe.reject" : "vibe.withdraw") }}
-          </UiButton>
-        </div>
-      </UiCard>
+        <template #summary>
+          <span class="gallery-review__row">
+            <span>{{ item.name }}</span>
+            <UiBadge :variant="item.status === 'pending' ? 'warning' : 'success'">
+              {{ t(`vibe.status.${item.status}`) }}
+            </UiBadge>
+          </span>
+        </template>
+        <article class="gallery-review">
+          <div class="gallery-review__row">
+            <span>{{ t("vibe.author") }} · {{ item.author }}</span>
+            <UiBadge>{{ labels.get(item.category) }}</UiBadge>
+          </div>
+          <p>{{ item.version }} · {{ item.releaseDate }}</p>
+          <div v-if="item.thumbnail" class="gallery-review__image">
+            <ProjectThumbnail :src="item.thumbnail" :alt="t('vibe.thumbnail')" />
+          </div>
+          <p>{{ item.description }}</p>
+          <ProjectTags :tags="item.tags" />
+          <ProjectPublication :project="item" link />
+          <ProjectField
+            :model-value="reasons[item.id] ?? ''"
+            @update:model-value="reasons[item.id] = $event"
+            :label="t('vibe.reason')"
+            :rows="2"
+            :max-length="500"
+          />
+          <div class="gallery-review__row">
+            <UiButton
+              v-if="item.status === 'pending'"
+              :disabled="busy"
+              @click="decide(item.id, 'approved')"
+            >
+              {{ t("vibe.approve") }}
+            </UiButton>
+            <UiButton
+              variant="secondary"
+              :disabled="busy || !reasons[item.id]?.trim()"
+              @click="decide(item.id, item.status === 'pending' ? 'rejected' : 'withdrawn')"
+            >
+              {{ t(item.status === "pending" ? "vibe.reject" : "vibe.withdraw") }}
+            </UiButton>
+          </div>
+        </article>
+      </UiDisclosure>
     </div>
   </UiDisclosure>
 </template>
@@ -116,7 +131,7 @@ async function decide(id: string, decision: Decision) {
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
-.gallery-review__actions {
+.gallery-review__row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

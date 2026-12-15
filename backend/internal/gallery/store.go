@@ -19,6 +19,8 @@ type Access struct {
 	CanReview bool `json:"canReview"`
 }
 
+func (a Access) CanSubmit() bool { return a.Member || a.CanReview }
+
 func (s *Store) Access(ctx context.Context, user string) (Access, error) {
 	var a Access
 	err := s.pool.QueryRow(ctx, `SELECT is_member, can_review FROM gallery.access WHERE user_id=$1`, user).Scan(&a.Member, &a.CanReview)
@@ -36,7 +38,7 @@ func (s *Store) Submit(ctx context.Context, user string, input Submission) (stri
 	// 仅当投稿人和内容均一致时，重试才会返回已有记录。
 	var id string
 	err := s.pool.QueryRow(ctx, `INSERT INTO gallery.projects (author_id,request_id,content)
- SELECT user_id,$2,$3::jsonb FROM gallery.access WHERE user_id=$1 AND is_member
+ SELECT user_id,$2,$3::jsonb FROM gallery.access WHERE user_id=$1 AND (is_member OR can_review)
  ON CONFLICT (author_id,request_id) DO NOTHING RETURNING id::text`, user, input.RequestID, input.Project).Scan(&id)
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return id, err
@@ -45,7 +47,7 @@ func (s *Store) Submit(ctx context.Context, user string, input Submission) (stri
 	if err != nil {
 		return "", err
 	}
-	if !a.Member {
+	if !a.CanSubmit() {
 		return "", ErrForbidden
 	}
 	err = s.pool.QueryRow(ctx, `SELECT id::text FROM gallery.projects WHERE author_id=$1 AND request_id=$2 AND content=$3::jsonb`, user, input.RequestID, input.Project).Scan(&id)

@@ -159,6 +159,35 @@ test("header theme changes crossfade the whole page using shared motion", async 
   }
 });
 
+test("showcase artwork changes palette under the shared theme reveal", async ({ page }) => {
+  await openLightPage(page, "/showcase");
+  const artwork = page.locator(".vibe-hall__showcase");
+  const images = artwork.locator("img:visible");
+  await expect(images.first()).toHaveAttribute("src", /pixel-prompt-light\.svg$/);
+  await artwork
+    .locator("img")
+    .evaluateAll((items) => Promise.all(items.map((item) => (item as HTMLImageElement).decode())));
+  for (const [label, theme, suffix] of [
+    ["深色", "dark", ""],
+    ["浅色", "light", "-light"],
+  ] as const) {
+    await page.getByRole("radio", { name: label, exact: true }).click();
+    await settled(page, theme);
+    const transition = await latestTransition(page);
+    expect(transition.appearanceMotion).toBe("theme-reveal");
+    expect(transition.maskImages.some((mask) => mask.includes("radial-gradient"))).toBe(true);
+    await expect(images).toHaveCount(2);
+    await expect(images.first()).toHaveAttribute(
+      "src",
+      `/vibe-thumbnails/pixel-prompt${suffix}.svg`,
+    );
+    await expect(images.last()).toHaveAttribute(
+      "src",
+      `/vibe-thumbnails/pixel-pointer${suffix}.svg`,
+    );
+  }
+});
+
 async function pinThemeReveal(page: Page) {
   await page.evaluate(() => {
     const start = document.startViewTransition.bind(document);

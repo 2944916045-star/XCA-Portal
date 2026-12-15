@@ -8,6 +8,7 @@ import {
   UiInput,
   UiNotice,
   UiSkeleton,
+  UiSurface,
 } from "@neoverse-ui/vue";
 import { computed, nextTick, reactive, ref, useId, useTemplateRef } from "vue";
 import { NuxtLink } from "#components";
@@ -33,7 +34,7 @@ const props = defineProps<{ categories: readonly ProjectCategory[] }>();
 const { locale, t } = useSiteLocale();
 const localReview = useVibeLocalReview();
 const { mine, state, refresh } = useGalleryAccount(localReview);
-const canSubmit = computed(() => localReview || mine.value?.member);
+const canSubmit = computed(() => localReview || mine.value?.member || mine.value?.canReview);
 let requestId = "";
 let lastContent = "";
 const limits = {
@@ -67,7 +68,6 @@ const tagsId = useId();
 const tagDraft = ref("");
 const thumbnailId = useId();
 const previewId = useId();
-const formElement = useTemplateRef<HTMLFormElement>("formElement");
 const tagField = useTemplateRef<HTMLDivElement>("tagField");
 const fileInput = useTemplateRef<HTMLInputElement>("fileInput");
 const {
@@ -165,7 +165,7 @@ function warningFor(field: RequiredField) {
   return key ? t(key) : undefined;
 }
 
-async function submit() {
+async function submit(event: SubmitEvent) {
   if (!canSubmit.value || saving.value || saved.value || imagePending.value || imageError.value)
     return;
   saveFailed.value = false;
@@ -174,8 +174,11 @@ async function submit() {
   const field = (Object.keys(errors) as RequiredField[]).find((key) => errors[key]);
   invalidField.value = field;
   if (field) {
+    const formElement = event.currentTarget;
     await nextTick();
-    formElement.value?.querySelector<HTMLElement>(`[data-vibe-field="${field}"]`)?.focus();
+    if (formElement instanceof HTMLFormElement) {
+      formElement.querySelector<HTMLElement>(`[data-vibe-field="${field}"]`)?.focus();
+    }
     return;
   }
   saving.value = true;
@@ -239,8 +242,14 @@ async function submit() {
         <UiButton variant="ghost" size="sm" @click="refresh">{{ t("vibe.retry") }}</UiButton>
       </UiNotice>
       <template v-else-if="mine">
-        <UiNotice v-if="!mine.member && !mine.canReview">{{ t("vibe.membersOnly") }}</UiNotice>
+        <UiNotice v-if="!canSubmit">{{ t("vibe.membersOnly") }}</UiNotice>
         <UiDisclosure :summary="t('vibe.mine')" :open="saved">
+          <template #summary>
+            <span class="vibe-submission__summary">
+              {{ t("vibe.mine") }}
+              <UiBadge size="sm" variant="info">{{ mine.projects.length }}</UiBadge>
+            </span>
+          </template>
           <div class="vibe-submission__section">
             <div>
               <UiButton size="sm" variant="ghost" @click="refresh">{{
@@ -259,8 +268,10 @@ async function submit() {
       </template>
     </section>
     <div v-if="canSubmit && !saved" class="vibe-submission__layout">
-      <form
-        ref="formElement"
+      <UiSurface
+        as="form"
+        surface="glass-elevated"
+        class="vibe-submission__form"
         :aria-label="t('vibe.projectInformation')"
         novalidate
         @submit.prevent="submit"
@@ -463,7 +474,7 @@ async function submit() {
             {{ t(saving ? "vibe.saving" : "vibe.submit") }}
           </UiButton>
         </div>
-      </form>
+      </UiSurface>
 
       <aside class="vibe-submission__preview" :aria-labelledby="previewId">
         <h2 :id="previewId">{{ t("vibe.livePreview") }}</h2>

@@ -72,6 +72,12 @@ export default defineNuxtConfig({
     },
   },
   devServer: { port: 4100 },
+  // Retired links resolve to the renamed showcase paths.
+  // 旧链接跳转到改名后的作品展路径。
+  routeRules: {
+    "/vibe": { redirect: "/showcase" },
+    "/vibe/submit": { redirect: "/showcase/submit" },
+  },
   // Neoverse-UI CSS is already prefixed; Nuxt Autoprefixer misparses its @supports clause.
   // Neoverse-UI 样式已带前缀；Nuxt 的 Autoprefixer 会误解析其 @supports 子句。
   postcss: { plugins: { autoprefixer: false } },

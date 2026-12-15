@@ -1,4 +1,5 @@
 .vibe-submission {
+  --neoverse-badge-label-optical-offset: var(--neoverse-space-0);
   max-inline-size: 72rem;
   padding-block: var(--neoverse-space-8) var(--neoverse-space-10);
 }
@@ -26,7 +27,20 @@
   display: grid;
   grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
   align-items: start;
-  gap: var(--neoverse-space-10);
+  gap: var(--neoverse-space-6);
+}
+
+.vibe-submission__form {
+  container-type: inline-size;
+  min-inline-size: 0;
+  padding: var(--neoverse-space-6);
+  border-radius: var(--neoverse-radius-card);
+}
+
+.vibe-submission__summary {
+  display: flex;
+  align-items: center;
+  gap: var(--neoverse-space-3);
 }
 
 .vibe-submission__layout h2 {
@@ -95,12 +109,6 @@
   color: var(--neoverse-color-text-secondary);
 }
 
-@media (max-width: 58rem) {
-  .vibe-submission__layout {
-    gap: var(--neoverse-space-6);
-  }
-}
-
 @media (max-width: 52rem) {
   .vibe-submission__layout {
     grid-template-columns: minmax(0, 1fr);
@@ -112,6 +120,12 @@
 }
 
 @media (max-width: 36rem) {
+  .vibe-submission__form {
+    padding: var(--neoverse-space-3);
+  }
+}
+
+@container (max-width: 36rem) {
   .vibe-submission__identity {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -122,6 +136,12 @@
 
   .vibe-submission__links,
   .vibe-submission__devices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 26rem) {
+  .vibe-submission__row {
     grid-template-columns: minmax(0, 1fr);
   }
 }

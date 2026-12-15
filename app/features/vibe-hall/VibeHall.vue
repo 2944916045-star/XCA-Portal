@@ -1,40 +1,36 @@
 <script setup lang="ts">
 import {
-  UiAction,
   UiButton,
   UiEmptyState,
   UiNotice,
   UiSearchBox,
   UiSelect,
+  UiSkeleton,
 } from "@neoverse-ui/vue";
 import { computed, nextTick, onMounted, onScopeDispose, ref, shallowRef, useId } from "vue";
 import type { VibeCatalogue, VibeHallDocument } from "#shared/types/portal-documents";
-import { SITE } from "~/config/site";
 import { galleryProjects } from "./gallery";
 import { listLocalProjects } from "./local-projects";
 import ProjectCard from "./ProjectCard.vue";
 import ProjectDetails from "./ProjectDetails.vue";
 import {
-  catalogueEntries,
   categoryOptions,
   type ExhibitionProject,
   matchesProject,
   normalizeSearch,
 } from "./projects";
 import { useVibeLocalReview } from "./useVibeContent";
+import VibeEmptyGuide from "./VibeEmptyGuide.vue";
 import VibeHallHero from "./VibeHallHero.vue";
 
 const props = defineProps<{
   page: VibeHallDocument;
-  editions: readonly VibeHallDocument[];
   catalogue: VibeCatalogue;
 }>();
 const { locale, t } = useSiteLocale();
 const localReview = useVibeLocalReview();
-const approved = shallowRef<ExhibitionProject[]>([]);
-const publicLoadFailed = ref(false);
-const localProjects = shallowRef<ExhibitionProject[]>([]);
-const localLoadFailed = ref(false);
+const entries = shallowRef<ExhibitionProject[]>([]);
+const status = ref<"pending" | "ready" | "error">("pending");
 const category = ref("");
 const search = ref("");
 const searchId = useId();
@@ -47,52 +43,40 @@ let disposed = false;
 const categories = computed(() => categoryOptions(props.catalogue.categories, locale.value));
 const labels = computed(() => new Map(categories.value.map(({ value, label }) => [value, label])));
 const options = computed(() => [{ value: "", label: t("vibe.all") }, ...categories.value]);
-const publishedProjects = computed(() =>
-  catalogueEntries(props.catalogue, props.page, props.editions),
-);
-const featured = computed(() =>
-  publishedProjects.value.filter((project) => project.featuredThumbnail),
-);
-const entries = computed(() => [
-  ...localProjects.value,
-  ...approved.value,
-  ...publishedProjects.value,
-]);
 const selectedProject = computed(() => entries.value.find(({ id }) => id === selectedId.value));
 const searchTerm = computed(() => normalizeSearch(search.value));
 const results = computed(() =>
   entries.value.filter(
     (project) =>
       (!category.value || project.category === category.value) &&
-      matchesProject(project, searchTerm.value, props.editions),
+      matchesProject(project, searchTerm.value),
   ),
 );
 
-async function loadPublished() {
-  publicLoadFailed.value = false;
+async function loadProjects() {
+  status.value = "pending";
   try {
-    const projects = await galleryProjects();
-    if (!disposed) approved.value = projects;
+    if (localReview) {
+      const projects = await listLocalProjects();
+      if (disposed) return;
+      entries.value = projects.map(({ project, thumbnail }) => {
+        if (!thumbnail) return project;
+        const url = URL.createObjectURL(thumbnail);
+        imageUrls.push(url);
+        return { ...project, thumbnail: url };
+      });
+    } else {
+      const projects = await galleryProjects();
+      if (disposed) return;
+      entries.value = projects;
+    }
+    status.value = "ready";
   } catch {
-    if (!disposed) publicLoadFailed.value = true;
+    if (!disposed) status.value = "error";
   }
 }
 
-onMounted(async () => {
-  if (!localReview) return loadPublished();
-  try {
-    const projects = await listLocalProjects();
-    if (disposed) return;
-    localProjects.value = projects.map(({ project, thumbnail }) => {
-      if (!thumbnail) return project;
-      const url = URL.createObjectURL(thumbnail);
-      imageUrls.push(url);
-      return { ...project, thumbnail: url };
-    });
-  } catch {
-    if (!disposed) localLoadFailed.value = true;
-  }
-});
+onMounted(loadProjects);
 
 onScopeDispose(() => {
   disposed = true;
@@ -120,23 +104,18 @@ function clearFilters() {
 
 <template>
   <div class="page-container vibe-hall">
-    <VibeHallHero
-      :title="page.title"
-      :description="page.description"
-      :featured="featured"
-      @details="openProject"
-    />
+    <VibeHallHero :title="page.title" :description="page.description" />
 
-    <UiNotice v-if="publicLoadFailed" variant="warning">
-      {{ t("vibe.publicLoadFailed") }}
-      <UiButton size="sm" variant="ghost" @click="loadPublished">{{ t("vibe.retry") }}</UiButton>
-    </UiNotice>
-    <UiNotice v-if="localLoadFailed" variant="warning">{{ t("vibe.localLoadFailed") }}</UiNotice>
-    <section class="vibe-hall__catalogue" :aria-labelledby="projectsHeadingId">
+    <section
+      class="vibe-hall__catalogue"
+      data-neoverse-glass-occlusion="surfaces"
+      :aria-labelledby="projectsHeadingId"
+      :aria-busy="status === 'pending'"
+    >
       <div class="vibe-hall__toolbar">
         <div class="vibe-hall__browse">
           <h2 :id="projectsHeadingId">{{ t("vibe.projects") }}</h2>
-          <div class="vibe-hall__category">
+          <div v-if="entries.length" class="vibe-hall__category">
             <UiSelect
               :model-value="category"
               :options="options"
@@ -145,7 +124,7 @@ function clearFilters() {
             />
           </div>
         </div>
-        <div class="vibe-hall__search">
+        <div v-if="entries.length" class="vibe-hall__search">
           <UiSearchBox
             :id="searchId"
             v-model="search"
@@ -157,7 +136,19 @@ function clearFilters() {
         </div>
       </div>
 
-      <div v-if="results.length" class="vibe-hall__grid">
+      <UiSkeleton
+        v-if="status === 'pending'"
+        variant="rect"
+        height="var(--neoverse-empty-state-min-height)"
+        radius="var(--neoverse-radius-card)"
+        effect="none"
+      />
+      <UiNotice v-else-if="status === 'error'" variant="warning">
+        {{ t(localReview ? "vibe.localLoadFailed" : "vibe.publicLoadFailed") }}
+        <UiButton size="sm" variant="ghost" @click="loadProjects">{{ t("vibe.retry") }}</UiButton>
+      </UiNotice>
+      <VibeEmptyGuide v-else-if="!entries.length" />
+      <div v-else-if="results.length" class="vibe-hall__grid">
         <ProjectCard
           v-for="project in results"
           :key="project.id"
@@ -170,24 +161,12 @@ function clearFilters() {
       </div>
       <UiEmptyState v-else variant="compact" :title="t('vibe.empty')">
         <template #action>
-          <UiButton v-if="search || category" size="sm" variant="secondary" @click="clearFilters">
+          <UiButton size="sm" variant="secondary" @click="clearFilters">
             {{ t("vibe.clear") }}
           </UiButton>
         </template>
       </UiEmptyState>
     </section>
-
-    <footer class="vibe-hall__note">
-      <MDCRenderer :body="page.body" />
-      <UiAction
-        v-if="catalogue.discussion"
-        :href="`${SITE.links.repository}/issues/${catalogue.discussion}`"
-        size="sm"
-        variant="ghost"
-      >
-        {{ t("vibe.issue", { number: catalogue.discussion }) }}
-      </UiAction>
-    </footer>
 
     <ProjectDetails
       v-if="selectedProject"

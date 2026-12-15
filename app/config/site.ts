@@ -4,7 +4,7 @@ export const TERMINAL_LOGIN_LINK = `/#${TERMINAL_ANCHOR}`;
 // 个人中心路由不进入 SITE.routes，使终端的页面清单保持只含公开页面。
 export const ACCOUNT_ROUTE = "/account";
 
-const vibeRoute = "/vibe";
+const vibeRoute = "/showcase";
 
 export const SITE = {
   brand: {
@@ -22,6 +22,16 @@ export const SITE = {
     vibeSubmit: `${vibeRoute}/submit`,
   },
   themes: ["light", "dark", "system"],
+  vibeArtwork: [
+    {
+      light: "/vibe-thumbnails/pixel-prompt-light.svg",
+      dark: "/vibe-thumbnails/pixel-prompt.svg",
+    },
+    {
+      light: "/vibe-thumbnails/pixel-pointer-light.svg",
+      dark: "/vibe-thumbnails/pixel-pointer.svg",
+    },
+  ],
   navigation: [
     { route: "home", label: "nav.home" },
     { route: "activities", label: "nav.activities" },

@@ -1,21 +1,20 @@
 <script setup lang="ts">
-import { UiAction, UiCard, UiSkeleton, UiSurface } from "@neoverse-ui/vue";
+import { UiAction, UiCard, UiSkeleton, UiStagger, UiSurface } from "@neoverse-ui/vue";
 import { NuxtLink } from "#components";
 import { SITE } from "~/config/site";
-import type { ExhibitionProject } from "./projects";
 
 defineProps<{
   title?: string;
   description?: string;
-  featured?: readonly ExhibitionProject[];
 }>();
-defineEmits<{ details: [id: string] }>();
 const { t } = useSiteLocale();
 </script>
 
 <template>
   <header class="vibe-hall__intro">
-    <UiCard as="div" class="vibe-hall__placard" surface="auto">
+    <!-- Frosted keeps the placard's edge behind the overlapping artwork.
+         磨砂材质让标题卡片的边缘留在重叠插画下方。 -->
+    <UiCard as="div" class="vibe-hall__placard" surface="frosted">
       <div class="vibe-hall__heading">
         <h1 v-if="title" class="vibe-hall__title">{{ title }}</h1>
         <div v-else class="vibe-hall__title">
@@ -40,50 +39,36 @@ const { t } = useSiteLocale();
       </div>
     </UiCard>
 
-    <UiCard v-if="featured?.length || !title" as="div" surface="auto" class="vibe-hall__showcase">
-      <template v-if="title">
-        <UiAction
-          v-for="(project, index) in featured"
-          :key="project.id"
-          as="button"
-          variant="ghost"
-          surface="none"
-          class="vibe-hall__cover"
-          :aria-label="t('vibe.namedDetails', { name: project.name })"
-          @click="$emit('details', project.id)"
-        >
-          <template #decoration>
-            <UiSurface
-              as="span"
-              surface="frosted"
-              content-overflow="clip"
-              class="vibe-hall__cover-frame"
+    <UiStagger
+      class="vibe-hall__showcase"
+      variant="fade"
+      trigger="visible"
+      :disabled="!title"
+      aria-hidden="true"
+      :inert="!title"
+    >
+      <UiCard
+        v-for="artwork in SITE.vibeArtwork"
+        :key="artwork.dark"
+        surface="elevated"
+        class="vibe-hall__cover"
+      >
+        <UiSurface surface="subtle" content-overflow="clip" class="vibe-hall__cover-frame">
+          <template v-if="title">
+            <img
+              :src="artwork.light"
+              alt=""
+              class="vibe-hall__cover-media vibe-hall__cover-media--light"
             >
-              <img
-                class="vibe-hall__cover-media"
-                :src="project.featuredThumbnail"
-                alt=""
-                width="760"
-                height="314"
-                decoding="async"
-                :fetchpriority="index === 0 ? 'high' : 'auto'"
-              >
-              <span class="vibe-hall__cover-label">{{ project.name }}</span>
-            </UiSurface>
+            <img
+              :src="artwork.dark"
+              alt=""
+              class="vibe-hall__cover-media vibe-hall__cover-media--dark"
+            >
           </template>
-        </UiAction>
-      </template>
-      <template v-else>
-        <UiSkeleton
-          v-for="index in 2"
-          :key="index"
-          class="vibe-hall__cover"
-          variant="rect"
-          height="auto"
-          radius="var(--neoverse-radius-md)"
-          effect="none"
-        />
-      </template>
-    </UiCard>
+          <UiSkeleton v-else variant="rect" height="100%" effect="none" />
+        </UiSurface>
+      </UiCard>
+    </UiStagger>
   </header>
 </template>

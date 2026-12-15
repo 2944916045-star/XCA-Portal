@@ -106,7 +106,6 @@ func TestGalleryLifecycle(t *testing.T) {
 	check(reviews+"?status=all", reviewer, "", 400, "")
 	check(projects, "", body, 401, "")
 	check(projects, guest, body, 403, "")
-	check(projects, reviewer, body, 403, "")
 	check(reviews, author, "", 403, "")
 	check(projects, author, body+"{}", 400, "")
 	check(projects, author, strings.Replace(body, "https://example.test/", "javascript:alert(1)", 1), 400, "")
@@ -152,6 +151,15 @@ func TestGalleryLifecycle(t *testing.T) {
 	second := check(projects, author, strings.Replace(body, "cca16", "dda16", 1), 200, "id")
 	check(reviews, reviewer, decision(second, "rejected", "broken link"), 204, "")
 	check(mine, author, "", 200, "broken link")
+	check(mine, reviewer, "", 200, `"member":false,"canReview":true`)
+	reviewerBody := strings.Replace(body, "Campus", "Reviewer project", 1)
+	reviewerReceipt := check(projects, reviewer, reviewerBody, 200, "id")
+	if reviewerReceipt != check(projects, reviewer, reviewerBody, 200, "id") {
+		t.Fatal("reviewer retry created a new project")
+	}
+	check(mine, reviewer, "", 200, "pending")
+	check(reviews, reviewer, "", 200, "Reviewer project")
+	check(projects, "", "", 200, "[]")
 	if _, err = pool.Exec(ctx, "DELETE FROM gallery.access"); err != nil {
 		t.Fatal(err)
 	}
@@ -159,6 +167,7 @@ func TestGalleryLifecycle(t *testing.T) {
 	check(reviews, reviewer, "", 403, "")
 	check(reviews, reviewer, approve, 403, "")
 	check(projects, author, body, 403, "")
+	check(projects, reviewer, reviewerBody, 403, "")
 	check(projects, "", "", 200, "[]")
 	if _, err = pool.Exec(ctx, "UPDATE users SET status='disabled' WHERE login_name='author'"); err != nil {
 		t.Fatal(err)

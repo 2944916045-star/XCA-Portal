@@ -47,7 +47,7 @@ bun install
 bun run dev
 ```
 
-创意大厅默认连接门户 Go API。登录后从 `/vibe` 进入「提交作品」，成员可在「我的投稿」查看进度，审核员在同页处理投稿。首次运行需应用数据库迁移并[分配投稿和审核权限](docs/architecture/backend-deployment.md#创意大厅授权)。仅预览界面时可显式设置 `NUXT_PUBLIC_VIBE_LOCAL_REVIEW=true`，此时投稿和缩略图只保存在当前浏览器，不会同步至服务器。
+作品展默认连接门户 Go API。登录后从 `/showcase` 进入“提交作品”。学社成员和审核员均可投稿，并在“我的投稿”查看进度。审核员在同页处理投稿。首次运行需应用数据库迁移并 [分配投稿和审核权限](docs/architecture/backend-deployment.md#创意大厅授权)。仅预览界面时可显式设置 `NUXT_PUBLIC_VIBE_LOCAL_REVIEW=true`，此时投稿和缩略图只保存在当前浏览器。
 
 启动门户后端服务：
 

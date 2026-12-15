@@ -19,7 +19,6 @@ import {
   type VibeCatalogue,
   type VibeHallContent,
   type VibeHallDocument,
-  vibeThumbnailTones,
 } from "../../shared/types/portal-documents";
 
 // Only the grammars and themes the portal documents can use are bundled into the server.
@@ -91,51 +90,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isStringList(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === "string");
-}
-
 function isCategory(value: unknown): value is VibeCatalogue["categories"][number] {
   if (!isRecord(value)) return false;
   const { id, labels } = value;
   return (
     text(id) && isRecord(labels) && locales.every((locale) => typeof labels[locale] === "string")
   );
-}
-
-function isProject(value: unknown): value is VibeCatalogue["projects"][number] {
-  if (!isRecord(value)) return false;
-  const {
-    id,
-    name,
-    author,
-    category,
-    tools,
-    thumbnail,
-    thumbnailTone,
-    featuredThumbnail,
-    demo,
-    source,
-  } = value;
-  return (
-    [id, name, author, category].every(text) &&
-    isStringList(tools) &&
-    (thumbnail === undefined || text(thumbnail)) &&
-    (thumbnailTone === undefined || vibeThumbnailTones.some((tone) => tone === thumbnailTone)) &&
-    (featuredThumbnail === undefined || text(featuredThumbnail)) &&
-    (demo === undefined || demo === "atlas" || demo === "training" || demo === "focus") &&
-    (source === undefined || typeof source === "string")
-  );
-}
-
-function isProjectText(value: unknown): value is VibeHallDocument["projects"][string] {
-  return (
-    isRecord(value) && text(value.description) && text(value.details) && isStringList(value.tags)
-  );
-}
-
-function isProjectTextRecord(value: unknown): value is VibeHallDocument["projects"] {
-  return isRecord(value) && Object.values(value).every(isProjectText);
 }
 
 async function readVibeContent(
@@ -146,14 +106,8 @@ async function readVibeContent(
   const catalogue: unknown = parseYaml(await readFile(catalogueSource, "utf8"));
   if (!isRecord(catalogue))
     throw new Error(`Invalid project catalogue: ${catalogueSource.pathname}`);
-  const { categories, projects, discussion } = catalogue;
-  if (
-    !Array.isArray(categories) ||
-    !categories.every(isCategory) ||
-    !Array.isArray(projects) ||
-    !projects.every(isProject) ||
-    (discussion !== undefined && !positiveInt(discussion))
-  ) {
+  const { categories } = catalogue;
+  if (!Array.isArray(categories) || !categories.length || !categories.every(isCategory)) {
     throw new Error(`Invalid project catalogue: ${catalogueSource.pathname}`);
   }
 
@@ -161,20 +115,15 @@ async function readVibeContent(
     locales.map(async (locale): Promise<VibeHallDocument> => {
       const path = `vibe/${locale}.md`;
       const markdown = await readFile(new URL(path, root), "utf8");
-      const { data, body } = await parse(markdown.replace(/\r\n/g, "\n"));
-      const { title, description, projects } = data;
-      if (
-        data.locale !== locale ||
-        !text(title) ||
-        !text(description) ||
-        !isProjectTextRecord(projects)
-      ) {
+      const { data } = await parse(markdown.replace(/\r\n/g, "\n"));
+      const { title, description } = data;
+      if (data.locale !== locale || !text(title) || !text(description)) {
         throw new Error(`Invalid project document metadata: ${path}`);
       }
-      return { locale, title, description, projects, body };
+      return { locale, title, description };
     }),
   );
-  return { editions, catalogue: { categories, projects, discussion } };
+  return { editions, catalogue: { categories } };
 }
 
 // Compile trusted repository documents into the Nitro bundle, not the client or a runtime database.

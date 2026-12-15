@@ -10,10 +10,12 @@ Status: adopted
 | --- | --- |
 | `/` | 首页组合；副标题轮播语句来自 `app/data/hero-subtitles.json` |
 | `/about` | [中文 Markdown](../../../content/pages/about/zh-CN.md) 与 [英文 Markdown](../../../content/pages/about/en.md)，含正文、SEO 与横幅元信息 |
-| `/vibe` | [中文 Markdown](../../../content/pages/vibe/zh-CN.md)、[英文 Markdown](../../../content/pages/vibe/en.md) 与 [作品目录](../../../content/vibe/catalogue.yml) |
-| `/vibe/submit` | 作品投稿和审核，共用大厅的主分类与作品预览 |
+| `/showcase` | [中文 Markdown](../../../content/pages/vibe/zh-CN.md)、[英文 Markdown](../../../content/pages/vibe/en.md) 与 [作品分类](../../../content/vibe/catalogue.yml) |
+| `/showcase/submit` | 作品投稿和审核，共用大厅的主分类与作品预览 |
 | `/privacy` | [中文隐私政策](../../../content/pages/legal/privacy/zh-CN.md)与 [英文隐私政策](../../../content/pages/legal/privacy/en.md) |
 | `/terms` | [中文服务条款](../../../content/pages/legal/terms/zh-CN.md)与 [英文服务条款](../../../content/pages/legal/terms/en.md) |
+
+旧入口 `/vibe` 与 `/vibe/submit` 分别跳转到 `/showcase` 与 `/showcase/submit`。
 
 个人中心使用 [账号、成员与个人中心](../accounts.md) 中的私有接口。已登录后主导航在末尾追加「个人中心」标签，未登录时只能从首页终端进入 `/account`。
 
@@ -37,7 +39,7 @@ Status: adopted
 | [glass.client.ts](../../../app/plugins/glass.client.ts) | 唯一共享 Glass Renderer 的挂载、刷新与销毁 |
 | [view-transition.client.ts](../../../app/plugins/view-transition.client.ts) | 路由视图过渡的共享节奏标记 |
 | [portal-documents.ts](../../../scripts/build/portal-documents.ts)、[文档接口](../../../server/api/documents/) | 构建时校验并解析仓库内 Markdown，保留 MDC 与 Shiki 高亮，编入 Nitro；每份文档一次返回两种语言，不依赖 SQLite、运行时解析器或可写磁盘 |
-| [大厅内容接口](../../../server/api/documents/vibe.get.ts) | 返回构建期校验的作品目录与双语正文，供大厅与作品提交页共用 |
+| [大厅内容接口](../../../server/api/documents/vibe.get.ts) | 返回构建期校验的作品分类与双语页面信息，供大厅与作品提交页共用 |
 | [SiteFooter.vue](../../../app/components/site/SiteFooter.vue) | 全站页脚：联合标识与标语、版权与作者署名、源码与文章许可、ICP 备案号、共享库署名与构建提交链接 |
 | [build-info.ts](../../../scripts/build/build-info.ts) | 构建期读取 Git 提交并生成 commit 链接，无 Git 时按 CI 环境变量降级 |
 | [copyright.ts](../../../app/utils/copyright.ts) | 版权年份区间规则 |

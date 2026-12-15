@@ -92,7 +92,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == Projects {
-		if !access.Member {
+		if !access.CanSubmit() {
 			respond(w, nil, gallery.ErrForbidden)
 			return
 		}

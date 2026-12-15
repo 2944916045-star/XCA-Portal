@@ -1,30 +1,19 @@
-import type { VibeCatalogue, VibeHallDocument } from "#shared/types/portal-documents";
+import type { VibeCatalogue } from "#shared/types/portal-documents";
 import type { SiteLocale } from "~/i18n";
-
-type CatalogueProject = VibeCatalogue["projects"][number];
 
 export const previewSources = ["club", "author", "other"] as const;
 export type PreviewSource = (typeof previewSources)[number];
 
 export type ProjectCategory = VibeCatalogue["categories"][number];
 
-export interface ExhibitionProject
-  extends Pick<
-    CatalogueProject,
-    | "id"
-    | "name"
-    | "author"
-    | "category"
-    | "thumbnail"
-    | "thumbnailTone"
-    | "featuredThumbnail"
-    | "demo"
-    | "source"
-  > {
+export interface ExhibitionProject {
+  id: string;
+  name: string;
+  author: string;
+  category: string;
+  thumbnail?: string;
   description: string;
   repository?: string;
-  details?: string;
-  tools?: readonly string[];
   tags: readonly string[];
   releaseDate?: string;
   version?: string;
@@ -38,38 +27,11 @@ export function categoryOptions(categories: readonly ProjectCategory[], locale: 
   return categories.map(({ id, labels }) => ({ value: id, label: labels[locale] }));
 }
 
-export function catalogueEntries(
-  catalogue: VibeCatalogue,
-  page: VibeHallDocument,
-  editions: readonly VibeHallDocument[],
-): ExhibitionProject[] {
-  return catalogue.projects.flatMap((project) => {
-    const description =
-      page.projects[project.id] ??
-      editions.find((edition) => edition.projects[project.id])?.projects[project.id];
-    return description ? [{ ...project, ...description }] : [];
-  });
-}
-
-export function matchesProject(
-  project: ExhibitionProject,
-  term: string,
-  editions: readonly VibeHallDocument[],
-) {
+export function matchesProject(project: ExhibitionProject, term: string) {
   if (!term) return true;
-  const localized = editions.flatMap(({ projects }) => {
-    const text = projects[project.id];
-    return text ? [text.description, ...text.tags] : [];
-  });
-  return [
-    project.name,
-    project.id,
-    project.author,
-    project.description,
-    ...project.tags,
-    ...(project.tools ?? []),
-    ...localized,
-  ].some((value) => normalizeSearch(value).includes(term));
+  return [project.name, project.id, project.author, project.description, ...project.tags].some(
+    (value) => normalizeSearch(value).includes(term),
+  );
 }
 
 export function normalizeSearch(value: string): string {
