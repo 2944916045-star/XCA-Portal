@@ -138,8 +138,8 @@ func MatchDerivedChallenge(pulseKey []byte, row PulseSessionCrypto, qrToken, cod
 	seq, _, _, _ := SlotForTime(row.ResumedAt, row.RotationSeconds, row.GraceSeconds, now)
 	rot := time.Duration(row.RotationSeconds) * time.Second
 	grace := time.Duration(row.GraceSeconds) * time.Second
-	// Support all valid combinations including grace_seconds > rotation_seconds (e.g. 15s rotation + 30s grace = 2 slots back).
-	// 覆盖所有合法轮换与容错组合（如 15 秒轮换配合 30 秒容错需回溯 2 个时间片）。
+	// An 8-second rotation with 30 seconds of grace can leave four previous slots valid.
+	// 每 8 秒轮换一次并允许 30 秒容错时，前 4 个时间片的签到码都可能有效。
 	maxLookback := int64((row.GraceSeconds + row.RotationSeconds - 1) / row.RotationSeconds)
 
 	for back := int64(0); back <= maxLookback && seq-back >= 1; back++ {

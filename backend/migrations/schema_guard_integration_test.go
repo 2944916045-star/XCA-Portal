@@ -86,7 +86,20 @@ func TestSquashedAccountMigrationRejectsIncompatibleRecordedSchemas(t *testing.T
 		{"missing last administrator guard", "DROP TRIGGER rbac_guard_last_full ON memberships", "without the expected D4.2 role approval schema", 12, 12, true},
 		{"unprotected loss of access", "ALTER FUNCTION rbac_end_access() RESET search_path", "without the expected D4.2 role approval schema", 12, 12, true},
 		{"writable grant", "GRANT UPDATE(granted_by) ON role_assignments TO PUBLIC", "without the expected D4.2 role approval schema", 12, 12, true},
-		{"future 000013", "UPDATE schema_migrations SET version = 13", "no migration found for version 13", 12, 13, true},
+		{"mislabelled 000013", "UPDATE schema_migrations SET version = 13", "without the expected activity rotation and account profile schema", 12, 13, true},
+		{"downgraded version only", "UPDATE schema_migrations SET version = 12", "without the expected D4.2 role approval schema", 13, 12, true},
+		{"partial profile upgrade", "ALTER TABLE account_profiles ADD COLUMN college text", "without the expected D4.2 role approval schema", 12, 12, true},
+		{"partial profile code upgrade", "ALTER TABLE email_challenges ADD COLUMN profile_request bytea", "without the expected D4.2 role approval schema", 12, 12, true},
+		{"rotation-only 000013", "ALTER TABLE account_profiles DROP COLUMN college, DROP COLUMN major, DROP COLUMN class_name; ALTER TABLE email_challenges DROP COLUMN profile_request", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"missing checkpoint rotation limit", "ALTER TABLE activity_checkpoints DROP CONSTRAINT activity_checkpoints_rotation_seconds_check", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"wrong checkpoint rotation default", "ALTER TABLE activity_checkpoints ALTER COLUMN rotation_seconds SET DEFAULT 15", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"stale session rotation limit", "ALTER TABLE activity_checkin_sessions ADD CHECK (rotation_seconds BETWEEN 15 AND 120)", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"nonunique login email", "ALTER TABLE users DROP CONSTRAINT users_email_key", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"nullable profile major", "ALTER TABLE account_profiles ALTER COLUMN major DROP NOT NULL", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"unsafe class default", "ALTER TABLE account_profiles ALTER COLUMN class_name SET DEFAULT 'unknown'", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"missing profile education check", "ALTER TABLE account_profiles DROP CONSTRAINT account_profiles_education_check", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"mixed profile code purpose", "ALTER TABLE email_challenges DROP CONSTRAINT email_challenges_profile_purpose, ADD CONSTRAINT email_challenges_profile_purpose CHECK (profile_request IS NULL OR octet_length(profile_request) = 32)", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"future 000014", "UPDATE schema_migrations SET version = 14", "no migration found for version 14", 13, 14, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

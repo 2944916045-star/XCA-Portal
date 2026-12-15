@@ -70,7 +70,7 @@ func TestLegacyAccessRequiresCleanOfflineRepair(t *testing.T) {
 	if err := migrations.Up(dsn); err != nil {
 		t.Fatal(err)
 	}
-	assertMigrationVersion(t, c, 12)
+	assertMigrationVersion(t, c, latestMigration)
 	requirePreset(t, c, "upgrade changed the chosen administrator or re-enabled disabled access", `SELECT
 		count(*) FILTER (WHERE u.login_name='legacy' AND a.revoked_at IS NULL)=3
 		AND count(*) FILTER (WHERE u.login_name='legacy' AND a.revoke_operator='recovery-operator')=1
@@ -108,7 +108,7 @@ func TestUpgradeRetainsCompleteGrantsAndDoesNotExpandInvitations(t *testing.T) {
 	execPreset(t, c, consumePreset+approveMember+activatePreset+assignPreset)
 	requirePreset(t, c, "legacy invitation inherited roles", `SELECT used_at IS NOT NULL AND NOT EXISTS
 		(SELECT FROM role_assignments a WHERE a.user_id=i.user_id) FROM invitations i`)
-	if err := migrations.Down(dsn); err != nil {
+	if err := migrations.MigrateTo(dsn, 11); err != nil {
 		t.Fatal(err)
 	}
 	assertMigrationVersion(t, c, 11)
@@ -119,6 +119,9 @@ func TestUpgradeRetainsCompleteGrantsAndDoesNotExpandInvitations(t *testing.T) {
 
 func refuseRoleDowngrade(t *testing.T, dsn string, c *pgx.Conn) {
 	t.Helper()
+	if err := migrations.MigrateTo(dsn, 12); err != nil {
+		t.Fatal(err)
+	}
 	if err := migrations.Down(dsn); err == nil || !strings.Contains(err.Error(), "require migration 000012") || strings.Contains(err.Error(), dsn) {
 		t.Fatalf("missing protected downgrade diagnostic: %v", err)
 	}

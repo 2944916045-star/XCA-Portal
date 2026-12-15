@@ -178,7 +178,7 @@ func TestInvitationPresetsRejectUnauthorizedOrMutableApprovals(t *testing.T) {
 		FROM invitations i JOIN role_assignments a ON a.id=i.approval_assignment_id`)
 	execPreset(t, c, `UPDATE invitations SET created_at=now()-interval '2 days',expires_at=now()-interval '1 day';
 		UPDATE invitations SET active_slot=false WHERE expires_at<=now()`)
-	if err := migrations.Down(dsn); err != nil {
+	if err := migrations.MigrateTo(dsn, 11); err != nil {
 		t.Fatal(err)
 	}
 	assertMigrationVersion(t, c, 11)

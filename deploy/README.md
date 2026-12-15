@@ -4,7 +4,7 @@
 
 正式门户使用 `portal.xcac.net`，由 EdgeOne Makers 同源代理至 `api.xcac.net`。`xca.shenshijun.space` 是过渡域名，正式 HTTPS 验收后再配置永久重定向。涉及实际云服务器、DNS、既有 PostgreSQL 配置、宝塔 Nginx 或真实凭据的操作，须先完成变更评审与授权。
 
-正式 v11 升至 v12、升级前只读核对与受控恢复、首个账户激活、全局管理员初始化及角色组授权见 [D4.2 正式环境操作手册](RUNBOOK-D4.2.md)。下列预览示例不替代正式环境的停写、备份和版本核对。`up` 会执行全部待用迁移，不能用于探测升级条件。
+正式 v11 或 v12 升至 v13、升级前只读核对与受控恢复、首个账户激活、全局管理员初始化及角色组授权见 [D4.2 正式环境操作手册](RUNBOOK-D4.2.md)。下列预览示例不替代正式环境的停写、备份和版本核对。`up` 会执行全部待用迁移，不能用于探测升级条件。
 
 ## 服务器受控目录规范
 
@@ -120,7 +120,7 @@ node deploy/scripts/deploy.mjs logs --config-file /etc/xca/api-staging.env --mig
 node deploy/scripts/deploy.mjs xcactl --config-file /etc/xca/api-staging.env --migrate-file /etc/xca/api-staging.migrate.env -- create --allow-production --email member@example.com --login member-name --display-name Member --ttl 168h --operator shift-a --reason "Approved application"
 ```
 
-`rollback` 只切换镜像，不回退数据库。停写并确认目标镜像兼容现有结构、全部邀请与授权规则后才可执行。v12 禁止直接切回旧版，见 [升级与恢复限制](RUNBOOK-D4.2.md#故障与恢复)。
+`rollback` 只切换镜像，不回退数据库。停写并确认目标镜像兼容现有结构、个人资料与验证码用途、签到换码间隔、全部邀请与授权规则后才可执行。不得直接切回旧版，见 [升级与恢复限制](RUNBOOK-D4.2.md#故障与恢复)。
 
 ## 5. 宝塔 Nginx 与 EdgeOne Makers 配置
 

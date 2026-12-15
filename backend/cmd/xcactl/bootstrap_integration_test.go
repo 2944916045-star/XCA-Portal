@@ -122,10 +122,7 @@ func TestCLIBootstrapIncludesMembershipAndIndependentGrants(t *testing.T) {
 func TestCLIRecoverLegacyGlobalAdministratorBeforeUpgrade(t *testing.T) {
 	ctx := t.Context()
 	dsn := testdb.New(t)
-	if err := migrations.Up(dsn); err != nil {
-		t.Fatal(err)
-	}
-	if err := migrations.Down(dsn); err != nil {
+	if err := migrations.MigrateTo(dsn, 11); err != nil {
 		t.Fatal(err)
 	}
 	db, err := pgx.Connect(ctx, dsn)

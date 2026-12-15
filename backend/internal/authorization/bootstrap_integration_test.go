@@ -15,7 +15,7 @@ func setupLegacyRBAC(t *testing.T) (fixture, string) {
 	t.Helper()
 	f := setup(t)
 	dsn := f.db.Config().ConnString()
-	check(t, migrations.Down(dsn), nil)
+	check(t, migrations.MigrateTo(dsn, 11), nil)
 	var version int
 	check(t, f.db.QueryRow(f.ctx, `SELECT version FROM schema_migrations WHERE NOT dirty`).Scan(&version), nil)
 	if version != 11 {

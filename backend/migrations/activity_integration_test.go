@@ -130,6 +130,90 @@ func TestActivityMigrationConstraintsAndRollback(t *testing.T) {
 	assertMigrationVersion(t, conn, 10)
 }
 
+func TestActivityRotationMigration(t *testing.T) {
+	dsn := testdb.New(t)
+	if err := migrations.MigrateTo(dsn, 12); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	c := connect(t, dsn)
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := migrations.CheckActivitySchema(ctx, pool); err == nil {
+		t.Fatal("API accepted the old 15-second minimum")
+	}
+	execPreset(t, c, `INSERT INTO users(email,login_name,display_name) VALUES ('pulse@example.invalid','pulse','Pulse');
+		INSERT INTO activities(slug,title,category,starts_at,ends_at,created_by,updated_by)
+			SELECT 'pulse-test','Pulse','tech_talk',now(),now()+interval '1 hour',id,id FROM users;
+		INSERT INTO activity_checkpoints(activity_id,kind,title) SELECT id,'check_in','Entry' FROM activities;
+		INSERT INTO activity_checkin_sessions(activity_id,checkpoint_id,status,epoch_salt,rotation_seconds,grace_seconds,opened_by)
+			SELECT a.id,c.id,'open',decode(repeat('01',32),'hex'),15,30,a.created_by
+			FROM activities a JOIN activity_checkpoints c ON c.activity_id=a.id`)
+	assertIntervals := func(checkpoint, session int, status string) {
+		t.Helper()
+		var preserved bool
+		err := c.QueryRow(ctx, `SELECT c.rotation_seconds=$1 AND s.rotation_seconds=$2 AND s.status=$3
+			AND c.grace_seconds=15 AND s.grace_seconds=30 FROM activity_checkpoints c
+			JOIN activity_checkin_sessions s ON s.checkpoint_id=c.id`, checkpoint, session, status).Scan(&preserved)
+		if err != nil || !preserved {
+			t.Fatalf("expected checkpoint %ds and %s session %ds with unchanged grace periods: %v", checkpoint, status, session, err)
+		}
+	}
+	for range 2 {
+		if err := migrations.Up(dsn); err != nil {
+			t.Fatal(err)
+		}
+		assertMigrationVersion(t, c, latestMigration)
+		assertIntervals(30, 15, "open")
+	}
+	if err := migrations.CheckActivitySchema(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+
+	const checkpoint = `UPDATE activity_checkpoints SET rotation_seconds=$1`
+	const session = `UPDATE activity_checkin_sessions SET rotation_seconds=$1`
+	if err := migrations.Down(dsn); err != nil {
+		t.Fatal(err)
+	}
+	assertMigrationVersion(t, c, 12)
+	assertIntervals(30, 15, "open")
+	assertPostgresCode(t, c, "23514", checkpoint, 14)
+	assertPostgresCode(t, c, "23514", session, 14)
+	if err := migrations.MigrateTo(dsn, 13); err != nil {
+		t.Fatal(err)
+	}
+	for _, update := range []string{checkpoint, session} {
+		assertPostgresCode(t, c, "23514", update, 7)
+		assertPostgresCode(t, c, "23514", update, 121)
+		if _, err := c.Exec(ctx, update, 120); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertIntervals(120, 120, "open")
+	execPreset(t, c, `INSERT INTO email_challenges(flow_id,email,user_id,otp_digest,key_version,expires_at,profile_request)
+		SELECT 'profile',email,id,decode(repeat('ab',32),'hex'),1,now()+interval '10 minutes',decode(repeat('cd',32),'hex') FROM users`)
+
+	refuseDown := func() {
+		t.Helper()
+		if err := migrations.Down(dsn); err == nil || !strings.Contains(err.Error(), "require migration 000013") || strings.Contains(err.Error(), dsn) {
+			t.Fatalf("missing safe short-interval rollback diagnostic: %v", err)
+		}
+		assertMigrationVersion(t, c, 13)
+		requirePreset(t, c, "short interval rollback discarded a profile code",
+			`SELECT profile_request=decode(repeat('cd',32),'hex') FROM email_challenges WHERE flow_id='profile'`)
+	}
+	execPreset(t, c, `UPDATE activity_checkpoints SET rotation_seconds=8`)
+	refuseDown()
+	assertIntervals(8, 120, "open")
+	execPreset(t, c, `UPDATE activity_checkpoints SET rotation_seconds=120;
+		UPDATE activity_checkin_sessions SET rotation_seconds=8,status='closed',closed_at=clock_timestamp(),closed_by=opened_by`)
+	refuseDown()
+	assertIntervals(120, 8, "closed")
+}
+
 func TestOldV10RejectionControlledRecoveryAndRuntimeAuditRole(t *testing.T) {
 	// A fresh installation only gives the runtime role read access to activity audit events.
 	// 全新数据库只给运行角色授予活动审计表的读取权限。

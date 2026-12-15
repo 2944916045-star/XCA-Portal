@@ -45,6 +45,23 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, maxBody int64, dst any) 
 	return true
 }
 
+func decodeCheckpointInput(w http.ResponseWriter, r *http.Request, maxBody int64) (activity.CheckpointInput, bool) {
+	// Only an omitted interval may use the domain's zero-value default.
+	// 只有省略间隔时才允许领域层按零值填入默认间隔。
+	var req struct {
+		activity.CheckpointInput
+		Rotation json.RawMessage `json:"rotation_seconds"`
+	}
+	if !decodeJSON(w, r, maxBody, &req) {
+		return activity.CheckpointInput{}, false
+	}
+	if req.Rotation != nil && (json.Unmarshal(req.Rotation, &req.RotationSeconds) != nil || req.RotationSeconds == 0) {
+		writeErr(w, activity.ErrInvalid)
+		return activity.CheckpointInput{}, false
+	}
+	return req.CheckpointInput, true
+}
+
 func respond(w http.ResponseWriter, status int, payload any, err error) {
 	if err != nil {
 		writeErr(w, err)

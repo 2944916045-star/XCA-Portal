@@ -30,6 +30,17 @@ SELECT CASE WHEN NOT $2 THEN
 	AND NOT EXISTS (SELECT FROM recorder)
 ELSE
 	(SELECT count(*) = 10 FROM tables_found)
+	AND (SELECT count(*) = 2 AND bool_and(k.convalidated
+			AND k.conname = concat(o.relname, '_rotation_seconds_check')
+			AND translate(pg_catalog.pg_get_expr(k.conbin, k.conrelid), '()', '') =
+				format('rotation_seconds >= %s AND rotation_seconds <= 120', CASE WHEN $3 THEN 8 ELSE 15 END))
+		FROM objects o JOIN pg_catalog.pg_attribute a ON a.attrelid = o.oid
+		JOIN pg_catalog.pg_constraint k ON k.conrelid = o.oid AND k.contype = 'c' AND a.attnum = ANY(k.conkey)
+		LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = o.oid AND d.adnum = a.attnum
+		WHERE o.relkind = 'r' AND a.attname = 'rotation_seconds' AND a.attnotnull
+		AND a.attnum > 0 AND NOT a.attisdropped AND a.atttypid = 'pg_catalog.int4'::pg_catalog.regtype
+		AND ((o.relname = 'activity_checkpoints' AND pg_catalog.pg_get_expr(d.adbin, d.adrelid) = '30')
+			OR (o.relname = 'activity_checkin_sessions' AND NOT a.atthasdef)))
 	AND EXISTS (SELECT FROM objects o JOIN pg_catalog.pg_attribute a ON a.attrelid = o.oid
 		WHERE o.relname = 'activity_projection_tokens' AND a.attname = 'expires_at'
 		AND a.attnum > 0 AND NOT a.attisdropped AND a.attnotnull
@@ -131,19 +142,19 @@ SELECT (SELECT count(*) = 10 FROM tables_found)
 			('activity_projection_tokens', 'activity_projection_tokens_preserve_history'),
 			('role_assignments', 'activity_revoke_tokens_on_role_revoke')))`
 
-// CheckActivitySchema verifies at API startup that the current schema matches the hardened D6 activity fingerprint.
-// CheckActivitySchema 在后端启动时核对当前 schema 是否符合硬化后的 D6 活动结构指纹，拒绝旧版或不兼容结构启动。
+// CheckActivitySchema checks activity protections and Pulse rotation limits before the API starts.
+// CheckActivitySchema 在后端启动前核对活动数据保护与签到换码间隔约束。
 func CheckActivitySchema(ctx context.Context, pool *pgxpool.Pool) error {
 	var schema string
 	if err := pool.QueryRow(ctx, `SELECT current_schema()`).Scan(&schema); err != nil || schema == "" {
 		return errors.New("cannot inspect current database schema for D6 activity verification")
 	}
 	var compatible bool
-	if err := pool.QueryRow(ctx, activityStructureFingerprint, schema, true).Scan(&compatible); err != nil {
+	if err := pool.QueryRow(ctx, activityStructureFingerprint, schema, true, true).Scan(&compatible); err != nil {
 		return errors.New("cannot verify D6 activity database schema; run migrate up before starting the API")
 	}
 	if !compatible {
-		return errors.New("database schema does not match the hardened D6 activity migration 000010; back up the database and apply the controlled migration recovery before starting the API")
+		return errors.New("database schema does not match activity migration 000013; back up the database and run migrate up before starting the API")
 	}
 	return nil
 }

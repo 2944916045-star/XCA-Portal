@@ -27,7 +27,7 @@ func (g schemaGuard) Version() (int, bool, error) {
 	}
 	switch version {
 	case database.NilVersion, 1, 2, 3:
-	case 4, 5, 6, 7, 8, 9, 10, 11, 12:
+	case 4, 5, 6, 7, 8, 9, 10, 11, 12, 13:
 		err = g.checkAccountProfileVersion()
 		if err == nil && version >= 5 {
 			err = g.checkRBACSchema(version)
@@ -81,6 +81,11 @@ func (g schemaGuard) checkTransition(current, target int) error {
  			OR EXISTS (SELECT FROM %[1]s.role_assignments WHERE role_id = 'access_admin' AND (grant_source = 'web' OR revoke_source = 'web'))
  			OR EXISTS (SELECT FROM %[1]s.passkey_step_up WHERE purpose IN ('invitation_full_admin','rbac_full_admin'))`
 		reason = "role invitations, web access assignments or full administrator proofs require migration 000012; rollback would discard protected data"
+	case current == 13 && target == 12:
+		query = `SELECT EXISTS (SELECT FROM %[1]s.activity_checkpoints WHERE rotation_seconds < 15)
+			OR EXISTS (SELECT FROM %[1]s.activity_checkin_sessions WHERE rotation_seconds < 15)
+			OR EXISTS (SELECT FROM %[1]s.account_profiles WHERE college <> '' OR major <> '' OR class_name <> '')`
+		reason = "rotations below 15 seconds or nonempty education fields require migration 000013; rollback would alter existing data"
 	default:
 		return nil
 	}
@@ -104,7 +109,9 @@ func (g schemaGuard) checkRBACSchema(version int) error {
 	audit, invitations, oidc, activities := version >= 6, version >= 7, version >= 8, version >= 10
 	presets := version >= 11
 	stage := "D3 RBAC"
-	if version >= 12 {
+	if version >= 13 {
+		stage = "activity rotation and account profile"
+	} else if version >= 12 {
 		stage = "D4.2 role approval"
 	} else if presets {
 		stage = "D4.1 invitation preset"
@@ -152,7 +159,10 @@ func (g schemaGuard) checkRBACSchema(version int) error {
 	if err := verify(oidcStructureFingerprint, g.schema, oidc, version >= 9); err != nil {
 		return err
 	}
-	if err := verify(activityStructureFingerprint, g.schema, activities); err != nil {
+	if err := verify(accountProfileFingerprint, g.schema, version >= 13); err != nil {
+		return err
+	}
+	if err := verify(activityStructureFingerprint, g.schema, activities, version >= 13); err != nil {
 		// Explicit down migration may roll back the exact pre-hardening local v10 draft without weakening Up or corruption checks.
 		// 显式回退允许识别并恢复精确匹配的硬化前本地旧版 v10 草案，但不放宽升级或损坏结构检查。
 		if g.allowLegacyV10Down && version == 10 {

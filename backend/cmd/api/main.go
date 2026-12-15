@@ -158,6 +158,9 @@ func run(logger *slog.Logger) error {
 	if err == nil {
 		err = migrations.CheckRoleSchema(startup, pool)
 	}
+	if err == nil {
+		err = migrations.CheckAccountProfileSchema(startup, pool)
+	}
 	cancelStartup()
 	if err != nil {
 		return err

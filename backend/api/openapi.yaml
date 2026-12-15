@@ -4504,7 +4504,7 @@ components:
         allow_code: { type: boolean }
         require_passkey: { type: boolean }
         require_registration: { type: boolean }
-        rotation_seconds: { type: integer }
+        rotation_seconds: { type: integer, minimum: 8, maximum: 120 }
         grace_seconds: { type: integer }
         opens_at: { type: [string, "null"], format: date-time }
         closes_at: { type: [string, "null"], format: date-time }
@@ -4523,7 +4523,7 @@ components:
         allow_code: { type: boolean }
         require_passkey: { type: boolean }
         require_registration: { type: boolean }
-        rotation_seconds: { type: integer, minimum: 15, maximum: 120 }
+        rotation_seconds: { type: integer, minimum: 8, maximum: 120 }
         grace_seconds: { type: integer, minimum: 0, maximum: 30 }
         opens_at: { type: [string, "null"], format: date-time }
         closes_at: { type: [string, "null"], format: date-time }
@@ -4853,7 +4853,7 @@ components:
         activity_id: { type: string, format: uuid }
         checkpoint_id: { type: string, format: uuid }
         status: { $ref: "#/components/schemas/PulseSessionStatus" }
-        rotation_seconds: { type: integer }
+        rotation_seconds: { type: integer, minimum: 8, maximum: 120 }
         grace_seconds: { type: integer }
         opened_at: { type: string, format: date-time }
         paused_at: { type: [string, "null"], format: date-time }
@@ -4870,7 +4870,7 @@ components:
         issued_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
         grace_until: { type: string, format: date-time }
-        rotation_seconds: { type: integer }
+        rotation_seconds: { type: integer, minimum: 8, maximum: 120 }
     PulseStats:
       type: object
       additionalProperties: false
