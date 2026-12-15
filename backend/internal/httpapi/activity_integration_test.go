@@ -116,7 +116,7 @@ func TestActivityHTTPAPIOriginNoStoreAndProjectionIsolation(t *testing.T) {
 
 	// Empty passport MUST serialize items as [] (never null) to match OpenAPI.
 	// 新用户没有任何活动参与记录时，活动档案必须返回空数组 [] 而非 null。
-	emptyPassport := doReq(http.MethodGet, "/api/v1/account/activities", memberTok, "", nil, nil)
+	emptyPassport := doReq(http.MethodGet, "/api/v1/account/activities/passport", memberTok, "", nil, nil)
 	if emptyPassport.Code != http.StatusOK || !strings.Contains(emptyPassport.Body.String(), `"items":[]`) {
 		t.Fatalf("expected empty passport with items:[], got %d %s", emptyPassport.Code, emptyPassport.Body.String())
 	}
