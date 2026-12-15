@@ -16,7 +16,7 @@ func TestActivityMigrationConstraintsAndRollback(t *testing.T) {
 	if err := migrations.MigrateTo(dsn, 9); err != nil {
 		t.Fatal(err)
 	}
-	if err := migrations.Up(dsn); err != nil {
+	if err := migrations.MigrateTo(dsn, 10); err != nil {
 		t.Fatal(err)
 	}
 	conn := connect(t, dsn)
@@ -124,21 +124,21 @@ func TestActivityMigrationConstraintsAndRollback(t *testing.T) {
 	if err := conn.QueryRow(ctx, `SELECT to_regclass('activities') IS NULL AND NOT EXISTS (SELECT FROM roles WHERE id='activity_admin')`).Scan(&removed); err != nil || !removed {
 		t.Fatalf("expected v10 tables and activity_admin removed on rollback: removed=%v err=%v", removed, err)
 	}
-	if err := migrations.Up(dsn); err != nil {
+	if err := migrations.MigrateTo(dsn, 10); err != nil {
 		t.Fatalf("re-up to v10: %v", err)
 	}
 	assertMigrationVersion(t, conn, 10)
 }
 
 func TestOldV10RejectionControlledRecoveryAndRuntimeAuditRole(t *testing.T) {
-	// 1. Fresh DB initialization (0 -> 10) and restricted runtime role check on activity_audit_events.
-	// 1. 全新数据库从 0 初始化到 v10，并核验生产运行角色对活动审计表仅拥有 SELECT 权限。
+	// A fresh installation only gives the runtime role read access to activity audit events.
+	// 全新数据库只给运行角色授予活动审计表的读取权限。
 	t.Run("fresh_init_and_runtime_audit_role", func(t *testing.T) {
 		dsn := testdb.New(t)
 		owner := connect(t, dsn)
 		runtime := migrateWithRuntimeLogin(t, owner, dsn)
 		ctx := t.Context()
-		assertMigrationVersion(t, owner, 10)
+		assertMigrationVersion(t, owner, latestMigration)
 
 		var restricted bool
 		err := runtime.QueryRow(ctx, `SELECT current_user = $1 AND session_user = current_user AND NOT rolsuper AND NOT rolbypassrls
@@ -208,7 +208,7 @@ func TestOldV10RejectionControlledRecoveryAndRuntimeAuditRole(t *testing.T) {
 
 		// Upgrade to v10, then strip ONLY the D6-Fix hardening additions to recreate the exact pre-hardening local v10 state.
 		// 升至 v10 后移除 D6-Fix 新增的两个投影令牌字段与四个触发器/函数，精确复现本地旧版 v10 状态。
-		if err := migrations.Up(dsn); err != nil {
+		if err := migrations.MigrateTo(dsn, 10); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := conn.Exec(ctx, `
@@ -240,16 +240,22 @@ func TestOldV10RejectionControlledRecoveryAndRuntimeAuditRole(t *testing.T) {
 			t.Fatal("expected CheckActivitySchema to reject old v10 at API startup")
 		}
 
-		// Controlled recovery: Down (old v10 -> v9) then Up (v9 -> hardened v10), leaving version=10 dirty=false.
-		// 受控恢复：执行 Down（旧 v10 -> v9）再执行 Up（v9 -> 硬化 v10），确认版本干净且无 dirty 状态。
+		// Controlled recovery must pass through the hardened v10 on the way to the current version.
+		// 受控回退到 v9 后，再升级至当前版本时必须经过硬化的 v10。
 		if err := migrations.Down(dsn); err != nil {
 			t.Fatalf("controlled down from old v10 failed: %v", err)
 		}
 		assertMigrationVersion(t, conn, 9)
-		if err := migrations.Up(dsn); err != nil {
-			t.Fatalf("re-up from v9 to hardened v10 failed: %v", err)
+		if err := migrations.MigrateTo(dsn, 11); err != nil {
+			t.Fatalf("re-up to the last standalone access schema failed: %v", err)
 		}
-		assertMigrationVersion(t, conn, 10)
+		requirePreset(t, conn, "recovery lost the legacy assignment", `SELECT grant_operator='bootstrap-ops' AND revoked_at IS NULL
+ 			FROM role_assignments WHERE role_id='access_admin'`)
+		recoverGlobal(t, pool, userID)
+		if err := migrations.Up(dsn); err != nil {
+			t.Fatalf("re-up from v9 through hardened v10 failed: %v", err)
+		}
+		assertMigrationVersion(t, conn, latestMigration)
 		if err := migrations.CheckActivitySchema(ctx, pool); err != nil {
 			t.Fatalf("expected CheckActivitySchema to pass after recovery, got %v", err)
 		}
@@ -260,7 +266,8 @@ func TestOldV10RejectionControlledRecoveryAndRuntimeAuditRole(t *testing.T) {
 		if err := conn.QueryRow(ctx, `SELECT
 			EXISTS (SELECT FROM users WHERE id = $1::uuid AND login_name = 'd1d5-owner' AND status = 'active')
 			AND EXISTS (SELECT FROM memberships WHERE user_id = $1::uuid AND status = 'active')
-			AND EXISTS (SELECT FROM role_assignments WHERE user_id = $1::uuid AND role_id = 'access_admin' AND revoked_at IS NULL)
+ 			AND EXISTS (SELECT FROM role_assignments WHERE user_id = $1::uuid AND role_id = 'access_admin' AND revoked_at IS NULL AND grant_source='cli_recover')
+ 			AND EXISTS (SELECT FROM role_assignments WHERE user_id = $1::uuid AND role_id = 'access_admin' AND revoked_at IS NOT NULL AND grant_operator='bootstrap-ops')
 			AND EXISTS (SELECT FROM sessions WHERE id = $2::uuid AND user_id = $1::uuid AND revoked_at IS NULL)
 			AND EXISTS (SELECT FROM oidc_clients WHERE id = 'preserve-client' AND enabled)
 			AND EXISTS (SELECT FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'activity_projection_tokens' AND column_name = 'expires_at')

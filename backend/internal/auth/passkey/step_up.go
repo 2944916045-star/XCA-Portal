@@ -69,6 +69,9 @@ func (p *Passkeys) stepUpOptions(ctx context.Context, token, purpose string, tar
 		return nil, auth.ErrUnavailable
 	}
 	if !eligible {
+		if purpose == "invitation_full_admin" || purpose == "rbac_full_admin" {
+			return nil, ErrPasskeyRequired
+		}
 		return nil, ErrPasskeyRecentOTP
 	}
 	assertion, ceremony, err := p.webauthn.BeginDiscoverableLogin(webauthn.WithLoginOrigin(p.origin))

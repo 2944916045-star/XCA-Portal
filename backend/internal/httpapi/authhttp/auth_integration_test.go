@@ -151,6 +151,14 @@ func TestAuthenticationHTTPLifecycle(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	payload, _ = json.Marshal(map[string]string{"flow_id": accepted.FlowID, "code": message.Code})
+	for _, extra := range []string{`"account_type":"member"`, `"department_slugs":["ai"]`, `"role":"membership_admin"`} {
+		override := strings.TrimSuffix(string(payload), "}") + "," + extra + "}"
+		rejected := do("POST", "/api/v1/auth/email/verify", override, nil)
+		rejected.Body.Close()
+		if rejected.StatusCode != http.StatusBadRequest || len(rejected.Cookies()) != 0 {
+			t.Fatal("verification accepted a client-supplied approval")
+		}
+	}
 	response = do("POST", "/api/v1/auth/email/verify", string(payload), nil)
 	type sessionResponse struct {
 		Identity struct {

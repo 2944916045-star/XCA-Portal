@@ -3,7 +3,7 @@ import { UiBadge, UiCard } from "@neoverse-ui/vue";
 import { useSiteLocale } from "~/composables/useSiteLocale";
 import { useAdmin } from "~/features/admin/context";
 import { useAdminQuery } from "~/features/admin/query";
-import { parseRoleCatalog, permissionLabels } from "~/features/admin/role-records";
+import { parseRoleCatalog } from "~/features/admin/role-records";
 import RoleReadControls from "./RoleReadControls.vue";
 
 const { t } = useSiteLocale();
@@ -18,27 +18,10 @@ const { data, state, refresh } = useAdminQuery(
   <UiCard class="admin-panel" surface="auto">
     <section aria-labelledby="roles-catalog" class="admin-stack">
       <h2 id="roles-catalog">{{ t("adminRoles.catalog") }}</h2>
-      <article v-for="entry in data?.roles" :key="entry.role">
-        <h3>
-          {{ t(`accountPermissions.${entry.role}`) }}
-          <UiBadge>{{ t("accountPermissions.global") }}</UiBadge>
-        </h3>
-        <p>{{ t(`accountPermissions.${entry.role}Description`) }}</p>
-        <p>
-          {{
-            t(
-              entry.requires_active_member
-                ? "adminRoles.requiresMember"
-                : "adminRoles.requiresAccount",
-            )
-          }} {{ t(entry.web_delegable ? "adminRoles.delegable" : "adminRoles.cliOnly") }}
-        </p>
-        <ul>
-          <li v-for="permission in entry.permissions" :key="permission">
-            <code>{{ permission }}</code> · {{ t(permissionLabels[permission]) }}
-          </li>
-        </ul>
-      </article>
+      <p v-for="entry in data?.roles" :key="entry.role">
+        <UiBadge>{{ t(`accountPermissions.${entry.role}`) }}</UiBadge>
+        {{ t(`accountPermissions.${entry.role}Description`) }}
+      </p>
       <RoleReadControls :state="state" @refresh="refresh" />
     </section>
   </UiCard>

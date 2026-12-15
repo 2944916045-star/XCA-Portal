@@ -41,6 +41,7 @@ export function ensureStatus(reply: HttpResponse, expected: number, writing = fa
     case 401:
       throw new MemberFailure("signIn");
     case 403:
+      if (code === "passkey_required") throw new MemberFailure("passkeyUnavailable");
       if (code === "recent_otp_required") throw new MemberFailure("recentOtpRequired");
       throw new MemberFailure(code === "invalid_request" ? "invalidChange" : "denied");
     case 404:

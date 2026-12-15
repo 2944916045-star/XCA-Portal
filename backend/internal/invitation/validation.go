@@ -3,13 +3,72 @@ package invitation
 import (
 	"errors"
 	"net/mail"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/account"
 )
 
 var ErrInvalidInput = errors.New("invalid invitation input")
+
+type AccountType string
+
+const (
+	Portal AccountType = "portal"
+	Member AccountType = "member"
+)
+
+// An omitted account type defaults to portal, but an explicit empty value is not a valid choice.
+// 缺省账户类型按普通门户账户处理，显式空值不是有效选项。
+func (kind *AccountType) UnmarshalText(text []byte) error {
+	value := AccountType(text)
+	if value != Portal && value != Member {
+		return ErrInvalidInput
+	}
+	*kind = value
+	return nil
+}
+
+type Preset struct {
+	AccountType     AccountType `json:"account_type"`
+	DepartmentSlugs []string    `json:"department_slugs"`
+	Roles           []string    `json:"roles"`
+}
+
+// Validate the original role snapshot, never the current definition of a bundle.
+// 校验签发时的角色快照，不按角色组的现行定义解释旧邀请。
+func validRoles(roles []string) bool {
+	switch len(roles) {
+	case 0:
+		return true
+	case 1:
+		return roles[0] == "membership_admin" || roles[0] == "activity_admin"
+	case 2:
+		return roles[0] == "activity_admin" && roles[1] == "membership_admin"
+	case 3:
+		return roles[0] == "access_admin" && validRoles(roles[1:])
+	default:
+		return false
+	}
+}
+
+func (p Preset) Valid() bool {
+	if p.AccountType == Portal {
+		return len(p.DepartmentSlugs) == 0 && len(p.Roles) == 0
+	}
+	if p.AccountType != Member || len(p.DepartmentSlugs) > 4 || !validRoles(p.Roles) {
+		return false
+	}
+	for i, slug := range p.DepartmentSlugs {
+		if !account.ValidDepartmentSlug(slug) || i > 0 && slug <= p.DepartmentSlugs[i-1] {
+			return false
+		}
+	}
+	return true
+}
 
 // NormalizeCreate binds invitation confirmation and storage to the same identity and lifetime.
 // NormalizeCreate 让邀请确认和写入使用相同的身份和有效期。
@@ -26,6 +85,24 @@ func NormalizeCreate(input CreateInput) (CreateInput, error) {
 	}
 	if input.DisplayName, err = normalizeDisplayName(input.DisplayName); err != nil {
 		return CreateInput{}, err
+	}
+	if input.AccountType == "" {
+		input.AccountType = Portal
+	}
+	if len(input.DepartmentSlugs) > 4 {
+		return CreateInput{}, ErrInvalidInput
+	}
+	if input.DepartmentSlugs == nil {
+		input.DepartmentSlugs = []string{}
+	} else if !slices.IsSorted(input.DepartmentSlugs) {
+		input.DepartmentSlugs = slices.Clone(input.DepartmentSlugs)
+		slices.Sort(input.DepartmentSlugs)
+	}
+	if input.Roles == nil {
+		input.Roles = []string{}
+	}
+	if !input.Preset.Valid() {
+		return CreateInput{}, ErrInvalidInput
 	}
 	return input, nil
 }

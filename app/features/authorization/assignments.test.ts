@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
+import { roleIntent } from "../admin/role-change";
 import type { PasskeyAssertionCredential, PasskeyBrowser } from "../auth/passkey/browser";
 import { createAuthClient } from "../auth/session/client";
 import type { Fetcher } from "../auth/session/http";
 import { PERMISSIONS_CHANGED, permissionEvents } from "../auth/session/tab-sync";
 import { RoleAssignmentWorkflow } from "./assignments";
+import type { RoleBundle } from "./role-presets";
 
 const actor = "24000000-0000-4000-8000-000000000001";
 const member = "24000000-0000-4000-8000-000000000002";
@@ -37,6 +39,17 @@ const active = {
   grant_reason: grant.reason,
   revoked_at: null,
 };
+const activity = { ...active, role: "activity_admin", id: "24000000-0000-4000-8000-000000000005" };
+const access = { ...active, role: "access_admin", id: "24000000-0000-4000-8000-000000000006" };
+const bundlePath = `${assignments}/bundle`;
+
+function bundleRequest(preset: RoleBundle) {
+  return roleIntent(
+    { action: "grant", userId: member, preset, login: "candidate", name: "Member" },
+    grant.reason,
+  );
+}
+
 const revoked = {
   ...active,
   revoked_at: "2026-12-10T00:00:00Z",
@@ -127,6 +140,138 @@ test("a one-shot grant binds its captured target to the Passkey ceremony and rol
       body: { ...target, reason: grant.reason, step_up_id: proof },
     },
   ]);
+});
+
+test("tampered role selections cannot request direct access, unknown bundles or mixed grants", async () => {
+  const h = await fixture(granted);
+  for (const fields of [
+    { role: "access_admin" },
+    { bundle: "access_admin" },
+    { role: "membership_admin", bundle: "full_admin" },
+    { bundle: null },
+  ]) {
+    const request = { ...grant };
+    Object.assign(request, fields);
+    expect(await h.flow.prepare(request).submit()).toEqual({
+      status: "rejected",
+      code: "invalid_request",
+    });
+  }
+  expect(h.calls).toEqual([]);
+});
+
+test("global access binds the complete selection to one Passkey assertion and a single bundle write", async () => {
+  const h = await fixture((call) =>
+    call.path === bundlePath
+      ? Response.json({ assignments: [activity, access] }, { status: 201 })
+      : granted(call),
+  );
+  const request = bundleRequest("full_admin");
+  const operation = h.flow.prepare(request);
+  expect(await operation.submit()).toEqual({
+    status: "applied",
+    assignmentIds: [activity.id, access.id],
+  });
+  const target = { user_id: member, bundle: "full_admin", scope: "global" };
+  expect(h.calls).toEqual([
+    { path: options, method: "POST", body: { method: "passkey", purpose: "rbac_bundle", target } },
+    {
+      path: verify,
+      method: "POST",
+      body: { flow_id: proof, purpose: "rbac_bundle", target, credential: assertion },
+    },
+    {
+      path: bundlePath,
+      method: "POST",
+      body: { ...target, reason: grant.reason, step_up_id: proof },
+    },
+  ]);
+});
+
+test("global grants reject OTP before options and surface a missing Passkey without fallback", async () => {
+  const h = await fixture(() =>
+    Response.json({ error: { code: "passkey_required" } }, { status: 403 }),
+  );
+  const request = bundleRequest("full_admin");
+  expect(await h.flow.prepare(request).submit("email_otp")).toEqual({
+    status: "rejected",
+    code: "invalid_request",
+  });
+  expect(h.calls).toEqual([]);
+  expect(await h.flow.prepare(request).submit()).toEqual({
+    status: "rejected",
+    code: "passkey_required",
+  });
+  expect(h.calls.map(({ path }) => path)).toEqual([options]);
+});
+
+test("operations grants accept a recent OTP and distinguish a concurrent no-op from new roles", async () => {
+  for (const rows of [[active, activity], []]) {
+    const h = await fixture(({ path }) =>
+      path === options
+        ? Response.json({ step_up_id: proof })
+        : Response.json({ assignments: rows }, { status: 201 }),
+    );
+    expect(await h.flow.prepare(bundleRequest("operations_admin")).submit("email_otp")).toEqual({
+      status: "applied",
+      assignmentIds: rows.map((row) => row.id),
+    });
+    const target = { user_id: member, bundle: "operations_admin", scope: "global" };
+    expect(h.calls).toEqual([
+      {
+        path: options,
+        method: "POST",
+        body: { method: "email_otp", purpose: "rbac_bundle", target },
+      },
+      {
+        path: bundlePath,
+        method: "POST",
+        body: { ...target, reason: grant.reason, step_up_id: proof },
+      },
+    ]);
+  }
+});
+
+test("bundle confirmation rejects other roles, duplicate grants and actor or account substitutions", async () => {
+  for (const rows of [
+    [access],
+    [active, { ...active, id: activity.id }],
+    [active, { ...activity, id }],
+    [{ ...active, granted_by: other }],
+    [{ ...active, user_id: other }],
+    [{ ...active, grant_reason: "unrelated" }],
+    [revoked],
+  ]) {
+    const h = await fixture((call) => {
+      if (call.path === bundlePath) return Response.json({ assignments: rows }, { status: 201 });
+      if (call.method === "GET") return Response.json({ assignments: [active], next_cursor: null });
+      return granted(call);
+    });
+    expect(await h.flow.prepare(bundleRequest("operations_admin")).submit()).toEqual({
+      status: "uncertain",
+      observation: { state: "incomplete" },
+    });
+    expect(h.calls.map(({ path }) => path)).toEqual([
+      options,
+      verify,
+      bundlePath,
+      `${assignments}?user_id=${member}&active_only=true&limit=3`,
+    ]);
+  }
+});
+
+test("a lost global bundle response reads all roles together without claiming or retrying the grant", async () => {
+  const h = await fixture((call) => {
+    if (call.path === bundlePath) throw new TypeError("Response lost");
+    if (call.method === "GET")
+      return Response.json({ assignments: [access, active, activity], next_cursor: null });
+    return granted(call);
+  });
+  expect(await h.flow.prepare(bundleRequest("full_admin")).submit()).toEqual({
+    status: "uncertain",
+    observation: { state: "complete" },
+  });
+  expect(h.calls.map(({ method }) => method)).toEqual(["POST", "POST", "POST", "GET"]);
 });
 
 test("recovery uses only the existing recent OTP and revokes the selected active assignment", async () => {

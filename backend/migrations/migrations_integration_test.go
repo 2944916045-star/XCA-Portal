@@ -20,7 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const latestMigration = 10
+const latestMigration = 12
 
 func connect(t *testing.T, dsn string) *pgx.Conn {
 	t.Helper()

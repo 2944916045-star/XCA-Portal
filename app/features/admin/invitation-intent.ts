@@ -1,13 +1,26 @@
 import type { components } from "../../../backend/api/openapi.generated";
 import { isUUID } from "../../utils/uuid";
 import { validAdminReason } from "../authorization/reason";
+import {
+  capturePreset,
+  type InvitationPreset,
+  portalPreset,
+  rolePresetFor,
+  validPreset,
+} from "./invitation-preset";
 import type { Invitation } from "./invitation-records";
 
 type Schema = components["schemas"];
-export interface InvitationDraft {
+export interface RecipientDraft {
   email: string;
   login: string;
   display: string;
+  preset?: InvitationPreset;
+}
+export type InvitationList = string | (RecipientDraft & { key: number })[];
+
+export interface InvitationDraft extends RecipientDraft {
+  preset: InvitationPreset;
   ttl: string;
   unit: string;
   reason: string;
@@ -16,14 +29,18 @@ export interface InvitationDraft {
 type Creation = Readonly<{
   kind: "create";
   actor: string;
-  target: Readonly<Schema["InvitationCreateTarget"]>;
+  target: Readonly<Schema["InvitationCreateTarget"] & InvitationPreset>;
   duration: string;
   unit: LifetimeUnit;
 }>;
 type Batch = Readonly<{
   kind: "batch";
   actor: string;
-  target: Readonly<Schema["InvitationBatchTarget"]>;
+  target: Readonly<
+    Omit<Schema["InvitationBatchTarget"], "recipients"> & {
+      recipients: (Schema["InvitationRecipient"] & InvitationPreset)[];
+    }
+  >;
   duration: string;
   unit: LifetimeUnit;
   lines: readonly number[];
@@ -32,11 +49,25 @@ type Revocation = Readonly<{
   kind: "revoke";
   actor: string;
   target: Readonly<Schema["InvitationRevokeTarget"]>;
+  preset: Readonly<InvitationPreset>;
   login: string;
   masked: string;
 }>;
 export type InvitationIntent = Creation | Batch | Revocation;
 export const batchLimit = 20;
+
+export function invitationScope(intent: InvitationIntent) {
+  if (intent.kind === "batch") {
+    let managed = false;
+    for (const row of intent.target.recipients) {
+      if (row.role_preset === "full_admin") return "full";
+      if (row.role_preset !== "none") managed = true;
+    }
+    return managed ? "managed" : "none";
+  }
+  const { role_preset } = intent.kind === "create" ? intent.target : intent.preset;
+  return role_preset === "full_admin" ? "full" : role_preset === "none" ? "none" : "managed";
+}
 
 const reserved = [
   "guest",
@@ -79,7 +110,7 @@ function validEmail(email: string) {
   );
 }
 
-function recipientFields(draft: Pick<InvitationDraft, "email" | "login" | "display">) {
+function recipientFields(draft: RecipientDraft) {
   const email = draft.email.trim().toLowerCase();
   const login = draft.login.trim().toLowerCase();
   const display = draft.display.trim();
@@ -94,60 +125,101 @@ function recipientFields(draft: Pick<InvitationDraft, "email" | "login" | "displ
 export function invitationFields(draft: InvitationDraft) {
   return {
     ...recipientFields(draft),
+    preset: validPreset(
+      draft.preset.account_type,
+      draft.preset.department_slugs,
+      draft.preset.role_preset,
+    ),
     ttl: lifetime(draft.ttl.trim(), draft.unit),
     reason: validAdminReason(draft.reason) ? draft.reason.trim() : undefined,
   };
 }
 
-type Recipient = Omit<Schema["InvitationRecipient"], "request_id">;
-type Problem = "columns" | "email" | "login" | "display" | "duplicateEmail" | "duplicateLogin";
+export type RecipientProblem =
+  | "columns"
+  | "email"
+  | "login"
+  | "display"
+  | "duplicateEmail"
+  | "duplicateLogin"
+  | "preset";
+type Source = string | readonly RecipientDraft[];
+type Issue = { line: number; problem: RecipientProblem };
 
-export function parseRecipients(text: string) {
-  const rows: { line: number; recipient: Recipient }[] = [];
-  const issues: { line: number; problem: Problem }[] = [];
+function checkIdentity(
+  input: RecipientDraft,
+  line: number,
+  issues: Issue[],
+  emails: Set<string>,
+  logins: Set<string>,
+) {
+  const { email, login, display } = recipientFields(input);
+  if (!email) issues.push({ line, problem: "email" });
+  else if (emails.has(email)) issues.push({ line, problem: "duplicateEmail" });
+  else emails.add(email);
+  if (!login) issues.push({ line, problem: "login" });
+  else if (logins.has(login)) issues.push({ line, problem: "duplicateLogin" });
+  else logins.add(login);
+  if (!display) issues.push({ line, problem: "display" });
+  if (email && login && display && issues.at(-1)?.line !== line)
+    return { email, login_name: login, display_name: display };
+}
+
+export function parseRecipients(source: Source, defaults = portalPreset()) {
+  const inputs: RecipientDraft[] = [];
+  const rows: {
+    line: number;
+    email: string;
+    login_name: string;
+    display_name: string;
+    preset: InvitationPreset;
+  }[] = [];
+  const issues: Issue[] = [];
   const emails = new Set<string>();
   const logins = new Set<string>();
   let count = 0;
-  for (const [index, raw] of text.split(/\r\n?|\n/).entries()) {
-    if (!raw.trim()) continue;
+  const lines = typeof source === "string" ? source.split(/\r\n?|\n/) : source;
+  for (const [index, raw] of lines.entries()) {
+    if (typeof raw === "string" && !raw.trim()) continue;
     count++;
     if (count > batchLimit) continue;
     const line = index + 1;
-    const parts = raw.split(raw.includes("\t") ? "\t" : /[,，]/);
-    if (parts.length !== 3) {
-      issues.push({ line, problem: "columns" });
-      continue;
-    }
-    const [address = "", name = "", label = ""] = parts;
-    const { email, login, display } = recipientFields({
-      email: address,
-      login: name,
-      display: label,
-    });
-    if (!email) issues.push({ line, problem: "email" });
-    else if (!login) issues.push({ line, problem: "login" });
-    else if (!display) issues.push({ line, problem: "display" });
-    else if (emails.has(email)) issues.push({ line, problem: "duplicateEmail" });
-    else if (logins.has(login)) issues.push({ line, problem: "duplicateLogin" });
-    else {
-      emails.add(email);
-      logins.add(login);
-      rows.push({ line, recipient: { email, login_name: login, display_name: display } });
-    }
+    let input: RecipientDraft;
+    if (typeof raw === "string") {
+      const parts = raw.split(raw.includes("\t") ? "\t" : /[,，]/);
+      if (parts.length !== 3) {
+        issues.push({ line, problem: "columns" });
+        continue;
+      }
+      const [email = "", login = "", display = ""] = parts;
+      input = { email, login, display };
+      inputs.push(input);
+    } else input = raw;
+    const identity = checkIdentity(input, line, issues, emails, logins);
+    const preset = input.preset ?? defaults;
+    if (!validPreset(preset.account_type, preset.department_slugs, preset.role_preset))
+      issues.push({ line, problem: "preset" });
+    else if (identity) rows.push({ line, ...identity, preset });
   }
-  return { count, rows, issues, valid: count > 0 && rows.length === count };
+  return { count, rows, issues, inputs, valid: count > 0 && rows.length === count };
 }
 
 export function captureBatch(
   actor: string,
   draft: InvitationDraft,
-  text: string,
+  source: Source,
 ): Batch | undefined {
-  const { ttl, reason } = invitationFields(draft);
-  const { rows, valid } = parseRecipients(text);
-  if (!isUUID(actor) || !valid || !ttl || !reason) return;
-  const recipients = rows.map(({ recipient }) =>
-    Object.freeze({ ...recipient, request_id: crypto.randomUUID() }),
+  const { ttl, reason, preset } = invitationFields(draft);
+  const { rows, valid } = parseRecipients(source, draft.preset);
+  if (!isUUID(actor) || !valid || !ttl || !reason || !preset) return;
+  const recipients = rows.map(({ email, login_name, display_name, preset }) =>
+    Object.freeze({
+      email,
+      login_name,
+      display_name,
+      ...capturePreset(preset),
+      request_id: crypto.randomUUID(),
+    }),
   );
   Object.freeze(recipients);
   return Object.freeze({
@@ -161,12 +233,13 @@ export function captureBatch(
 }
 
 export function captureCreation(actor: string, draft: InvitationDraft): Creation | undefined {
-  const { email, login, display, ttl, reason } = invitationFields(draft);
-  if (!isUUID(actor) || !email || !login || !display || !ttl || !reason) return;
+  const { email, login, display, ttl, reason, preset } = invitationFields(draft);
+  if (!isUUID(actor) || !email || !login || !display || !ttl || !reason || !preset) return;
   const target = Object.freeze({
     email,
     login_name: login,
     display_name: display,
+    ...capturePreset(draft.preset),
     ttl_us: ttl.us,
     reason,
     request_id: crypto.randomUUID(),
@@ -187,11 +260,15 @@ export function captureRevocation(
 ): Revocation | undefined {
   if (!isUUID(actor) || !isUUID(row.id) || row.status !== "active" || !validAdminReason(input))
     return;
+  const { account_type, department_slugs } = row;
+  const role_preset = rolePresetFor(row.roles);
+  if (!role_preset || !validPreset(account_type, department_slugs, role_preset)) return;
   const target = Object.freeze({ invitation_id: row.id, reason: input.trim() });
   return Object.freeze({
     kind: "revoke",
     actor,
     target,
+    preset: Object.freeze(capturePreset({ account_type, department_slugs, role_preset })),
     login: row.login_name,
     masked: row.masked_email,
   });

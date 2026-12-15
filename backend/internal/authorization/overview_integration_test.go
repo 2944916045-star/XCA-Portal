@@ -19,22 +19,22 @@ func TestOverviewPermissionMatrixAndCurrentFacts(t *testing.T) {
 	member, memberToken := f.user(t, "member", true)
 	both, bothToken := f.user(t, "both", true)
 	_, ordinaryToken := f.user(t, "ordinary", false)
-	disabled, _ := f.user(t, "disabled", false)
+	disabled, _ := f.user(t, "disabled", true)
 	former, formerToken := f.user(t, "former", true)
 	suspended, _ := f.user(t, "suspended", true)
 
 	_, err := f.op("bootstrap", access, "", "")
 	check(t, err, nil)
+	_, err = f.bundle(both, "full_admin")
+	check(t, err, nil)
 	for _, g := range []struct {
 		id   string
 		role az.Role
-	}{{member, az.MembershipAdmin}, {both, az.AccessAdmin}, {both, az.MembershipAdmin}, {disabled, az.AccessAdmin}, {former, az.MembershipAdmin}} {
+	}{{member, az.MembershipAdmin}, {disabled, az.ActivityAdmin}, {former, az.MembershipAdmin}} {
 		_, err := f.op("grant", g.id, "", g.role)
 		check(t, err, nil)
 	}
-	// Leave an open assignment whose holder cannot exercise it.
-	// 保留一条尚未撤销但持有者已无法行使的角色分配。
-	_, err = f.db.Exec(f.ctx, `UPDATE users SET status='disabled' WHERE id=$1`, disabled)
+	_, err = f.op("disable-account", disabled, "", "")
 	check(t, err, nil)
 	accounts := account.New(f.db)
 	for _, id := range []string{member, suspended, former} {
@@ -54,7 +54,7 @@ func TestOverviewPermissionMatrixAndCurrentFacts(t *testing.T) {
 		name, token      string
 		membership, rbac bool
 	}{
-		{"access", accessToken, false, true}, {"member", memberToken, true, false}, {"dual", bothToken, true, true},
+		{"bootstrap", accessToken, true, true}, {"member", memberToken, true, false}, {"full bundle", bothToken, true, true},
 		{"ordinary", ordinaryToken, false, false}, {"former manager", formerToken, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -68,7 +68,7 @@ func TestOverviewPermissionMatrixAndCurrentFacts(t *testing.T) {
 				t.Fatalf("wrong visible overview sections: %+v", view)
 			}
 			if m := view.Membership; m != nil {
-				if m.Statuses != (az.MembershipCounts{None: 3, Pending: 6, Active: 2, Suspended: 1, Left: 1}) ||
+				if m.Statuses != (az.MembershipCounts{None: 1, Pending: 6, Active: 4, Suspended: 1, Left: 1}) ||
 					m.Departments != (az.DepartmentCounts{AI: 2, Hardware: 1}) {
 					t.Fatalf("wrong membership counts: %+v %+v", m.Statuses, m.Departments)
 				}
@@ -88,15 +88,16 @@ func TestOverviewPermissionMatrixAndCurrentFacts(t *testing.T) {
 				}
 			}
 			if r := view.RBAC; r != nil {
-				if r.Total != 6 || r.Effective != 4 || r.Revoked != 1 || len(r.Recent) != 5 {
+				if r.Total != 9 || r.Effective != 7 || r.Revoked != 2 || len(r.Recent) != 5 {
 					t.Fatalf("wrong assignment counts or recent events: %+v", r)
 				}
 				for i, want := range []struct{ id, operation string }{
-					{former, "role.revoked"}, {disabled, "account.disabled"}, {former, "role.granted"},
-					{disabled, "role.granted"}, {both, "role.granted"},
+					{former, "role.revoked"}, {disabled, "role.revoked"}, {disabled, "account.disabled"},
+					{former, "role.granted"}, {disabled, "role.granted"},
 				} {
 					e := r.Recent[i]
-					if e.Domain != audit.RBAC || e.TargetUserID == nil || *e.TargetUserID != want.id || e.Operation != want.operation || e.UpstreamEventID != nil {
+					wantParent := want.id == disabled && want.operation == "role.revoked"
+					if e.Domain != audit.RBAC || e.TargetUserID == nil || *e.TargetUserID != want.id || e.Operation != want.operation || (e.UpstreamEventID != nil) != wantParent {
 						t.Fatalf("unexpected recent role event at %d: %+v", i, e)
 					}
 				}
@@ -135,18 +136,25 @@ func TestOverviewDoesNotDependOnAnUnreadableSection(t *testing.T) {
 		t.Fatal("an empty pending queue must be an array")
 	}
 
-	// A membership-only outage must not break an access administrator's overview.
-	// 仅成员数据不可用时，权限管理员仍可读取角色概览。
+	// A global administrator must not see a partial result if an authorized section is unavailable.
+	// 获准查看的模块不可用时，不能向全局管理员返回不完整的概览。
 	_, err = f.db.Exec(f.ctx, `ALTER TABLE membership_departments RENAME TO offline_membership_departments`)
 	check(t, err, nil)
 	view, err := f.service.Overview(f.ctx, accessToken)
-	check(t, err, nil)
-	if view.Membership != nil || view.RBAC == nil || view.RBAC.Effective != 2 {
-		t.Fatalf("unrelated membership outage changed the role overview: %+v", view)
+	check(t, err, az.ErrUnavailable)
+	if view.Membership != nil || view.RBAC != nil {
+		t.Fatal("unavailable membership returned a partial overview")
 	}
 	view, err = f.service.Overview(f.ctx, memberToken)
 	check(t, err, az.ErrUnavailable)
 	if view.Membership != nil || view.RBAC != nil {
 		t.Fatal("failed read returned a partial overview")
+	}
+	_, err = f.db.Exec(f.ctx, `DELETE FROM role_permissions WHERE permission_id='membership.read'`)
+	check(t, err, nil)
+	view, err = f.service.Overview(f.ctx, accessToken)
+	check(t, err, nil)
+	if view.Membership != nil || view.RBAC == nil || view.RBAC.Effective != 4 {
+		t.Fatalf("an inaccessible section changed the role overview: %+v", view)
 	}
 }

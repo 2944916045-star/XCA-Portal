@@ -12,6 +12,7 @@ import { computed, onBeforeUnmount, ref } from "vue";
 import { NuxtLink } from "#components";
 import { useSiteLocale } from "~/composables/useSiteLocale";
 import { TERMINAL_LOGIN_LINK } from "~/config/site";
+import { accountLink } from "~/features/account/sections";
 import { useAdmin } from "~/features/admin/context";
 import { assignmentErrors, type RoleSelection, roleIntent } from "~/features/admin/role-change";
 import type { AssignmentCode, StepUpMethod } from "~/features/authorization/assignment-step-up";
@@ -28,6 +29,10 @@ const admin = useAdmin();
 const owner = admin.actor.value;
 const reason = ref("");
 const method = ref<StepUpMethod>("passkey");
+const preset = computed(() =>
+  props.target.action === "grant" ? props.target.preset : props.target.role,
+);
+const passkeyOnly = computed(() => preset.value === "full_admin");
 const valid = computed(() => validAdminReason(reason.value));
 const methods = computed(() => [
   { value: "passkey", label: t("adminRoles.passkey") },
@@ -67,12 +72,19 @@ async function submit() {
   active = operation;
   busy.value = true;
   error.value = undefined;
-  const outcome = await operation.submit(method.value);
-  if (outcome.status === "applied")
-    admin.notify(
-      owner,
-      target.action === "grant" ? "adminRoles.appliedGrant" : "adminRoles.appliedRevoke",
-    );
+  const outcome = await operation.submit(passkeyOnly.value ? "passkey" : method.value);
+  if (outcome.status === "applied") {
+    if ("assignmentIds" in outcome)
+      admin.notify(
+        owner,
+        outcome.assignmentIds.length ? "adminRoles.appliedBundle" : "adminRoles.noChange",
+      );
+    else
+      admin.notify(
+        owner,
+        target.action === "grant" ? "adminRoles.appliedGrant" : "adminRoles.appliedRevoke",
+      );
+  }
   if (outcome.status === "uncertain")
     admin.notify(owner, `adminRoles.observed.${outcome.observation.state}`);
   if (
@@ -92,13 +104,19 @@ async function submit() {
   <UiDialog
     open
     :title="t(target.action === 'grant' ? 'adminRoles.confirmGrant' : 'adminRoles.confirmRevoke')"
-    :description="t('adminRoles.confirmHint')"
+    :description="
+      t(
+        target.action === 'grant'
+          ? `accountPermissions.${preset}Description`
+          : 'adminRoles.revokeHint',
+      )
+    "
     @update:open="!$event && cancel()"
   >
     <form id="role-confirmation" class="admin-stack role-confirmation" @submit.prevent="submit">
       <div>
         <strong
-          >{{ t(`accountPermissions.${target.role ?? "membership_admin"}`) }} ·
+          >{{ t(`accountPermissions.${preset}`) }} ·
           {{ t("accountPermissions.global") }}</strong
         >
         <p v-if="target.action === 'grant'">{{ target.name }} · {{ target.login }}</p>
@@ -124,7 +142,8 @@ async function submit() {
           /></template
         >
       </UiField>
-      <fieldset>
+      <p v-if="passkeyOnly">{{ t("adminRoles.passkeyOnly") }}</p>
+      <fieldset v-else>
         <legend>{{ t("adminRoles.method") }}</legend>
         <UiRadioGroup
           name="role-step-up-method"
@@ -135,13 +154,18 @@ async function submit() {
           @update:model-value="method = $event === 'email_otp' ? 'email_otp' : 'passkey'"
         />
       </fieldset>
-      <p>{{ t("adminRoles.otpHint") }}</p>
+      <p v-if="!passkeyOnly">{{ t("adminRoles.otpHint") }}</p>
       <p v-if="busy" role="status">{{ t("adminRoles.verifying") }}</p>
       <UiNotice v-if="error" variant="warning" role="alert">{{
         t(assignmentErrors[error])
       }}</UiNotice>
+      <UiAction v-if="error === 'passkey_required'" :as="NuxtLink" :to="accountLink('security')">
+        {{ t("accountCenter.security") }}
+      </UiAction>
       <UiAction
-        v-if="error === 'recent_otp_required' || error === 'authentication_required'"
+        v-if="
+          !passkeyOnly && (error === 'recent_otp_required' || error === 'authentication_required')
+        "
         :as="NuxtLink"
         :to="TERMINAL_LOGIN_LINK"
         >{{

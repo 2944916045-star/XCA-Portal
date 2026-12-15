@@ -152,6 +152,12 @@ func run(logger *slog.Logger) error {
 	if err == nil {
 		err = migrations.CheckActivitySchema(startup, pool)
 	}
+	if err == nil {
+		err = migrations.CheckInvitationSchema(startup, pool)
+	}
+	if err == nil {
+		err = migrations.CheckRoleSchema(startup, pool)
+	}
 	cancelStartup()
 	if err != nil {
 		return err

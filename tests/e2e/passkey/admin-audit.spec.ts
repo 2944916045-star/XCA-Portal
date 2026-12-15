@@ -12,7 +12,8 @@ async function openOverviewEvent(page: Page, context: BrowserContext, membership
   const response = await context.request.get("/api/v1/admin/overview");
   expect(response.status()).toBe(200);
   const overview: components["schemas"]["AdminOverview"] = await response.json();
-  expect(overview[membership ? "rbac" : "membership"]).toBeNull();
+  expect(overview.membership).not.toBeNull();
+  expect(overview.rbac === null).toBe(membership);
   const event = overview[domain]?.recent[0];
   if (!event) throw new Error(`Expected a visible ${domain} audit event from the fixture`);
 
@@ -21,9 +22,8 @@ async function openOverviewEvent(page: Page, context: BrowserContext, membership
   await expect(
     heading(membership ? "Membership overview" : "Role assignment overview"),
   ).toBeVisible();
-  await expect(
-    heading(membership ? "Role assignment overview" : "Membership overview"),
-  ).toHaveCount(0);
+  await expect(heading("Membership overview")).toBeVisible();
+  await expect(heading("Role assignment overview")).toHaveCount(membership ? 0 : 1);
   const metric = membership ? "No membership" : "Currently effective";
   const count = membership ? overview.membership?.statuses.none : overview.rbac?.effective;
   await expect(page.getByText(metric, { exact: true }).locator("+ dd")).toHaveText(String(count));
@@ -65,7 +65,7 @@ async function checkGroupAndFilters(page: Page, event: Event) {
     body: await records.screenshot({ animations: "disabled" }),
     contentType: "image/png",
   });
-  for (const [field, allowed, forbidden] of [
+  for (const [field, allowed, other] of [
     [
       "Domain",
       membership ? "Membership" : "Access management",
@@ -79,28 +79,23 @@ async function checkGroupAndFilters(page: Page, event: Event) {
   ] as const) {
     await page.getByRole("combobox", { name: field, exact: true }).press("ArrowDown");
     await expect(page.getByRole("option", { name: allowed, exact: true })).toBeVisible();
-    await expect(page.getByRole("option", { name: forbidden, exact: true })).toHaveCount(0);
-    if (field === "Operation") {
-      const invitation = page.getByRole("option", { name: "Invitation created", exact: true });
-      if (membership) await expect(invitation).toBeVisible();
-      else await expect(invitation).toHaveCount(0);
-    }
+    await expect(page.getByRole("option", { name: other, exact: true })).toHaveCount(
+      membership ? 0 : 1,
+    );
+    if (field === "Operation")
+      await expect(
+        page.getByRole("option", { name: "Invitation created", exact: true }),
+      ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("combobox", { name: field, exact: true })).toHaveAttribute(
       "aria-expanded",
       "false",
     );
   }
-  await expect(
-    page.getByLabel(membership ? "Department assignment ID" : "Role assignment ID", {
-      exact: true,
-    }),
-  ).toBeVisible();
-  await expect(
-    page.getByLabel(membership ? "Role assignment ID" : "Department assignment ID", {
-      exact: true,
-    }),
-  ).toHaveCount(0);
+  await expect(page.getByLabel("Department assignment ID", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Role assignment ID", { exact: true })).toHaveCount(
+    membership ? 0 : 1,
+  );
 }
 
 async function checkExactMatch(page: Page, event: Event) {
@@ -196,7 +191,7 @@ async function checkInvitationHistory(page: Page) {
   await expect(records.getByRole("link", { name: "Invitation created" })).toBeVisible();
 }
 
-for (const role of ["membership_admin", "access_admin"] as const) {
+for (const role of ["membership_admin", "full_admin"] as const) {
   test(`@live-passkey ${role} follows a visible overview event and filters the narrow audit list`, async ({
     page,
     context,

@@ -14,17 +14,21 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func TestCLIInvitationLifecycle(t *testing.T) {
-	dsn := testdb.New(t)
-	if err := migrations.Up(dsn); err != nil {
-		t.Fatal(err)
-	}
+func cliTestLookup(dsn string) func(string) (string, bool) {
 	env := map[string]string{
 		"APP_ENV": "test", "DATABASE_URL": dsn, "MAIL_FROM": "xca@example.invalid",
 		"OTP_HMAC_KEY":        base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef")),
 		"RATE_LIMIT_HMAC_KEY": base64.StdEncoding.EncodeToString([]byte("fedcba9876543210fedcba9876543210")),
 	}
-	lookup := func(name string) (string, bool) { value, ok := env[name]; return value, ok }
+	return func(name string) (string, bool) { value, ok := env[name]; return value, ok }
+}
+
+func TestCLIInvitationLifecycle(t *testing.T) {
+	dsn := testdb.New(t)
+	if err := migrations.Up(dsn); err != nil {
+		t.Fatal(err)
+	}
+	lookup := cliTestLookup(dsn)
 	var out, diagnostics bytes.Buffer
 	ctx := context.Background()
 	db, err := pgx.Connect(ctx, dsn)

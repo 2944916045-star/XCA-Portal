@@ -17,7 +17,7 @@ type ReadTx interface {
 	MemberReader
 	Invitations(InvitationFilter) (InvitationPage, error)
 	Invitation(id string) (AdminInvitation, error)
-	InvitationBinding(target InvitationTarget) (string, error)
+	InvitationBinding(target InvitationTarget) (InvitationIntent, error)
 	MembershipStatus(userID string) (string, error)
 }
 

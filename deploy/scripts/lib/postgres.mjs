@@ -139,6 +139,20 @@ function runtimeRestrictions(appRole) {
   return `DO $$
 DECLARE obj record;
 BEGIN
+  IF to_regclass('public.invitations') IS NOT NULL THEN
+    REVOKE ALL ON TABLE public.invitations FROM PUBLIC, "${appRole}";
+    GRANT SELECT, INSERT, UPDATE (active_slot, used_at, revoked_at, user_id)
+      ON TABLE public.invitations TO "${appRole}";
+  END IF;
+   IF to_regclass('public.role_assignments') IS NOT NULL THEN
+     REVOKE ALL ON TABLE public.roles, public.permissions, public.role_permissions, public.role_assignments
+       FROM PUBLIC, "${appRole}";
+     GRANT SELECT, UPDATE (id) ON TABLE public.roles TO "${appRole}";
+     GRANT SELECT ON TABLE public.permissions TO "${appRole}";
+     GRANT SELECT, UPDATE (role_id) ON TABLE public.role_permissions TO "${appRole}";
+     GRANT SELECT, INSERT, UPDATE (revoked_at, revoked_by, revoke_operator, revoke_source, revoke_reason)
+       ON TABLE public.role_assignments TO "${appRole}";
+   END IF;
   IF to_regclass('public.audit_events') IS NOT NULL THEN
     REVOKE ALL ON TABLE public.audit_events FROM PUBLIC, "${appRole}";
     GRANT SELECT ON TABLE public.audit_events TO "${appRole}";
@@ -163,7 +177,10 @@ BEGIN
   END IF;
   FOR obj IN SELECT p.oid::regprocedure AS fn FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public' AND p.prokind = 'f' AND p.prosecdef LOOP
+     WHERE n.nspname = 'public' AND p.prokind = 'f' AND (p.prosecdef OR p.proname IN (
+      'invitation_guard_preset', 'invitation_preserve_approval', 'invitation_require_membership',
+      'invitation_guard_roles', 'invitation_require_roles', 'rbac_guard_assignment', 'rbac_guard_last_full',
+      'rbac_end_access', 'rbac_end_account_assignments')) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, %I', obj.fn, '${appRole}');
   END LOOP;
 END $$;`;

@@ -11,16 +11,12 @@ import (
 )
 
 func TestAssignmentEffectivenessIsSeparateFromRevocation(t *testing.T) {
-	f := setup(t)
+	f, _ := setupLegacyRBAC(t)
 	reader, token := f.user(t, "directory-reader", false)
 	target, targetToken := f.user(t, "role-holder", false)
 	_, err := f.op("bootstrap", reader, "", "")
 	check(t, err, nil)
-	access, err := f.op("grant", target, "", az.AccessAdmin)
-	check(t, err, nil)
-	if !access.Effective || access.RevokedAt != nil {
-		t.Fatalf("CLI access grant without membership: %+v", access)
-	}
+	accessID := f.legacyAccess(t, target)
 	// Keep a grant fact without an eligible member, as can happen outside the controlled write paths.
 	// 保留受控写入路径之外可能出现的分配记录，此时目标尚无有效成员资格。
 	var memberID string
@@ -34,7 +30,7 @@ func TestAssignmentEffectivenessIsSeparateFromRevocation(t *testing.T) {
 		if len(page.Assignments) != 2 {
 			t.Fatalf("active_only omitted unrevoked facts: %+v", page)
 		}
-		want := map[string]bool{access.ID: wantAccess, memberID: wantMember}
+		want := map[string]bool{accessID: wantAccess, memberID: wantMember}
 		for _, a := range page.Assignments {
 			effective, found := want[a.ID]
 			if !found || a.Effective != effective || a.RevokedAt != nil || a.RevokeSource != nil {
@@ -43,19 +39,33 @@ func TestAssignmentEffectivenessIsSeparateFromRevocation(t *testing.T) {
 			delete(want, a.ID)
 		}
 	}
-	assertOpen(true, false)
+	assertOpen(false, false)
 	webRevoke := az.Intent{Purpose: "rbac_revoke", AssignmentID: memberID}
 	check(t, f.service.CheckIntent(f.ctx, token, webRevoke), az.ErrConflict)
 	members := account.New(f.db)
 	check(t, members.SetMembershipStatus(f.ctx, target, "pending"), nil)
-	assertOpen(true, false)
+	assertOpen(false, false)
 	state, err := f.service.MyPermissions(f.ctx, targetToken)
 	check(t, err, nil)
-	if !slices.Contains(state.Permissions, az.AssignmentRead) || slices.Contains(state.Permissions, az.MembershipManage) {
+	if len(state.Roles) != 0 || len(state.Permissions) != 0 {
 		t.Fatalf("authorization disagrees with the pending member's assignment results: %+v", state)
 	}
 	check(t, members.SetMembershipStatus(f.ctx, target, "active"), nil)
-	assertOpen(true, true)
+	assertOpen(false, true)
+	state, err = f.service.MyPermissions(f.ctx, targetToken)
+	check(t, err, nil)
+	if len(state.Roles) != 1 || !slices.Contains(state.Permissions, az.MembershipManage) || slices.Contains(state.Permissions, az.AssignmentRead) {
+		t.Fatalf("incomplete legacy grant enabled role management: %+v", state)
+	}
+	_, err = f.service.Catalog(f.ctx, targetToken)
+	check(t, err, az.ErrForbidden)
+	_, err = f.op("grant", target, "", az.ActivityAdmin)
+	check(t, err, az.ErrConflict)
+	_, err = f.bundle(target, "operations_admin")
+	check(t, err, az.ErrConflict)
+	_, err = f.bundle(target, "full_admin")
+	check(t, err, az.ErrConflict)
+	assertOpen(false, true)
 	check(t, f.service.CheckIntent(f.ctx, token, webRevoke), nil)
 	_, err = f.db.Exec(f.ctx, `UPDATE users SET status='disabled' WHERE id=$1`, target)
 	check(t, err, nil)

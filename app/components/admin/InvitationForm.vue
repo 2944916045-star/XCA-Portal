@@ -1,28 +1,30 @@
 <script setup lang="ts">
 import {
-  UiBadge,
   UiButton,
   UiField,
   UiInput,
   UiNotice,
   UiSegmentedControl,
   UiSelect,
-  UiTextarea,
 } from "@neoverse-ui/vue";
 import { computed, onMounted, reactive, ref, useTemplateRef, watch } from "vue";
+import InvitationIdentity from "~/components/admin/InvitationIdentity.vue";
+import InvitationPresetInput from "~/components/admin/InvitationPresetInput.vue";
+import InvitationRecipients from "~/components/admin/InvitationRecipients.vue";
 import { useSiteLocale } from "~/composables/useSiteLocale";
 import { useAdmin } from "~/features/admin/context";
 import {
-  batchLimit,
   captureBatch,
   captureCreation,
   captureRevocation,
   type InvitationDraft,
   type InvitationIntent,
+  type InvitationList,
   invitationFields,
   lifetimeUnits,
   parseRecipients,
 } from "~/features/admin/invitation-intent";
+import { describePreset, portalPreset } from "~/features/admin/invitation-preset";
 import type { Invitation } from "~/features/admin/invitation-records";
 import type { MessageKey } from "~/i18n";
 
@@ -49,42 +51,50 @@ const modes = computed(() => [
   { value: "single", label: t("adminInvitations.single") },
   { value: "batch", label: t("adminInvitations.batch") },
 ]);
-const text = ref("");
-const batch = computed(() => parseRecipients(text.value));
-const invalidBatch = computed(() => batch.value.count > 0 && !batch.value.valid);
-const draft = reactive<InvitationDraft>({
-  email: "",
-  login: "",
-  display: "",
-  ttl: "168",
-  unit: "hours",
-  reason: "",
-});
+function newDraft(): InvitationDraft {
+  return {
+    email: "",
+    login: "",
+    display: "",
+    ttl: "168",
+    unit: "hours",
+    reason: "",
+    preset: portalPreset(),
+  };
+}
+const single = reactive(newDraft());
+const multiple = reactive(newDraft());
+const draft = computed(() => (mode.value === "batch" ? multiple : single));
+const list = ref<InvitationList>("");
+const batch = computed(() => parseRecipients(list.value, multiple.preset));
 const fields = ["email", "login", "display"] as const;
+const problems = computed(() => fields.filter(invalid));
 const units = computed(() =>
   lifetimeUnits.map((value) => ({ value, label: t(`adminInvitations.unit.${value}`) })),
 );
-const values = computed(() => invitationFields(draft));
+const values = computed(() => invitationFields(draft.value));
 const canReview = computed(
   () =>
     !!values.value.reason &&
     (props.row
       ? props.row.status === "active"
-      : !!values.value.ttl &&
+      : values.value.preset &&
+        !!values.value.ttl &&
         (mode.value === "batch"
           ? batch.value.valid
           : !!(values.value.email && values.value.login && values.value.display))),
 );
-watch([mode, text, draft], () => emit("edit"));
-function invalid(key: keyof ReturnType<typeof invitationFields>) {
-  return draft[key].length > 0 && !values.value[key];
+watch([mode, list, draft], () => emit("edit"), { deep: true, flush: "sync" });
+function invalid(key: (typeof fields)[number] | "ttl" | "reason") {
+  return draft.value[key].length > 0 && !values.value[key];
 }
 function review() {
+  if (!canReview.value || props.reviewing) return;
   const intent = props.row
-    ? captureRevocation(admin.actor.value, props.row, draft.reason)
+    ? captureRevocation(admin.actor.value, props.row, draft.value.reason)
     : mode.value === "batch"
-      ? captureBatch(admin.actor.value, draft, text.value)
-      : captureCreation(admin.actor.value, draft);
+      ? captureBatch(admin.actor.value, multiple, list.value)
+      : captureCreation(admin.actor.value, single);
   if (intent) emit("review", intent);
 }
 </script>
@@ -120,80 +130,34 @@ function review() {
         <dt>{{ t("adminInvitations.recipient") }}</dt>
         <dd>{{ row.login_name }} · {{ row.masked_email }}</dd>
       </div>
+      <div>
+        <dt>{{ t("adminInvitations.preset") }}</dt>
+        <dd>{{ describePreset(t, row) }}</dd>
+      </div>
     </dl>
     <template v-else>
-      <template v-if="mode === 'batch'">
-        <UiField
-          v-slot="{ controlAttrs }"
-          control-id="invitation-list"
-          :label="t('adminInvitations.list')"
-          :description="t('adminInvitations.listHint')"
-          required
-          :validation="invalidBatch ? 'error' : 'none'"
-        >
-          <UiTextarea
-            v-bind="controlAttrs"
-            v-model="text"
-            rows="5"
-            autocomplete="off"
-            autocorrect="off"
-            autocapitalize="off"
-            :spellcheck="false"
-            :placeholder="t('adminInvitations.example')"
-            data-testid="invitation-list"
-            :validation="invalidBatch ? 'error' : 'none'"
-          />
-        </UiField>
-        <div class="admin-actions invitation-note" role="status">
-          <UiBadge
-            :variant="invalidBatch ? 'warning' : batch.valid ? 'success' : 'neutral'"
-            data-testid="invitation-count"
-            >{{
-              t("adminInvitations.count", { count: batch.count, max: batchLimit })
-            }}</UiBadge
-          >
-          <span>{{ t("adminInvitations.batchHint") }}</span>
-        </div>
-        <UiNotice
-          v-if="invalidBatch"
-          variant="warning"
-          role="alert"
-          data-testid="invitation-errors"
-        >
-          <p v-if="batch.count > batchLimit">
-            {{ t("adminInvitations.tooMany", { max: batchLimit }) }}
-          </p>
-          <p v-for="issue in batch.issues" :key="issue.line">
-            {{ t("adminInvitations.line", { line: issue.line }) }} ·
-            {{ t(`adminInvitations.invalid.${issue.problem}`) }}
-          </p>
-        </UiNotice>
-      </template>
-      <div v-else class="admin-toolbar invitation-fields">
-        <UiField
-          v-for="field in fields"
-          :key="field"
-          :control-id="`invitation-${field}`"
-          :label="t(`adminInvitations.${field}`)"
-          :validation="invalid(field) ? 'error' : 'none'"
-          :message="invalid(field) ? t(`adminInvitations.invalid.${field}`) : undefined"
-          required
-        >
-          <template #default="{ controlAttrs }">
-            <UiInput
-              v-bind="controlAttrs"
-              v-model="draft[field]"
-              :data-testid="`invitation-${field}`"
-              :inputmode="field === 'email' ? 'email' : 'text'"
-              :validation="invalid(field) ? 'error' : 'none'"
-              autocomplete="off"
-              autocorrect="off"
-              autocapitalize="off"
-              :spellcheck="false"
-            />
-          </template>
-        </UiField>
-      </div>
+      <InvitationIdentity
+        v-if="mode === 'single'"
+        :recipient="single"
+        prefix="invitation"
+        :problems="problems"
+        @change="(field, value) => (single[field] = value)"
+      />
+      <InvitationPresetInput
+        v-model="draft.preset"
+        name="invitation-preset"
+        :defaults="mode === 'batch'"
+      />
+      <UiNotice v-if="!values.preset" variant="warning" role="alert">{{
+        t("adminInvitations.invalid.preset")
+      }}</UiNotice>
+      <p v-else class="invitation-note">{{ t("adminInvitations.hint") }}</p>
+      <InvitationRecipients
+        v-if="mode === 'batch'"
+        v-model="list"
+        :batch="batch"
+        :defaults="multiple.preset"
+      />
     </template>
     <div class="invitation-policy">
       <div v-if="!row" class="invitation-settings">
@@ -285,9 +249,6 @@ function review() {
   display: grid;
   gap: var(--neoverse-space-3);
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: start;
-}
-.invitation-fields {
   align-items: start;
 }
 .invitation-note {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth"
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/authorization"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/invitation"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -141,31 +142,16 @@ func activeUser(ctx context.Context, tx pgx.Tx, userID, email string) (auth.Iden
 }
 
 func activate(ctx context.Context, tx pgx.Tx, invitationID, email string) (auth.Identity, error) {
-	var inviteEmail, login string
-	err := tx.QueryRow(ctx, `SELECT email, login_name FROM invitations WHERE id = $1::uuid`, invitationID).Scan(&inviteEmail, &login)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return auth.Identity{}, ErrInvalidCode
-	}
-	if err != nil {
-		return auth.Identity{}, auth.ErrUnavailable
-	}
-	if err := invitation.LockKeys(ctx, tx, inviteEmail, login); err != nil {
-		return auth.Identity{}, auth.ErrUnavailable
-	}
-	var displayName string
-	err = tx.QueryRow(ctx, `WITH locked AS (
-			SELECT display_name, expires_at FROM invitations WHERE id = $1::uuid AND email = $2
-			AND active_slot AND revoked_at IS NULL AND used_at IS NULL FOR UPDATE
-		)
-		SELECT display_name FROM locked WHERE expires_at > clock_timestamp()`, invitationID, email).Scan(&displayName)
-	if errors.Is(err, pgx.ErrNoRows) {
+	activation, err := authorization.LockInvitationActivation(ctx, tx, invitationID, email)
+	if errors.Is(err, invitation.ErrNotFound) || errors.Is(err, authorization.ErrForbidden) || errors.Is(err, authorization.ErrInvalid) {
 		return auth.Identity{}, ErrInvalidCode
 	}
 	if err != nil {
 		return auth.Identity{}, auth.ErrUnavailable
 	}
 	var identity auth.Identity
-	err = tx.QueryRow(ctx, `INSERT INTO users (email, login_name, display_name, status) VALUES ($1, $2, $3, 'active') RETURNING id::text, login_name, display_name`, email, login, displayName).
+	err = tx.QueryRow(ctx, `INSERT INTO users (email, login_name, display_name, status) VALUES ($1, $2, $3, 'active')
+		RETURNING id::text, login_name, display_name`, email, activation.LoginName, activation.DisplayName).
 		Scan(&identity.UserID, &identity.LoginName, &identity.DisplayName)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -183,6 +169,9 @@ func activate(ctx context.Context, tx pgx.Tx, invitationID, email string) (auth.
 	}
 	if tag.RowsAffected() == 0 {
 		return auth.Identity{}, ErrInvalidCode
+	}
+	if err := activation.ApplyPreset(ctx, tx, identity.UserID); err != nil {
+		return auth.Identity{}, auth.ErrUnavailable
 	}
 	return identity, nil
 }

@@ -63,16 +63,11 @@ func TestInvitationBatchCommitProofAndRecovery(t *testing.T) {
 	}
 	for i, login := range []string{"ann", "ben"} {
 		item := results[i]
-		if item.Invitation.LoginName != login || len(item.Token) != 43 || strings.Count(body, item.Token) != 1 ||
+		if item.Invitation.LoginName != login || item.Invitation.Roles == nil || len(item.Invitation.Roles) != 0 ||
+			len(item.Token) != 43 || strings.Count(body, item.Token) != 1 ||
 			!strings.Contains(recovered, item.Invitation.ID) || strings.Contains(recovered, item.Token) || strings.Contains(recovered, login+"@") {
 			t.Fatal("incorrect recipient order or unsafe recovery")
 		}
-	}
-	if _, err = f.pool.Exec(t.Context(), `INSERT INTO memberships(user_id,status,joined_at) VALUES($1,'active',now())`, f.accessID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = az.New(f.pool).Operate(t.Context(), az.Operation{Action: "grant", UserID: f.accessID, Role: az.MembershipAdmin, Reason: "Joint duties", Operator: "test"}); err != nil {
-		t.Fatal(err)
 	}
 	other := f.request(t, f.access, f.accessID, "GET", invitePath+"?request_ids="+inviteRequestID+","+secondRequest, "", "", 200)
 	if !strings.Contains(other, `"invitations":[]`) {
@@ -92,7 +87,7 @@ func (f adminFixture) assertEmptyBatch(t *testing.T) {
 func TestInvitationBatchRejectsInvalidRowsAndRollsBackConflicts(t *testing.T) {
 	f := adminSetup(t)
 	options := func(target string) string { return `{"method":"email_otp","target":` + target + `}` }
-	f.request(t, f.access, "", "POST", inviteOptions, options(batchDraft), adminOrigin, 403)
+	f.request(t, f.activityAdmin(t), "", "POST", inviteOptions, options(batchDraft), adminOrigin, 403)
 	f.request(t, f.ordinary, "", "POST", batchPath, inviteWrite(`{"target":`+batchDraft+`}`, strings.Repeat("A", 43)), adminOrigin, 403)
 	f.request(t, f.manager, "", "GET", batchPath, "", "", 405)
 	for _, invalid := range []string{

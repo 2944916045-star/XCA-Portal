@@ -1,7 +1,7 @@
 import type { components } from "../../../backend/api/openapi.generated";
 import type { MessageKey } from "../../i18n";
 import { record } from "../authorization/assignment-records";
-import type { InvitationIntent } from "./invitation-intent";
+import { type InvitationIntent, invitationScope } from "./invitation-intent";
 import {
   confirmedBatch,
   confirmedCreation,
@@ -25,6 +25,7 @@ export function invitationMessage(
     case "uncertain":
       return kind === "revoke" ? "adminInvitations.revokeUncertain" : "adminInvitations.uncertain";
     case "expired":
+    case "passkeyUnavailable":
     case "sessionChanged":
     case "invalidChange":
     case "notFound":
@@ -41,6 +42,8 @@ export class InvitationChange extends SensitiveChange<
   conflictLine?: number;
   protected run(method: StepUpMethod) {
     const { intent } = this;
+    if (method !== "passkey" && invitationScope(intent) === "full")
+      throw new MemberFailure("invalidChange");
     const scope = { path: invitationsPath, target: intent.target };
     return this.withProof(scope, method, async (step_up_id) => {
       if (intent.kind === "revoke") {

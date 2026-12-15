@@ -69,7 +69,15 @@ watch(
 );
 // Compare values: putting the router's shallow ref in this group forces a reset on same-user reads.
 // 按值比较；混入路由的浅引用会让同一账户的会话复核也清空确认页。
-watch([() => currentRoute.value, () => admin.can("invitation.create")], clear, { flush: "sync" });
+watch(
+  [
+    () => currentRoute.value,
+    () => admin.can("invitation.create"),
+    () => admin.can("rbac.assignment.grant"),
+  ],
+  clear,
+  { flush: "sync" },
+);
 function finish(result?: InvitationResult, requestIds?: string[]) {
   clear();
   void nextTick().then(() => heading.value?.focus());

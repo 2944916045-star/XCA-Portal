@@ -51,6 +51,7 @@ paths:
     get:
       operationId: listRBACRoles
       summary: Read the static global authorization catalog
+      description: Only an active member holding all three global roles can manage roles or read RBAC audit data. Bundles never appear as roles.
       security:
         - sessionCookie: []
       parameters:
@@ -73,7 +74,7 @@ paths:
                       - role: access_admin
                         scope: { type: global }
                         web_delegable: false
-                        requires_active_member: false
+                        requires_active_member: true
                         permissions:
                           - audit.rbac.read
                           - rbac.assignment.grant
@@ -163,7 +164,7 @@ paths:
           $ref: "#/components/responses/Unavailable"
     post:
       operationId: grantRBACAssignment
-      summary: Grant the globally delegable membership administrator role
+      summary: Grant an individual content or activity administrator role
       description: Requires a single-use Step-up proof for the exact target. Duplicate active assignments return 409. Reconcile from the list before retrying after a lost response.
       security:
         - sessionCookie: []
@@ -186,6 +187,52 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RBACAssignment"
+        "400":
+          $ref: "#/components/responses/RBACInvalid"
+        "401":
+          $ref: "#/components/responses/AccountAuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/RBACForbidden"
+        "404":
+          $ref: "#/components/responses/RBACNotFound"
+        "405":
+          $ref: "#/components/responses/AdminMethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/RBACConflict"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/PasskeyUnsupportedMedia"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/rbac/assignments/bundle:
+    post:
+      operationId: grantRBACBundle
+      summary: Atomically grant the missing roles of a fixed bundle
+      description: Requires a global administrator and another active member. A full_admin grant requires a Passkey proof. Existing grants are kept. Each new grant has a separate audit record with the same correlation ID.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RBACBundleGrant"
+      responses:
+        "201":
+          description: Only newly granted roles, not a new authorization identity.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RBACBundleGranted"
         "400":
           $ref: "#/components/responses/RBACInvalid"
         "401":
@@ -260,7 +307,7 @@ paths:
     post:
       operationId: getRBACStepUpOptions
       summary: Begin a Passkey proof or explicitly request a recent OTP proof
-      description: Prefer Passkey. The explicit email OTP path uses an already recently verified session and does not send mail.
+      description: Use Passkey for full_admin. For other targets, explicit email_otp uses the current session's recent OTP verification and does not send mail.
       security:
         - sessionCookie: []
       parameters:
@@ -430,7 +477,12 @@ paths:
     post:
       operationId: createAdminInvitation
       summary: Create an invitation and return its activation token once
-      description: Requires invitation.create and an exact single-use proof. Use a fresh request_id for each creation. Never automatically retry or log the response.
+      description: >-
+        Requires invitation.create and an exact single-use proof. Use a fresh request_id for each creation.
+        Member invitations preapprove membership, departments and any explicitly selected roles.
+        Only a global administrator can include roles. The server stores the expanded role set.
+        Activation requires the original, still-effective approvals and never accepts client overrides.
+        Never automatically retry or log the response.
       security:
         - sessionCookie: []
       parameters:
@@ -474,7 +526,12 @@ paths:
     post:
       operationId: createAdminInvitationBatch
       summary: Create invitations atomically with one proof for the ordered list
-      description: Requires invitation.create. Each recipient needs a fresh request ID. Never log or automatically retry this request. Use request_ids to check a lost response.
+      description: >-
+        Requires invitation.create. Resolve defaults and overrides into each recipient before confirmation.
+        The proof covers the ordered recipients, account types, departments, expanded role sets and original grants.
+        Any full_admin recipient requires Passkey for the entire batch.
+        Each recipient needs a fresh request ID. Never log or automatically retry this request.
+        Use request_ids to check a lost response.
       security:
         - sessionCookie: []
       parameters:
@@ -552,7 +609,7 @@ paths:
     delete:
       operationId: revokeAdminInvitation
       summary: Revoke an active invitation
-      description: Requires invitation.revoke and a single-use proof for this invitation ID and reason.
+      description: Requires invitation.revoke and a single-use proof for this invitation ID and reason. Role invitations also require a global administrator, and full_admin invitations require Passkey.
       security:
         - sessionCookie: []
       parameters:
@@ -595,7 +652,7 @@ paths:
     post:
       operationId: getInvitationStepUpOptions
       summary: Begin a proof for an exact invitation creation or revocation
-      description: Requires invitation.create or invitation.revoke for the specified target. Prefer Passkey. Explicit email_otp uses the existing recent OTP verification and does not send mail.
+      description: Requires invitation.create or invitation.revoke for the specified target. Any full_admin invitation requires Passkey, including in a batch or on revocation. Otherwise explicit email_otp uses an existing recent OTP verification and does not send mail.
       security:
         - sessionCookie: []
       parameters:
@@ -1029,8 +1086,8 @@ paths:
   /api/v1/rbac/candidates:
     get:
       operationId: listRBACCandidates
-      summary: List eligible targets for a membership administrator assignment
-      description: Requires rbac.assignment.grant. Lists active accounts with active membership in ascending account UUID order, excluding the actor and holders of a non-revoked membership administrator assignment.
+      summary: List eligible targets for an individual role or bundle
+      description: Requires rbac.assignment.grant. Lists other active members missing at least one selected role, in account UUID order. Specify role or bundle, not both. Defaults to membership_admin when neither is present.
       security:
         - sessionCookie: []
       parameters:
@@ -1039,9 +1096,13 @@ paths:
         - $ref: "#/components/parameters/DirectorySearch"
         - name: role
           in: query
-          description: Delegable global role to query eligible candidates for. Defaults to membership_admin.
+          description: A single delegable role.
           schema:
             $ref: "#/components/schemas/DelegableRBACRole"
+        - name: bundle
+          in: query
+          schema:
+            $ref: "#/components/schemas/RBACBundle"
         - $ref: "#/components/parameters/DirectoryCursor"
         - $ref: "#/components/parameters/AdminPageLimit"
       responses:
@@ -2893,6 +2954,26 @@ components:
     InvitationStatus:
       type: string
       enum: [active, expired, revoked, used]
+    InvitationAccountType:
+      description: Omission means portal. Only member allows department assignments and administrative role presets.
+      type: string
+      enum: [portal, member]
+    InvitationDepartments:
+      description: Unique department set, empty if omitted. Returned in lexical order. Must be empty for portal.
+      type: array
+      maxItems: 4
+      uniqueItems: true
+      items: { $ref: "#/components/schemas/DepartmentSlug" }
+    InvitationRolePreset:
+      description: Omission means none. Any other preset requires a member invitation and a global administrator. full_admin requires Passkey.
+      type: string
+      enum: [none, membership_admin, activity_admin, operations_admin, full_admin]
+    InvitationRoles:
+      description: Immutable lexical snapshot expanded at issuance. Empty for ordinary invitations. access_admin can only appear with both other roles.
+      type: array
+      maxItems: 3
+      uniqueItems: true
+      items: { $ref: "#/components/schemas/RBACRole" }
     AdminInvitation:
       type: object
       additionalProperties: false
@@ -2901,6 +2982,9 @@ components:
           id,
           masked_email,
           login_name,
+          account_type,
+          department_slugs,
+          roles,
           status,
           created_at,
           expires_at,
@@ -2914,6 +2998,9 @@ components:
       properties:
         id: { type: string, format: uuid }
         masked_email: { type: string, minLength: 1 }
+        account_type: { $ref: "#/components/schemas/InvitationAccountType" }
+        department_slugs: { $ref: "#/components/schemas/InvitationDepartments" }
+        roles: { $ref: "#/components/schemas/InvitationRoles" }
         login_name: { type: string, minLength: 1, maxLength: 128 }
         status: { $ref: "#/components/schemas/InvitationStatus" }
         created_at: { type: string, format: date-time }
@@ -2961,6 +3048,9 @@ components:
         email: { type: string, format: email, minLength: 3, maxLength: 254 }
         login_name: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]*$" }
         display_name: { type: string, minLength: 1, maxLength: 128 }
+        account_type: { $ref: "#/components/schemas/InvitationAccountType" }
+        department_slugs: { $ref: "#/components/schemas/InvitationDepartments" }
+        role_preset: { $ref: "#/components/schemas/InvitationRolePreset" }
         ttl_us: { type: integer, minimum: 1, maximum: 31536000000000 }
         reason: { $ref: "#/components/schemas/InvitationReason" }
         request_id: { type: string, format: uuid }
@@ -2972,6 +3062,9 @@ components:
         email: { type: string, format: email, minLength: 3, maxLength: 254 }
         login_name: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]*$" }
         display_name: { type: string, minLength: 1, maxLength: 128 }
+        account_type: { $ref: "#/components/schemas/InvitationAccountType" }
+        department_slugs: { $ref: "#/components/schemas/InvitationDepartments" }
+        role_preset: { $ref: "#/components/schemas/InvitationRolePreset" }
         ttl_us: { type: integer, minimum: 1, maximum: 31536000000000 }
         reason: { $ref: "#/components/schemas/InvitationReason" }
         request_id: { type: string, format: uuid }
@@ -2984,6 +3077,9 @@ components:
         email: { type: string, format: email, minLength: 3, maxLength: 254 }
         login_name: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]*$" }
         display_name: { type: string, minLength: 1, maxLength: 128 }
+        account_type: { $ref: "#/components/schemas/InvitationAccountType" }
+        department_slugs: { $ref: "#/components/schemas/InvitationDepartments" }
+        role_preset: { $ref: "#/components/schemas/InvitationRolePreset" }
         request_id: { type: string, format: uuid }
     InvitationBatchTarget:
       type: object
@@ -3391,6 +3487,10 @@ components:
     RBACRole:
       type: string
       enum: [access_admin, membership_admin, activity_admin]
+    RBACBundle:
+      description: operations_admin grants membership_admin and activity_admin. full_admin adds access_admin. These fixed presets do not inherit new roles.
+      type: string
+      enum: [operations_admin, full_admin]
     DelegableRBACRole:
       type: string
       enum: [membership_admin, activity_admin]
@@ -3514,6 +3614,31 @@ components:
         user_id: { type: string, format: uuid }
         role: { $ref: "#/components/schemas/DelegableRBACRole" }
         scope: { type: string, const: global }
+    RBACBundleGrantTarget:
+      type: object
+      additionalProperties: false
+      required: [user_id, bundle, scope]
+      properties:
+        user_id: { type: string, format: uuid }
+        bundle: { $ref: "#/components/schemas/RBACBundle" }
+        scope: { type: string, const: global }
+    RBACBundleGrant:
+      type: object
+      additionalProperties: false
+      required: [user_id, bundle, scope, reason, step_up_id]
+      properties:
+        user_id: { type: string, format: uuid }
+        bundle: { $ref: "#/components/schemas/RBACBundle" }
+        scope: { type: string, const: global }
+        reason: { type: string, minLength: 1, maxLength: 240 }
+        step_up_id: { $ref: "#/components/schemas/BoundProofID" }
+    RBACBundleGranted:
+      type: object
+      additionalProperties: false
+      required: [assignments]
+      properties:
+        assignments:
+          { type: array, maxItems: 3, items: { $ref: "#/components/schemas/RBACAssignment" } }
     RBACRevokeTarget:
       type: object
       additionalProperties: false
@@ -3543,6 +3668,16 @@ components:
           additionalProperties: false
           required: [purpose, method, target]
           properties:
+            purpose: { type: string, const: rbac_bundle }
+            method:
+              description: full_admin requires passkey.
+              type: string
+              enum: [passkey, email_otp]
+            target: { $ref: "#/components/schemas/RBACBundleGrantTarget" }
+        - type: object
+          additionalProperties: false
+          required: [purpose, method, target]
+          properties:
             purpose: { type: string, const: rbac_grant }
             method: { type: string, enum: [passkey, email_otp] }
             target: { $ref: "#/components/schemas/RBACGrantTarget" }
@@ -3555,6 +3690,14 @@ components:
             target: { $ref: "#/components/schemas/RBACRevokeTarget" }
     RBACStepUpVerification:
       oneOf:
+        - type: object
+          additionalProperties: false
+          required: [purpose, target, flow_id, credential]
+          properties:
+            purpose: { type: string, const: rbac_bundle }
+            target: { $ref: "#/components/schemas/RBACBundleGrantTarget" }
+            flow_id: { $ref: "#/components/schemas/BoundProofID" }
+            credential: { $ref: "#/components/schemas/PasskeyAssertionCredential" }
         - type: object
           additionalProperties: false
           required: [purpose, target, flow_id, credential]
@@ -4015,6 +4158,9 @@ components:
           type: string
           format: uuid
     EmailVerifyRequest:
+      description: >-
+        Invitation presets come exclusively from the locked invitation, not from this request.
+        Invalid approvals or unavailable departments reject the entire activation with invalid_or_expired_code.
       type: object
       additionalProperties: false
       required: [flow_id, code]
@@ -5129,7 +5275,7 @@ components:
                     minimum: 1
                     maximum: 20
     MemberConflict:
-      description: The shared member version is stale or the change is not allowed in the current membership state.
+      description: The member version is stale, the transition is invalid, or it would remove the last global administrator.
       headers:
         Cache-Control:
           $ref: "#/components/headers/NoStore"
@@ -5146,7 +5292,15 @@ components:
                 required: [code]
                 properties:
                   code:
-                    { type: string, enum: [member_version_conflict, invalid_membership_transition] }
+                    {
+                      type: string,
+                      enum:
+                        [
+                          member_version_conflict,
+                          invalid_membership_transition,
+                          assignment_conflict,
+                        ],
+                    }
     RBACInvalid:
       description: Invalid request or Step-up proof.
       headers:
@@ -5166,7 +5320,7 @@ components:
                 properties:
                   code: { type: string, enum: [invalid_request, invalid_or_expired_step_up] }
     RBACForbidden:
-      description: Permission denied, origin rejected or recent OTP required.
+      description: Permission denied, origin rejected or the required authentication factor is unavailable.
       headers:
         Cache-Control:
           $ref: "#/components/headers/NoStore"
@@ -5185,7 +5339,8 @@ components:
                   code:
                     {
                       type: string,
-                      enum: [permission_denied, invalid_request, recent_otp_required],
+                      enum:
+                        [permission_denied, invalid_request, recent_otp_required, passkey_required],
                     }
     RBACNotFound:
       description: The requested assignment does not exist or cannot be managed here.

@@ -6,13 +6,13 @@ D6 在既有的账户、成员、全局 RBAC、Passkey 二次认证与操作审�
 
 ## 领域模型、受限事务与迁移
 
-`000010_activities` 在 `000009_oidc_correlation` 基线上增量引入活动表与架构指纹（版本号保持 v10）：
+`000010_activities` 在 `000009_oidc_correlation` 基线上增量引入活动表与架构指纹：
 
 - `activities`、`activity_organizers`、`activity_registrations`：活动主体、分类、可见性与资格分离、线上入口策略、乐观锁 `version`、资源级负责人关系与确定性候补序列 `activity_registration_waitlist_seq`。
 - `activity_checkpoints`、`activity_checkin_sessions`、`activity_checkin_challenges`、`activity_attendance`：多节点签到配置、服务端状态机（`open`/`paused`/`closed`）、摘要存储的动态挑战与不可物理删除的签到事实。
 - `activity_projection_tokens`、`activity_exports`、`activity_audit_events`：带显式有效期（`expires_at`）、不可变触发器与生命周期自动撤销（活动完成/取消/归档、可见性收窄、签发者失权、轮换）的投影令牌，以及独立只追加 RLS 活动审计域（部署脚本 `deploy/scripts/lib/postgres.mjs` 同步将运行角色收敛为只读 `SELECT`）。
 - 受限事务授权：`backend/internal/authorization` 暴露封闭的活动领域句柄（`ActivityPublicTx`、`ActivityProjectionTx`、`ActivityMemberReadTx`、`ActivityMemberWriteTx`、`ActivityAdminReadTx`、`ActivityAdminWriteTx`），`backend/internal/activity` 不持有 `pgx.Tx` 或 `*pgxpool.Pool`，SQL 收敛于 `authorization/internal/activitysql/`。句柄在回调结束后失效并具备粘性错误回滚，按固定无环锁序（账户 UUID 升序 → 会话 → 活动行 `FOR UPDATE` → 报名行）加锁并在提交前复核权限、成员资格、会话与证明。
-- 句柄级强制二次认证：受限句柄仅提供明确的 `PublishActivity` 与 `CompleteActivity` 常规状态流转（不暴露通用 `TransitionActivity`），取消与归档只能经由专用高风险句柄执行；`CancelActivity`、`ArchiveActivity`、`AddOrganizer`、`RevokeOrganizer`、`ManualCheckIn`（显式绑定 `is_late` 布尔值，禁止缺失时隐式降级为 `false`）与 `RevokeAttendance` 均在受限句柄边界内按实际操作参数计算绑定摘要并一次性消费证明，同事务内禁止复用，且 `CreateActivity`、`ArchiveActivity`、`AddOrganizer`、`RevokeOrganizer` 强制校验全局管理员身份。
+- 句柄级强制二次认证：受限句柄仅提供明确的 `PublishActivity` 与 `CompleteActivity` 常规状态流转（不暴露通用 `TransitionActivity`），取消与归档只能经由专用高风险句柄执行；`CancelActivity`、`ArchiveActivity`、`AddOrganizer`、`RevokeOrganizer`、`ManualCheckIn`（显式绑定 `is_late` 布尔值，禁止缺失时隐式降级为 `false`）与 `RevokeAttendance` 均在受限句柄边界内按实际操作参数计算绑定摘要并一次性消费证明，同事务内禁止复用，且 `CreateActivity`、`ArchiveActivity`、`AddOrganizer`、`RevokeOrganizer` 强制校验全局作用域的活动管理员权限。
 
 ## 状态机、容量与统计语义
 
@@ -25,17 +25,17 @@ D6 在既有的账户、成员、全局 RBAC、Passkey 二次认证与操作审�
 
 共享策略模块 `backend/internal/activity/domain/policy.go` 统一活动可见性、报名资格、签到资格、管理权限与本人历史档案访问：活动管理权限不自动等同于普通参与资格；未授权用户无法通过 `ResolveScanContext` 获取内部或草稿活动信息；持有二维码、口令或投影令牌不能替代可见性与参与资格；成员暂停或退出后失去内部活动与管理权限，但保留本人既有合法历史 Activity Pass 与 Passport。
 
-| 权限或能力 | 游客 | 普通账户 | 在籍成员 | 活动负责人（所属活动） | `activity_admin` | `access_admin` |
+| 权限或能力 | 游客 | 普通账户 | 在籍成员 | 活动负责人（所属活动） | 仅活动管理员 | 全局管理员 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 浏览公开已发布活动 | 允许 | 允许 | 允许 | 允许 | 允许 | 允许 |
-| 浏览 `member` 可见活动及扫码上下文 | 否 | 否 | 允许 | 允许 | 允许 | 否 |
-| 报名或签到 `active_member` 活动 | 否 | 否 | 允许 | 需自身符合资格 | 需自身符合资格 | 否 |
-| 创建新活动、分配或撤销负责人、归档 | 否 | 否 | 否 | 否 | 全局 | 否 |
-| 编辑、发布、完成、取消、报名调整、Pulse 控制与导出 | 否 | 否 | 否 | 仅所属活动 | 全局 | 否 |
-| 查看活动审计 | 否 | 否 | 否 | 仅所属活动 | 全局 | 否 |
+| 浏览 `member` 可见活动及扫码上下文 | 否 | 否 | 允许 | 允许 | 允许 | 允许 |
+| 报名或签到 `active_member` 活动 | 否 | 否 | 允许 | 需自身符合资格 | 需自身符合资格 | 需自身符合资格 |
+| 创建新活动、分配或撤销负责人、归档 | 否 | 否 | 否 | 否 | 全局 | 全局 |
+| 编辑、发布、完成、取消、报名调整、Pulse 控制与导出 | 否 | 否 | 否 | 仅所属活动 | 全局 | 全局 |
+| 查看活动审计 | 否 | 否 | 否 | 仅所属活动 | 全局 | 全局 |
 | 委派或撤销 `activity_admin` | 否 | 否 | 否 | 否 | 否 | 全局（二次认证） |
 
-`membership_admin` 不具备任何活动管理权限。取消、归档、增删负责人、人工补签与签到撤销均要求目标绑定的 Passkey-first 二次认证证明。
+`membership_admin` 本身不提供活动管理权限。两种 [角色组](authorization.md#角色组) 的活动管理权限均来自 `activity_admin`，仅全局管理员能委派或撤销该角色。取消、归档、增删负责人、人工补签与签到撤销均要求目标绑定的二次认证证明，优先使用 Passkey。
 
 ## XCA Pulse 统一验证、限流与二维码可靠性
 
@@ -49,5 +49,5 @@ D6 在既有的账户、成员、全局 RBAC、Passkey 二次认证与操作审�
 ## 运维与回退交接
 
 1. 接口契约与生成类型维护在 [OpenAPI](../../backend/api/openapi.yaml) 与 `backend/api/openapi.generated.ts`。
-2. 升级与旧版 v10 受控恢复：备份 PostgreSQL 后执行 `go run ./cmd/migrate up`（v9 → v10），随后部署 Go 与 Nuxt 产物；`schemaGuard` 与后端启动期 `CheckActivitySchema` 均拒绝缺失投影令牌有效期字段或触发器的旧版 v10 与不兼容结构。对于仅存在于本地开发环境且无 D6 数据的旧版 v10，可先备份并确认 D6 表为空，再执行受控 `migrate down --confirm`（旧 v10 → v9，保留全部 D1–D5 数据）与 `migrate up`（v9 → 硬化 v10），禁止直接改写 `schema_migrations` 或清空数据卷。
+2. `migrate up` 会应用全部待执行迁移，不停在 v10。正式升级见 [邀请预设升级检查](backend-deployment.md#邀请预设升级检查)。`schemaGuard` 与后端启动期 `CheckActivitySchema` 均拒绝缺失投影令牌有效期字段或触发器的旧版 v10 与不兼容结构。仅当本地开发库仍处于可识别的旧版 v10 且无 D6 数据时，才可备份并确认 D6 表为空，执行受控 `migrate down --confirm`（旧 v10 → v9），再执行 `migrate up`。禁止直接改写 `schema_migrations` 或清空数据卷。
 3. 导出接口对公式注入前缀执行转义、通过 Nitro 保留 `Content-Disposition` 响应头，并在同一事务内写入 `activity.export.generated` 审计。

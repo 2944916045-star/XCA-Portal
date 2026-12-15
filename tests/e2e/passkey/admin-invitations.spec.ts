@@ -22,7 +22,7 @@ interface Delivery {
 // 页面清除激活链接和验证码后，原始录制仍可能保留这些凭据。
 test.use({ trace: "off", video: "off", screenshot: "off", reducedMotion: "reduce" });
 
-async function directory(page: Page, narrow = false) {
+async function directory(page: Page, narrow = false, global = false) {
   const origin = new URL(page.url()).origin;
   await page
     .context()
@@ -38,7 +38,7 @@ async function directory(page: Page, narrow = false) {
     expect(document?.headers()["cache-control"]).toContain("no-store");
     expect(document?.headers()["x-robots-tag"]).toContain("noindex");
     await expect(page.locator(`a[href="${path}"]`)).toBeVisible();
-    await expect(page.locator('a[href="/admin/roles"]')).toHaveCount(0);
+    await expect(page.locator('a[href="/admin/roles"]')).toHaveCount(global ? 1 : 0);
   }
   await expect(page.getByTestId("admin-invitations")).toBeVisible();
 }
@@ -69,9 +69,42 @@ async function confirmCreation(page: Page) {
   ]);
 }
 
-async function create(page: Page, actor: string): Promise<Delivery> {
-  await directory(page);
+async function create(
+  page: Page,
+  actor: string,
+  preset: "portal" | "member" | "full_admin" = "portal",
+): Promise<Delivery> {
+  const full = preset === "full_admin";
+  const member = preset !== "portal";
+  await directory(page, false, full);
   const { login, email } = await reviewCreation(page);
+  const preview = page.getByTestId("invitation-preview-preset");
+  await expect(preview).toHaveText("Portal account");
+  if (member) {
+    await page.getByTestId("invitation-edit").press("Enter");
+    await page
+      .getByTestId("invitation-preset")
+      .getByRole("radio", {
+        name: full ? "Global administrator" : "Society member",
+        exact: true,
+      })
+      .press("Space");
+    for (const name of ["Hardware", "AI"])
+      await page.getByRole("checkbox", { name, exact: true }).press("Space");
+    await page.getByTestId("invitation-review").press("Enter");
+    await expect(preview).toContainText("Society member · AI, Hardware");
+    if (full) {
+      await expect(page.getByTestId("invitation-full-scope")).toBeVisible();
+      await expect(page.getByTestId("invitation-otp")).toHaveCount(0);
+      for (const name of [
+        "Global administrator",
+        "Content administrator",
+        "Activity administrator",
+        "Role administrator",
+      ])
+        await expect(preview).toContainText(name);
+    }
+  }
   const [created] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith(api) && r.request().method() === "POST"),
     confirmCreation(page),
@@ -81,6 +114,11 @@ async function create(page: Page, actor: string): Promise<Delivery> {
   expect(created.request().headers()["x-xca-expected-user"]).toBe(actor);
   const { invitation, token }: Schema["InvitationCreated"] = await created.json();
   expect(invitation.creator_id).toBe(actor);
+  expect(invitation.account_type).toBe(member ? "member" : "portal");
+  expect(invitation.department_slugs).toEqual(member ? ["ai", "hardware"] : []);
+  expect(invitation.roles).toEqual(
+    full ? ["access_admin", "activity_admin", "membership_admin"] : [],
+  );
   expect(invitation.login_name).toBe(login);
   expect(invitation.masked_email).toBe("i…@example.invalid");
   expect(invitation.status).toBe("active");
@@ -193,6 +231,77 @@ test("@live-passkey a copied invitation activates only through an explicit termi
       email: delivery.email,
       link,
     });
+  } finally {
+    session.finish();
+  }
+});
+
+test("@live-passkey a pre-approved invitation activates membership and departments without management roles", async ({
+  browser,
+  page,
+  context,
+  request,
+}) => {
+  const session = await startAdmin(page, context, request, "membership_admin");
+  try {
+    const delivery = await create(page, session.actor, "member");
+    const link = await copyAndLeave(page, delivery);
+    await expect(page.getByTestId("invitation-detail-preset")).toHaveText(
+      "Society member · AI, Hardware",
+    );
+    await activateAndAdmit(browser, page, request, {
+      login: delivery.login,
+      email: delivery.email,
+      link,
+      preapproved: true,
+    });
+  } finally {
+    session.finish();
+  }
+});
+
+test("@live-passkey a global administrator invites another via Passkey and the recipient activates all three grants", async ({
+  browser,
+  page,
+  context,
+  request,
+}) => {
+  const session = await startAdmin(page, context, request, "full_admin");
+  try {
+    const delivery = await create(page, session.actor, "full_admin");
+    const link = await copyAndLeave(page, delivery);
+    await expect(page.getByTestId("invitation-detail-preset")).toContainText(
+      "Global administrator",
+    );
+    await activateAndAdmit(browser, page, request, {
+      login: delivery.login,
+      email: delivery.email,
+      link,
+      preapproved: true,
+      full: true,
+    });
+    const audit = await context.request.get(`/api/v1/admin/audit?invitation_id=${delivery.id}`);
+    const { events }: Schema["AuditPage"] = await audit.json();
+    const used = events.find((event) => event.operation === "invitation.used");
+    expect(used?.target_user_id).toBeTruthy();
+    const group = await context.request.get(
+      `/api/v1/admin/audit?correlation_id=${used?.correlation_id}`,
+    );
+    const { events: related }: Schema["AuditPage"] = await group.json();
+    const grants = related.filter((event) => event.operation === "role.granted");
+    expect(grants.map((event) => event.role_id).sort()).toEqual([
+      "access_admin",
+      "activity_admin",
+      "membership_admin",
+    ]);
+    expect(
+      grants.every(
+        (event) =>
+          event.actor_id === session.actor &&
+          event.target_user_id === used?.target_user_id &&
+          event.reason === reason,
+      ),
+    ).toBe(true);
   } finally {
     session.finish();
   }
@@ -327,12 +436,12 @@ test("@live-passkey narrow invitation recovery reads the committed request witho
   }
 });
 
-test("@live-passkey access administrators cannot browse or create invitations", async ({
+test("@live-passkey activity administrators cannot browse or create invitations", async ({
   page,
   context,
   request,
 }) => {
-  const session = await startAdmin(page, context, request, "access_admin");
+  const session = await startAdmin(page, context, request, "activity_admin");
   try {
     let requests = 0;
     page.on("request", (r) => {
@@ -340,7 +449,7 @@ test("@live-passkey access administrators cannot browse or create invitations", 
     });
     await page.goto(path);
     await expect(page.getByRole("main")).toContainText(/访问被拒绝|Access denied/);
-    await expect(page.locator('a[href="/admin/roles"]')).toBeVisible();
+    await expect(page.locator('a[href="/admin/roles"]')).toHaveCount(0);
     await expect(page.locator(`a[href="${path}"]`)).toHaveCount(0);
     await expect(page.getByTestId("invitation-create")).toHaveCount(0);
     expect(requests).toBe(0);
@@ -464,6 +573,76 @@ test("@live-passkey batch review preserves the draft, pinpoints a conflict and c
     await expect(page.getByTestId("invitation-copy-feedback")).toContainText("已复制 2");
     await page.getByTestId("invitation-dismiss").press("Enter");
     await expect(page.getByTestId("invitation-row").filter({ hasText: b })).toBeVisible();
+    for (const { token } of result) await expectSecretGone(page, token);
+  } finally {
+    session.finish();
+  }
+});
+
+test("@live-passkey a mixed editable batch binds each override and delivers all links once", async ({
+  page,
+  context,
+  request,
+}) => {
+  const session = await startAdmin(page, context, request, "membership_admin");
+  try {
+    await directory(page, true);
+    await page.getByTestId("invitation-batch-create").click();
+    const defaults = page.getByTestId("invitation-preset");
+    await defaults.getByRole("radio", { name: "正式学社成员" }).press("Space");
+    await defaults.getByRole("checkbox", { name: "硬件组" }).press("Space");
+    const names = [randomUUID(), randomUUID(), randomUUID()] as const;
+    const text = names.map((name) => `${name}@example.invalid\t${name}\tCandidate`).join("\n");
+    await page.getByTestId("invitation-list").fill(text);
+    await page.getByTestId("invitation-convert").click();
+    const rows = page.getByTestId("invitation-editable-row");
+    await expect(rows).toHaveCount(3);
+    for (const index of [1, 2])
+      await rows.nth(index).getByRole("checkbox", { name: "单独设置此人" }).press("Space");
+    await rows.nth(1).getByRole("radio", { name: "普通门户账户" }).press("Space");
+    await expect(rows.nth(1).getByRole("checkbox", { name: "硬件组" })).toHaveCount(0);
+    await rows.nth(2).getByRole("checkbox", { name: "硬件组" }).press("Space");
+    const firstLogin = page.getByTestId("invitation-row-1-login");
+    await firstLogin.fill(session.login);
+    await page.getByTestId("invitation-reason").fill("Approve mixed intake");
+    await page.getByTestId("invitation-review").press("Enter");
+    const [conflict] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith(`${api}/batch`)),
+      page.getByTestId("invitation-otp").press("Enter"),
+    ]);
+    expect(conflict.status()).toBe(409);
+    await expect(page.getByTestId("invitation-failure")).toContainText("第 1 行");
+    const previous: Schema["InvitationBatchRequest"] = conflict.request().postDataJSON();
+    const ids = previous.target.recipients.map((r) => r.request_id);
+    await firstLogin.fill(names[0]);
+    await defaults.getByRole("checkbox", { name: "AI 组" }).press("Space");
+    await page.getByTestId("invitation-review").press("Enter");
+    const preview = page.getByTestId("invitation-preview").locator("tbody tr");
+    await expect(preview.nth(0)).toContainText("正式学社成员 · AI 组、硬件组");
+    await expect(preview.nth(1)).toContainText("普通门户账户");
+    await expect(preview.nth(2)).toContainText("正式学社成员 · 无部门归属");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    const [reply] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith(`${api}/batch`)),
+      confirmCreation(page),
+    ]);
+    expect(reply.status()).toBe(201);
+    const updated: Schema["InvitationBatchRequest"] = reply.request().postDataJSON();
+    expect(updated.target.recipients.some((r) => ids.includes(r.request_id))).toBe(false);
+    expect(updated.step_up_id === previous.step_up_id).toBe(false);
+    const result: Schema["InvitationBatchCreated"] = await reply.json();
+    expect(
+      result.map(({ invitation: row }) => [row.login_name, row.account_type, row.department_slugs]),
+    ).toEqual([
+      [names[0], "member", ["ai", "hardware"]],
+      [names[1], "portal", []],
+      [names[2], "member", []],
+    ]);
+    await expect(page.getByTestId("invitation-delivery")).toHaveCount(3);
+    await page.getByTestId("invitation-dismiss").click();
+    await expect(page.getByTestId("invitation-refresh")).toBeVisible();
     for (const { token } of result) await expectSecretGone(page, token);
   } finally {
     session.finish();

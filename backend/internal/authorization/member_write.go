@@ -45,6 +45,11 @@ func (d domainWrite) ChangeStatus(target string, change MembershipChange, proof 
 		if !account.AllowsTransition(status, change.Status) {
 			return account.ErrInvalidTransition
 		}
+		if status == "active" {
+			if err := guardAdminLoss(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		if err := d.lease.confirm(proof, MembershipStatusPurpose, binding, strings.TrimSpace(change.Reason)); err != nil {
 			return err
 		}
@@ -62,7 +67,7 @@ func (d domainWrite) ChangeDepartments(target string, change DepartmentChange) e
 			if slug == "" || slices.Contains(change.Departments[:i], slug) {
 				return ErrInvalid
 			}
-			if !validDepartmentSlug(slug) {
+			if !account.ValidDepartmentSlug(slug) {
 				return account.ErrDepartmentNotFound
 			}
 		}

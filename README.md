@@ -59,7 +59,7 @@ bun run dev
 bun run backend:dev
 ```
 
-应用新迁移并重启后端（只停止本项目监听 `API_LISTEN_ADDR` 的 API）：
+应用新迁移并重启后端（只停止本项目监听 `API_LISTEN_ADDR` 的 API）。含旧角色管理员分配的数据库须先备份并按 [邀请预设升级检查](docs/architecture/backend-deployment.md#邀请预设升级检查) 核对全局管理员，不能用重启替代恢复。
 
 ```sh
 bun run backend:upgrade
@@ -71,7 +71,9 @@ bun run backend:upgrade
 bun run backend:down
 ```
 
-配置项、密钥生成与检查命令见 [Go 后端](docs/architecture/backend.md)。生产部署步骤见 [Go 后端部署](docs/architecture/backend-deployment.md)。
+配置项、密钥生成与检查命令见 [Go 后端](docs/architecture/backend.md)。生产部署见 [Go 后端部署](docs/architecture/backend-deployment.md) 与 [正式环境升级、全局管理员初始化与恢复](deploy/RUNBOOK-D4.2.md)。
+
+普通邀请只激活门户账户。内容管理员可在 [邀请管理](docs/architecture/admin.md#邀请和激活) 中审批成员资格与所属部门。只有全局管理员可为成员预设 [管理角色或角色组](docs/architecture/authorization.md#角色组)，激活时须再次通过授权检查。
 
 ## 检查与构建
 

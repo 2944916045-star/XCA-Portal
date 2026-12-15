@@ -2,6 +2,7 @@
 import { UiBadge, UiButton, UiNotice } from "@neoverse-ui/vue";
 import { onMounted, ref, useTemplateRef } from "vue";
 import { useAuditDisplay } from "~/features/admin/audit-display";
+import { describePreset } from "~/features/admin/invitation-preset";
 import type { InvitationCreated } from "~/features/admin/invitation-records";
 
 const props = defineProps<{ items: InvitationCreated[]; current: () => boolean }>();
@@ -76,6 +77,7 @@ async function copy(id: string) {
       <div class="admin-actions">
         <strong>{{ row.login_name }}</strong>
         <span>{{ row.masked_email }}</span>
+        <span>{{ describePreset(t, row) }}</span>
         <UiBadge v-if="!row.link" variant="warning">{{
           t("adminInvitations.status.expired")
         }}</UiBadge>

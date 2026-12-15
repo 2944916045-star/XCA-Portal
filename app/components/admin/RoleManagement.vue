@@ -8,7 +8,6 @@ import {
 } from "~/features/authorization/assignments";
 import RoleAssignments from "./RoleAssignments.vue";
 import RoleCandidates from "./RoleCandidates.vue";
-import RoleCatalog from "./RoleCatalog.vue";
 import RoleChangeDialog from "./RoleChangeDialog.vue";
 
 const admin = useAdmin();
@@ -32,7 +31,6 @@ watch(
 
 <template>
   <div v-if="admin.actor.value" class="admin-stack">
-    <RoleCatalog v-if="admin.can('rbac.catalog.read')" />
     <RoleCandidates
       v-if="admin.can('rbac.assignment.grant')"
       @select="selected = $event"
@@ -49,7 +47,11 @@ watch(
         selected.userId !== admin.actor.value &&
         admin.can(`rbac.assignment.${selected.action}`)
       "
-      :key="selected.action === 'grant' ? selected.userId : selected.assignmentId"
+      :key="
+        selected.action === 'grant'
+          ? `${selected.userId}:${selected.preset}`
+          : selected.assignmentId
+      "
       :target="selected"
       :prepare="prepare"
       @close="selected = undefined"

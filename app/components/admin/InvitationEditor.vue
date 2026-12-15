@@ -11,7 +11,7 @@ import {
   type InvitationResult,
   invitationMessage,
 } from "~/features/admin/invitation-change";
-import type { InvitationIntent } from "~/features/admin/invitation-intent";
+import { type InvitationIntent, invitationScope } from "~/features/admin/invitation-intent";
 import type { Invitation, InvitationCreated } from "~/features/admin/invitation-records";
 import type { StepUpMethod } from "~/features/admin/member-step-up";
 import type { MessageKey } from "~/i18n";
@@ -24,6 +24,7 @@ const { currentRoute } = useRouter();
 const actor = admin.actor.value;
 const route = currentRoute.value;
 const id = props.row?.id;
+const canGrant = admin.can("rbac.assignment.grant");
 const attempt = shallowRef<InvitationChange>();
 const busy = ref(false);
 const deliveries = shallowRef<InvitationCreated[]>();
@@ -37,8 +38,13 @@ function current() {
     currentRoute.value === route &&
     admin.can("invitation.read") &&
     (id
-      ? props.row?.id === id && props.row.status === "active" && admin.can("invitation.revoke")
-      : !props.row && admin.can("invitation.create"))
+      ? props.row?.id === id &&
+        props.row.status === "active" &&
+        admin.can("invitation.revoke") &&
+        (!props.row.roles.length || admin.can("rbac.assignment.grant"))
+      : !props.row &&
+        admin.can("invitation.create") &&
+        canGrant === admin.can("rbac.assignment.grant"))
   );
 }
 function dispose() {
@@ -62,14 +68,15 @@ onBeforeUnmount(() => {
 });
 function review(intent: InvitationIntent) {
   if (!current() || attempt.value || intent.actor !== actor) return;
+  if (!canGrant && invitationScope(intent) !== "none") return;
   if (intent.kind === "revoke" ? id !== intent.target.invitation_id : !!id) return;
   failure.value = undefined;
   attempt.value = new InvitationChange(intent, admin.request, current);
 }
 function edit() {
-  if (busy.value) return;
+  failure.value = undefined;
   attempt.value?.cancel();
-  attempt.value = undefined;
+  if (!busy.value) attempt.value = undefined;
 }
 function cancel() {
   attempt.value?.cancel();
@@ -131,7 +138,7 @@ function dismiss() {
         :failure="failure"
         @review="review"
         @cancel="cancel"
-        @edit="failure = undefined"
+        @edit="edit"
       />
       <InvitationReview
         v-if="attempt"

@@ -10,8 +10,25 @@ import (
 type CandidateFilter struct {
 	Q      string
 	Role   Role
+	Bundle string
 	Limit  int
 	Cursor string
+}
+
+func (f CandidateFilter) roles() []Role {
+	if f.Bundle != "" {
+		if f.Role != "" {
+			return nil
+		}
+		return bundleRoles(f.Bundle)
+	}
+	if f.Role == "" {
+		f.Role = MembershipAdmin
+	}
+	if !IsWebDelegable(f.Role) {
+		return nil
+	}
+	return []Role{f.Role}
 }
 
 type Candidate struct {
@@ -31,11 +48,8 @@ func (s *Service) Candidates(ctx context.Context, token string, f CandidateFilte
 		if err := require(ctx, tx, actor, AssignmentGrant, Global()); err != nil {
 			return err
 		}
-		role := f.Role
-		if role == "" {
-			role = MembershipAdmin
-		}
-		if !IsWebDelegable(role) || !validMemberFilter(MemberFilter{Q: f.Q, Limit: f.Limit, Cursor: f.Cursor}) {
+		roles := f.roles()
+		if len(roles) == 0 || !validMemberFilter(MemberFilter{Q: f.Q, Limit: f.Limit, Cursor: f.Cursor}) {
 			return ErrInvalid
 		}
 		searchID, ok := canonicalID(f.Q)
@@ -45,12 +59,12 @@ func (s *Service) Candidates(ctx context.Context, token string, f CandidateFilte
 		rows, err := tx.Query(ctx, `SELECT u.id::text, u.login_name, u.display_name
 			FROM users u JOIN memberships m ON m.user_id=u.id
 			WHERE u.status='active' AND m.status='active' AND u.id<>$1
-			  AND NOT EXISTS (SELECT FROM role_assignments a WHERE a.user_id=u.id
-				AND a.role_id=$2 AND a.revoked_at IS NULL)
+			  AND (SELECT count(*) FROM role_assignments a WHERE a.user_id=u.id
+				AND a.role_id=ANY($2::text[]) AND a.scope='global' AND a.revoked_at IS NULL) < cardinality($2)
 			  AND ($3='' OR strpos(u.login_name,lower($3))>0 OR strpos(lower(u.display_name),lower($3))>0
 				OR u.id=NULLIF($4,'')::uuid)
 			  AND ($5='' OR u.id>NULLIF($5,'')::uuid)
-			ORDER BY u.id LIMIT $6`, actor.UserID, role, f.Q, searchID, f.Cursor, f.Limit+1)
+			ORDER BY u.id LIMIT $6`, actor.UserID, roles, f.Q, searchID, f.Cursor, f.Limit+1)
 		if err != nil {
 			return ErrUnavailable
 		}

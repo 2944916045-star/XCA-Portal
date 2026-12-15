@@ -9,11 +9,13 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	az "github.com/XAUFE-CA/XCA-Portal/backend/internal/authorization"
 )
 
 const candidatePath = "/api/v1/rbac/candidates"
 
-func TestRBACCandidatesHTTPBoundsAndAccess(t *testing.T) {
+func TestRBACCandidatesHTTPAccess(t *testing.T) {
 	f := adminSetup(t)
 	f.request(t, nil, "", "GET", candidatePath, "", "", 401)
 	f.request(t, f.ordinary, "", "GET", candidatePath, "", "", 403)
@@ -22,8 +24,45 @@ func TestRBACCandidatesHTTPBoundsAndAccess(t *testing.T) {
 	f.request(t, f.access, f.accessID, "POST", candidatePath, "", adminOrigin, 405)
 	f.request(t, f.access, f.accessID, "GET", candidatePath+"?role=membership_admin", "", "", 200)
 	f.request(t, f.access, f.accessID, "GET", candidatePath+"?role=activity_admin", "", "", 200)
-	for _, raw := range []string{"status=active", "role=access_admin", "role=unknown", "role=", "role=membership_admin&role=activity_admin", "user_id=" + f.ordinaryID, "limit=0", "limit=51", "cursor=invalid", "q=", "q=x&q=y", "q=%FF", "q=%00", "q=%20", "q=" + url.QueryEscape(strings.Repeat("界", 65))} {
+}
+
+func TestRBACCandidatesHTTPBounds(t *testing.T) {
+	f := adminSetup(t)
+	for _, raw := range []string{
+		"status=active", "role=access_admin", "role=unknown", "role=", "role=membership_admin&role=activity_admin",
+		"bundle=", "bundle=access_admin", "bundle=full_admin&bundle=operations_admin", "role=membership_admin&bundle=full_admin",
+		"user_id=" + f.ordinaryID, "limit=0", "limit=51", "cursor=invalid", "q=", "q=x&q=y", "q=%FF", "q=%00", "q=%20",
+		"q=" + url.QueryEscape(strings.Repeat("界", 65)),
+	} {
 		f.request(t, f.access, f.accessID, "GET", candidatePath+"?"+raw, "", "", 400)
+	}
+}
+
+func TestRBACBundleCandidatesTrackMissingRoles(t *testing.T) {
+	f := adminSetup(t)
+	check := func(filter string, includeManager bool) {
+		t.Helper()
+		body := f.request(t, f.access, f.accessID, "GET", candidatePath+"?"+filter, "", "", 200)
+		var page az.CandidatePage
+		if json.Unmarshal([]byte(body), &page) != nil || page.Candidates == nil || page.NextCursor != nil ||
+			includeManager && (len(page.Candidates) != 1 || page.Candidates[0].UserID != f.managerID) ||
+			!includeManager && len(page.Candidates) != 0 {
+			t.Fatalf("unexpected candidates for %s: %s", filter, body)
+		}
+	}
+	check("role=membership_admin", false)
+	check("role=activity_admin", true)
+	check("bundle=operations_admin", true)
+	check("bundle=full_admin", true)
+	for _, bundle := range []string{"operations_admin", "full_admin"} {
+		f.request(t, f.manager, f.managerID, "GET", candidatePath+"?bundle="+bundle, "", "", 403)
+		if _, err := az.New(f.pool).GrantBundle(t.Context(), az.Operation{
+			Action: "grant-bundle", Bundle: bundle, UserID: f.managerID, Operator: "test", Reason: "approved responsibilities",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		check("bundle=operations_admin", false)
+		check("bundle=full_admin", bundle == "operations_admin")
 	}
 }
 

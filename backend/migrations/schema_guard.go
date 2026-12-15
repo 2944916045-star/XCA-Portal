@@ -27,7 +27,7 @@ func (g schemaGuard) Version() (int, bool, error) {
 	}
 	switch version {
 	case database.NilVersion, 1, 2, 3:
-	case 4, 5, 6, 7, 8, 9, 10:
+	case 4, 5, 6, 7, 8, 9, 10, 11, 12:
 		err = g.checkAccountProfileVersion()
 		if err == nil && version >= 5 {
 			err = g.checkRBACSchema(version)
@@ -41,19 +41,19 @@ func (g schemaGuard) Version() (int, bool, error) {
 // Reject incompatible rows before marking the target dirty, while the migration lock is held.
 // 在迁移锁内、目标版本标记为未完成之前拒绝无法保留的记录。
 func (g schemaGuard) SetVersion(version int, dirty bool) error {
-	if dirty && (version == 8 || version == 9) {
+	if dirty && version >= 8 && version <= 12 {
 		current, _, err := g.Driver.Version()
 		if err != nil {
 			return err
 		}
-		if err := g.checkOIDCTransition(current, version); err != nil {
+		if err := g.checkTransition(current, version); err != nil {
 			return err
 		}
 	}
 	return g.Driver.SetVersion(version, dirty)
 }
 
-func (g schemaGuard) checkOIDCTransition(current, target int) error {
+func (g schemaGuard) checkTransition(current, target int) error {
 	var query, reason string
 	switch {
 	case current == 8 && target == 9:
@@ -65,6 +65,22 @@ func (g schemaGuard) checkOIDCTransition(current, target int) error {
 		query = `SELECT EXISTS (SELECT FROM %[1]s.oidc_requests WHERE state = '' OR nonce = '')
 			OR EXISTS (SELECT FROM %[1]s.oidc_codes WHERE nonce = '')`
 		reason = "incompatible OIDC requests or codes for migration 000008; stop new flows and allow request, code and token expiry cleanup before retrying"
+	case current == 11 && target == 10:
+		query = `SELECT EXISTS (SELECT FROM %[1]s.invitations WHERE account_type = 'member')`
+		reason = "member invitations require migration 000011; rollback would discard approval history"
+	case current == 11 && target == 12:
+		query = `SELECT EXISTS (SELECT FROM %[1]s.role_assignments a JOIN %[1]s.users u ON u.id = a.user_id
+ 			WHERE a.role_id = 'access_admin' AND a.revoked_at IS NULL AND u.status = 'active')
+ 			AND NOT EXISTS (SELECT FROM %[1]s.role_assignments a JOIN %[1]s.users u ON u.id = a.user_id
+ 			JOIN %[1]s.memberships m ON m.user_id = u.id WHERE u.status = 'active' AND m.status = 'active'
+ 			AND a.scope = 'global' AND a.revoked_at IS NULL AND a.role_id IN ('access_admin','activity_admin','membership_admin')
+ 			GROUP BY a.user_id HAVING count(*) = 3)`
+		reason = "legacy access without a global administrator; stop writers and use the new xcactl rbac recover on migration 000011 before retrying 000012"
+	case current == 12 && target == 11:
+		query = `SELECT EXISTS (SELECT FROM %[1]s.invitations WHERE roles <> '{}')
+ 			OR EXISTS (SELECT FROM %[1]s.role_assignments WHERE role_id = 'access_admin' AND (grant_source = 'web' OR revoke_source = 'web'))
+ 			OR EXISTS (SELECT FROM %[1]s.passkey_step_up WHERE purpose IN ('invitation_full_admin','rbac_full_admin'))`
+		reason = "role invitations, web access assignments or full administrator proofs require migration 000012; rollback would discard protected data"
 	default:
 		return nil
 	}
@@ -72,7 +88,7 @@ func (g schemaGuard) checkOIDCTransition(current, target int) error {
 	defer cancel()
 	var incompatible bool
 	if err := g.db.QueryRowContext(ctx, fmt.Sprintf(query, pgx.Identifier{g.schema}.Sanitize())).Scan(&incompatible); err != nil {
-		return fmt.Errorf("cannot check OIDC data for migration %06d: %w", target, err)
+		return fmt.Errorf("cannot check existing data for migration %06d: %w", target, err)
 	}
 	if incompatible {
 		return errors.New(reason)
@@ -86,8 +102,13 @@ func (g schemaGuard) checkRBACSchema(version int) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	audit, invitations, oidc, activities := version >= 6, version >= 7, version >= 8, version >= 10
+	presets := version >= 11
 	stage := "D3 RBAC"
-	if activities {
+	if version >= 12 {
+		stage = "D4.2 role approval"
+	} else if presets {
+		stage = "D4.1 invitation preset"
+	} else if activities {
 		stage = "D6 activity"
 	} else if oidc {
 		stage = "D5 OIDC"
@@ -120,6 +141,12 @@ func (g schemaGuard) checkRBACSchema(version int) error {
 		}
 	}
 	if err := verify(invitationStructureFingerprint, g.schema, invitations); err != nil {
+		return err
+	}
+	if err := verify(invitationPresetFingerprint, g.schema, presets); err != nil {
+		return err
+	}
+	if err := verify(roleApprovalFingerprint, g.schema, version >= 12); err != nil {
 		return err
 	}
 	if err := verify(oidcStructureFingerprint, g.schema, oidc, version >= 9); err != nil {

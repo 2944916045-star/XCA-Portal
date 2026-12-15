@@ -1,22 +1,18 @@
 import type { MessageKey } from "../../i18n";
-import type { DelegableRole } from "../authorization/assignment-records";
 import type { AssignmentCode } from "../authorization/assignment-step-up";
 import type { AssignmentRequest } from "../authorization/assignments";
+import { type DelegableRole, isRoleBundle, type RolePreset } from "../authorization/role-presets";
 
 export type RoleSelection =
-  | { action: "grant"; userId: string; role?: DelegableRole; login: string; name: string }
-  | { action: "revoke"; userId: string; role?: DelegableRole; assignmentId: string };
+  | { action: "grant"; userId: string; preset: RolePreset; login: string; name: string }
+  | { action: "revoke"; userId: string; role: DelegableRole; assignmentId: string };
 
 export function roleIntent(target: RoleSelection, reason: string): AssignmentRequest {
-  return target.action === "grant"
-    ? { action: "grant", userId: target.userId, role: target.role, reason }
-    : {
-        action: "revoke",
-        userId: target.userId,
-        role: target.role,
-        assignmentId: target.assignmentId,
-        reason,
-      };
+  if (target.action === "revoke") return { ...target, reason };
+  const { userId, preset } = target;
+  return isRoleBundle(preset)
+    ? { action: "grant", userId, bundle: preset, reason }
+    : { action: "grant", userId, role: preset, reason };
 }
 
 export const assignmentErrors = {
@@ -33,6 +29,7 @@ export const assignmentErrors = {
   invalid_request: "adminRoles.error.invalid",
   invalid_or_expired_step_up: "adminRoles.error.expired",
   recent_otp_required: "adminRoles.error.recentOtp",
+  passkey_required: "adminRoles.error.passkeyRequired",
   permission_denied: "adminRoles.error.denied",
   assignment_not_found: "adminRoles.error.stale",
   assignment_conflict: "adminRoles.error.stale",

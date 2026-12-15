@@ -23,8 +23,18 @@ const assignmentContextSQL = `
 	JOIN users u ON u.id = a.user_id
 	LEFT JOIN memberships m ON m.user_id = a.user_id AND m.status = 'active'`
 
+// The access row itself can come from INSERT RETURNING, so only look up its two prerequisites.
+// 角色管理分配本身可能来自 INSERT RETURNING，因此只另查两项前置分配。
 const assignmentEffectiveSQL = `(a.revoked_at IS NULL AND a.scope = 'global' AND u.status = 'active'
-	AND (a.role_id = 'access_admin' OR (a.role_id IN ('membership_admin', 'activity_admin') AND m.user_id IS NOT NULL)))`
+	AND m.user_id IS NOT NULL AND (a.role_id IN ('membership_admin', 'activity_admin')
+		OR (a.role_id = 'access_admin'
+			AND EXISTS (SELECT FROM role_assignments c WHERE c.user_id = a.user_id
+				AND c.role_id = 'membership_admin' AND c.scope = 'global' AND c.revoked_at IS NULL)
+			AND EXISTS (SELECT FROM role_assignments v WHERE v.user_id = a.user_id
+				AND v.role_id = 'activity_admin' AND v.scope = 'global' AND v.revoked_at IS NULL))))`
+
+const effectiveFullAdmins = ` FROM role_assignments a` + assignmentContextSQL + `
+	WHERE a.role_id = 'access_admin' AND ` + assignmentEffectiveSQL
 
 const effectiveEntitlements = `
 	FROM role_assignments a` + assignmentContextSQL + `

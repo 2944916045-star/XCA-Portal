@@ -4,6 +4,7 @@ import { computed } from "vue";
 import InvitationReadState from "~/components/admin/InvitationReadState.vue";
 import { useSiteLocale } from "~/composables/useSiteLocale";
 import { useAdmin } from "~/features/admin/context";
+import { describePreset } from "~/features/admin/invitation-preset";
 import { invitationsPath, recoveredInvitation } from "~/features/admin/invitation-records";
 import { useAdminQuery } from "~/features/admin/query";
 
@@ -36,6 +37,7 @@ const active = computed(() => data.value?.invitations.some((row) => row.status =
           >{{ row.login_name }} · {{ row.masked_email }}</NuxtLink
         >
         · {{ t(`adminInvitations.status.${row.status}`) }}
+        · {{ describePreset(t, row) }}
       </p>
       <p>
         {{ t(active ? "adminInvitations.recovered" : "adminInvitations.inactive") }}

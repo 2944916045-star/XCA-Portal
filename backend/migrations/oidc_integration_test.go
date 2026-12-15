@@ -66,7 +66,8 @@ func TestOIDCUpgradeAndDowngradePreserveD4(t *testing.T) {
 		var rows string
 		err := c.QueryRow(t.Context(), `SELECT jsonb_build_array(
 			(SELECT jsonb_agg(to_jsonb(s) ORDER BY id) FROM sessions s),
-			(SELECT jsonb_agg(to_jsonb(i) ORDER BY id) FROM invitations i),
+			(SELECT jsonb_agg(to_jsonb(i)-ARRAY['account_type','department_slugs','approval_assignment_id',
+				'roles','approval_access_id','approval_activity_id'] ORDER BY id) FROM invitations i),
 			(SELECT jsonb_agg(to_jsonb(p) ORDER BY flow_id) FROM passkey_step_up p),
 			(SELECT jsonb_agg(to_jsonb(e) ORDER BY id) FROM audit_events e))::text`).Scan(&rows)
 		if err != nil {
@@ -83,6 +84,9 @@ func TestOIDCUpgradeAndDowngradePreserveD4(t *testing.T) {
 		if snapshot() != before {
 			t.Fatal("upgrade changed existing sessions, invitations, proofs or D4 events")
 		}
+		requireOIDC(t, c, "upgrade inferred approval for a legacy invitation", `SELECT account_type='portal'
+			AND department_slugs='{}' AND roles='{}' AND approval_assignment_id IS NULL
+			AND approval_access_id IS NULL AND approval_activity_id IS NULL FROM invitations WHERE login_name='waiting'`)
 		requireOIDC(t, c, "upgrade synthesized provider state", `SELECT NOT EXISTS (SELECT FROM oidc_audit)
 			AND NOT EXISTS (SELECT FROM oidc_keys) AND NOT EXISTS (SELECT FROM oidc_clients)
 			AND NOT EXISTS (SELECT FROM oidc_grants) AND NOT EXISTS (SELECT FROM oidc_sessions)`)

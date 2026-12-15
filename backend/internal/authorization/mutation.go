@@ -3,6 +3,7 @@ package authorization
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/session"
@@ -37,13 +38,13 @@ func checkMember(ctx context.Context, tx pgx.Tx, id string) error {
 	var status string
 	err := tx.QueryRow(ctx, "SELECT status FROM memberships WHERE user_id = $1 FOR SHARE", id).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrConflict
+		return fmt.Errorf("%w: membership_missing", ErrConflict)
 	}
 	if err != nil {
 		return ErrUnavailable
 	}
 	if status != "active" {
-		return ErrConflict
+		return fmt.Errorf("%w: membership_inactive (%s)", ErrConflict, status)
 	}
 	return nil
 }
@@ -133,20 +134,37 @@ func (s *Service) CheckIntent(ctx context.Context, token string, intent Intent) 
 }
 
 func (s *Service) WebChange(ctx context.Context, token string, intent Intent, proof, reason string, consume ProofConsumer) (Assignment, error) {
-	result := Assignment{}
+	var result Assignment
+	if intent.Purpose != "rbac_grant" && intent.Purpose != "rbac_revoke" {
+		return result, ErrInvalid
+	}
+	err := s.webChange(ctx, token, intent, proof, reason, consume, func(tx pgx.Tx, target, actor, reason string) error {
+		var err error
+		if intent.Purpose == "rbac_grant" {
+			result, err = insertAssignment(ctx, tx, target, intent.Role, &actor, nil, "web", reason)
+		} else {
+			result, err = endAssignment(ctx, tx, intent.AssignmentID, &actor, nil, "web", reason)
+		}
+		return err
+	})
+	return committed(result, err)
+}
+
+func (s *Service) webChange(ctx context.Context, token string, intent Intent, proof, reason string, consume ProofConsumer,
+	apply func(tx pgx.Tx, target, actor, reason string) error) error {
 	digest, valid := session.Digest(token)
 	if !valid {
-		return result, ErrUnauthenticated
+		return ErrUnauthenticated
 	}
 	binding, err := intent.Binding()
 	reason, ok := reasonText(reason)
 	if err != nil || !ok {
-		return result, ErrInvalid
+		return ErrInvalid
 	}
 	if proof == "" || consume == nil {
-		return result, ErrStepUp
+		return ErrStepUp
 	}
-	err = s.transaction(ctx, mutationOptions, func(tx pgx.Tx) error {
+	return s.transaction(ctx, mutationOptions, func(tx pgx.Tx) error {
 		actor, err := currentActor(ctx, tx, digest)
 		if err != nil {
 			return err
@@ -168,16 +186,11 @@ func (s *Service) WebChange(ctx context.Context, token string, intent Intent, pr
 		if lockedTarget != target {
 			return ErrConflict
 		}
-		expires, err := consume(ctx, tx, digest, proof, intent.Purpose, binding)
+		expires, err := consume(ctx, tx, digest, proof, intent.StepUpPurpose(), binding)
 		if err != nil {
 			return err
 		}
-		if intent.Purpose == "rbac_grant" {
-			result, err = insertAssignment(ctx, tx, target, intent.Role, &actor.UserID, nil, "web", reason)
-		} else {
-			result, err = endAssignment(ctx, tx, intent.AssignmentID, &actor.UserID, nil, "web", reason)
-		}
-		if err != nil {
+		if err := apply(tx, target, actor.UserID, reason); err != nil {
 			return err
 		}
 		if err := require(ctx, tx, actor, intent.permission(), Global()); err != nil {
@@ -185,7 +198,6 @@ func (s *Service) WebChange(ctx context.Context, token string, intent Intent, pr
 		}
 		return recheckWrite(ctx, tx, digest, expires)
 	})
-	return committed(result, err)
 }
 
 func recheckWrite(ctx context.Context, tx pgx.Tx, digest []byte, expires time.Time) error {

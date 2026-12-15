@@ -27,6 +27,10 @@ func DecodeObject(w http.ResponseWriter, r *http.Request, maxBody int64, fields 
 	return true
 }
 
+// Optional permits omission only, never null, duplicate or unknown fields.
+// 可选字段只允许省略，仍拒绝空值、重复键和未知字段。
+type Optional struct{ Target any }
+
 func ExactObject(raw []byte, fields map[string]any) bool {
 	if !utf8.Valid(raw) {
 		return false
@@ -39,14 +43,22 @@ func ExactObject(raw []byte, fields map[string]any) bool {
 		token, err := d.Token()
 		key, _ := token.(string)
 		target := fields[key]
+		if field, ok := target.(Optional); ok {
+			target = field.Target
+		}
 		var value json.RawMessage
 		if err != nil || target == nil || d.Decode(&value) != nil || bytes.Equal(value, []byte("null")) || json.Unmarshal(value, target) != nil {
 			return false
 		}
 		delete(fields, key)
 	}
-	if token, err := d.Token(); err != nil || token != json.Delim('}') || len(fields) != 0 {
+	if token, err := d.Token(); err != nil || token != json.Delim('}') {
 		return false
+	}
+	for _, field := range fields {
+		if _, ok := field.(Optional); !ok {
+			return false
+		}
 	}
 	_, err := d.Token()
 	return err == io.EOF

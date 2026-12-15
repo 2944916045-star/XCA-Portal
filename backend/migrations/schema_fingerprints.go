@@ -70,7 +70,7 @@ const rbacCatalogFingerprint = `WITH matrix(role_id, permission_id, introduced) 
 ), expected AS (SELECT role_id, permission_id FROM matrix WHERE introduced <= $1::int),
 expected_roles AS (
 	SELECT id, requires_active_member, web_delegable FROM (VALUES
-		('access_admin', false, false, 5), ('membership_admin', true, true, 5), ('activity_admin', true, true, 10)
+ 		('access_admin', $1::int >= 12, false, 5), ('membership_admin', true, true, 5), ('activity_admin', true, true, 10)
 	) AS r(id, requires_active_member, web_delegable, introduced) WHERE introduced <= $1::int
 )
 SELECT NOT EXISTS (SELECT FROM expected_roles e FULL JOIN %[1]s.roles r

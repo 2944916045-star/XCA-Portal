@@ -1,36 +1,13 @@
 import type { components } from "../../../backend/api/openapi.generated";
 import { isUUID } from "../../utils/uuid";
 import { record } from "../authorization/assignment-records";
-import type { Permission, Role } from "../authorization/client";
+import { isRole, matchesRolePermissions } from "../authorization/client";
+import { isDelegableRole } from "../authorization/role-presets";
 
 type Schema = components["schemas"];
 export type RoleCatalog = Schema["RBACCatalog"];
 export type Candidate = Schema["AssignmentCandidate"];
 export type Assignment = Schema["RBACAssignment"];
-
-export const permissionLabels = {
-  "membership.read": "adminRoles.permission.membership.read",
-  "membership.status.manage": "adminRoles.permission.membership.status.manage",
-  "department.assignment.manage": "adminRoles.permission.department.assignment.manage",
-  "invitation.read": "adminRoles.permission.invitation.read",
-  "invitation.create": "adminRoles.permission.invitation.create",
-  "invitation.revoke": "adminRoles.permission.invitation.revoke",
-  "rbac.catalog.read": "adminRoles.permission.rbac.catalog.read",
-  "rbac.assignment.read": "adminRoles.permission.rbac.assignment.read",
-  "rbac.assignment.grant": "adminRoles.permission.rbac.assignment.grant",
-  "rbac.assignment.revoke": "adminRoles.permission.rbac.assignment.revoke",
-  "audit.membership.read": "adminRoles.permission.audit.membership.read",
-  "audit.rbac.read": "adminRoles.permission.audit.rbac.read",
-  "activity.manage": "adminRoles.permission.activity.manage",
-  "activity.publish": "adminRoles.permission.activity.publish",
-  "activity.registration.manage": "adminRoles.permission.activity.registration.manage",
-  "activity.attendance.manage": "adminRoles.permission.activity.attendance.manage",
-  "activity.audit.read": "adminRoles.permission.activity.audit.read",
-} as const satisfies Record<Permission, string>;
-
-function role(value: unknown): value is Role {
-  return value === "access_admin" || value === "membership_admin" || value === "activity_admin";
-}
 
 function globalScope(value: unknown) {
   return record(value) && value.type === "global" && Object.keys(value).length === 1;
@@ -39,19 +16,22 @@ function globalScope(value: unknown) {
 function catalogRole(value: unknown): value is Schema["RBACCatalogRole"] {
   return (
     record(value) &&
-    role(value.role) &&
+    isRole(value.role) &&
     globalScope(value.scope) &&
-    typeof value.web_delegable === "boolean" &&
-    typeof value.requires_active_member === "boolean" &&
-    Array.isArray(value.permissions) &&
-    value.permissions.every(
-      (p: unknown) => typeof p === "string" && Object.hasOwn(permissionLabels, p),
-    )
+    value.web_delegable === isDelegableRole(value.role) &&
+    value.requires_active_member === true &&
+    matchesRolePermissions(value.role, value.permissions)
   );
 }
 
 export function parseRoleCatalog(raw: unknown): RoleCatalog | undefined {
-  if (record(raw) && Array.isArray(raw.roles) && raw.roles.every(catalogRole))
+  if (
+    record(raw) &&
+    Array.isArray(raw.roles) &&
+    raw.roles.length === 3 &&
+    raw.roles.every(catalogRole) &&
+    new Set(raw.roles.map((entry) => entry.role)).size === raw.roles.length
+  )
     return { roles: raw.roles };
 }
 
@@ -92,7 +72,7 @@ function assignment(value: unknown): value is Assignment {
     !record(value) ||
     !isUUID(value.id) ||
     !isUUID(value.user_id) ||
-    !role(value.role) ||
+    !isRole(value.role) ||
     !globalScope(value.scope)
   )
     return false;
