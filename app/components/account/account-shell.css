@@ -92,6 +92,11 @@
 .workspace-rail[data-collapsed] {
   --neoverse-sidebar-padding-inline: var(--neoverse-space-2);
 }
+/* Only the name and handle need ellipsis; leave room for the avatar shadow.
+   只截断名称和账号名，保留头像四周的投影。 */
+.workspace-rail .ui-sidebar__brand {
+  overflow: visible;
+}
 .workspace-user,
 .workspace-heading {
   display: flex;

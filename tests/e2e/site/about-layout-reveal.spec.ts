@@ -590,7 +590,6 @@ test("light Aurora Glass avoids nested rail blur, pauses inert blur behind previ
   await trigger.click();
   const preview = page.getByRole("dialog");
   await expect(preview).toBeVisible();
-  await expect(page.locator("html")).toHaveAttribute("data-about-preview-open", "");
   await expect(page.locator(".site-header")).toHaveCSS("backdrop-filter", "none");
   await expect(railPanel).toHaveCSS("backdrop-filter", "none");
   await expect(breakout).toHaveCSS("backdrop-filter", "none");
@@ -601,7 +600,6 @@ test("light Aurora Glass avoids nested rail blur, pauses inert blur behind previ
 
   await preview.getByRole("button").last().click();
   await expect(preview).toBeHidden();
-  await expect(page.locator("html")).not.toHaveAttribute("data-about-preview-open", "");
   await expect(page.locator(".site-header")).toHaveCSS("backdrop-filter", /blur\(/);
   await expect(railPanel).toHaveCSS("backdrop-filter", /blur\(/);
   await expect(breakout).toHaveCSS("backdrop-filter", /blur\(/);

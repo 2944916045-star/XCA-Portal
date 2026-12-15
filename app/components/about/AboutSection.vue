@@ -157,18 +157,10 @@ watch(
   },
 );
 
-// Pause inert Light Glass backdrop sampling while the preview scrim is open to avoid stale Chromium tiles.
-// 预览遮罩打开期间标记根节点，使浅色极光玻璃背景暂停模糊采样，避免 Chromium 残留割裂图块。
-watch(previewOpen, (open) => {
-  if (!import.meta.client) return;
-  document.documentElement.toggleAttribute("data-about-preview-open", open);
-});
-
 onBeforeUnmount(() => {
   clearControlMotion();
   for (const timer of bannerTimers.values()) clearTimeout(timer);
   bannerTimers.clear();
-  if (import.meta.client) document.documentElement.removeAttribute("data-about-preview-open");
 });
 
 // The visible theme variant supplies the preview source so the dialog never opens the hidden theme.
@@ -414,83 +406,5 @@ watch(
    预览状态关闭后，图片仍在返回测得的缩略图位置，直到模态框退出才恢复页面滚动。 */
 :global(:root:has(.about-banner-preview:modal)) {
   overflow: hidden;
-}
-
-/* Chromium can leave stale blurred strips across Light Aurora Glass planes under a translucent
-   modal scrim. Stop sampling the inert header, rail and chapters while the preview stays open;
-   the top-layer preview dialog keeps its own toolbar blur.
-   浅色极光玻璃在半透明模态遮罩下同时采样多个背景模糊平面时，Chromium 可能残留割裂条带；
-   预览打开期间暂停静态顶栏、目录与章节的模糊采样，顶层预览工具栏仍保留自身模糊。 */
-:global(
-  :root[data-about-preview-open]:where(
-      :not([data-neoverse-material]),
-      [data-neoverse-material="glass"]
-    )[data-theme="light"]
-    :is(.site-header, .site-header *, .about-rail, .about-rail *, .about-card, .about-card *)
-),
-:global(
-  :root[data-about-preview-open]:where(
-      :not([data-neoverse-material]),
-      [data-neoverse-material="glass"]
-    )[data-theme="light"]
-    :is(
-      .site-header,
-      .site-header *,
-      .about-rail,
-      .about-rail *,
-      .about-card,
-      .about-card *
-    )::before
-),
-:global(
-  :root[data-about-preview-open]:where(
-      :not([data-neoverse-material]),
-      [data-neoverse-material="glass"]
-    )[data-theme="light"]
-    :is(.site-header, .site-header *, .about-rail, .about-rail *, .about-card, .about-card *)::after
-) {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-@media (prefers-color-scheme: light) {
-  :global(
-    :root[data-about-preview-open]:where(
-        :not([data-neoverse-material]),
-        [data-neoverse-material="glass"]
-      ):not([data-theme="light"], [data-theme="dark"])
-      :is(.site-header, .site-header *, .about-rail, .about-rail *, .about-card, .about-card *)
-  ),
-  :global(
-    :root[data-about-preview-open]:where(
-        :not([data-neoverse-material]),
-        [data-neoverse-material="glass"]
-      ):not([data-theme="light"], [data-theme="dark"])
-      :is(
-        .site-header,
-        .site-header *,
-        .about-rail,
-        .about-rail *,
-        .about-card,
-        .about-card *
-      )::before
-  ),
-  :global(
-    :root[data-about-preview-open]:where(
-        :not([data-neoverse-material]),
-        [data-neoverse-material="glass"]
-      ):not([data-theme="light"], [data-theme="dark"])
-      :is(
-        .site-header,
-        .site-header *,
-        .about-rail,
-        .about-rail *,
-        .about-card,
-        .about-card *
-      )::after
-  ) {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
 }
 </style>

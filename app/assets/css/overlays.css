@@ -1,0 +1,56 @@
+/* Keep the scrollport outside the shadows and focus rings, but clear of the fixed header/footer.
+   滚动区给投影和焦点环留出空间，不与固定标题和操作区重叠。 */
+.ui-dialog__body {
+  margin: calc(-1 * var(--neoverse-space-4)) calc(-1 * var(--neoverse-dialog-padding))
+    calc(-1 * var(--neoverse-dialog-padding));
+  padding: var(--neoverse-space-4) var(--neoverse-dialog-padding) var(--neoverse-dialog-padding);
+  scroll-padding-block: var(--neoverse-space-4);
+}
+
+.ui-dialog__footer {
+  margin-block-start: var(--neoverse-dialog-padding);
+}
+
+/* Fade only the reserved gutters. Long forms scroll past the title without a hard seam.
+   只在预留的边缘内渐隐，长表单不会紧贴标题或操作栏突然截断。 */
+@media (forced-colors: none) {
+  .ui-dialog__body {
+    --dialog-edge: linear-gradient(
+      transparent,
+      var(--neoverse-color-black) var(--neoverse-space-3),
+      var(--neoverse-color-black) calc(100% - var(--neoverse-space-3)),
+      transparent
+    );
+    -webkit-mask-image: var(--dialog-edge);
+    mask-image: var(--dialog-edge);
+  }
+}
+
+/* Neoverse Playground, styles/chrome.css: Chromium can retain strips of old backdrop tiles
+   behind a translucent scrim. Only pause the inert page, not the dialog or its child overlays.
+   依照 Neoverse Playground 的处理，仅暂停浅色玻璃遮罩后方的背景采样，避免 Chromium 残留条带。
+   弹窗、抽屉、预览工具栏和弹窗中的下拉面板保留自身模糊。 */
+:root:where(:not([data-neoverse-material]), [data-neoverse-material="glass"]):has(
+  dialog:modal,
+  dialog[open][aria-modal="true"]:not([inert] *)
+) {
+  &[data-theme="light"] .site-shell :not(dialog, dialog *) {
+    &,
+    &::before,
+    &::after {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
+  @media (prefers-color-scheme: light) {
+    &:not([data-theme="light"], [data-theme="dark"]) .site-shell :not(dialog, dialog *) {
+      &,
+      &::before,
+      &::after {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+      }
+    }
+  }
+}
