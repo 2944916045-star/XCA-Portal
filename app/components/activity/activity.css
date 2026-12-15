@@ -1,216 +1,311 @@
 .activity-page {
-  width: min(100%, var(--neoverse-container-xl, 74rem));
+  width: min(100%, 72rem);
   margin-inline: auto;
-  padding: clamp(5.5rem, 8vw, 7rem) var(--neoverse-space-4) var(--neoverse-space-12);
+  padding: clamp(var(--neoverse-space-4), 3vw, var(--neoverse-space-10)) var(--neoverse-space-4)
+    var(--neoverse-space-12);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: var(--neoverse-space-6);
 }
 
-.activity-hero {
+.activity-stack,
+.activity-heading,
+.activity-hero,
+.activity-panel,
+.activity-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
+  gap: var(--neoverse-space-4);
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+
+.activity-heading,
+.activity-hero {
   gap: var(--neoverse-space-2);
 }
 
-.activity-hero h1 {
-  margin: 0;
+.activity-panel,
+.activity-row {
+  padding: clamp(var(--neoverse-space-4), 2vw, var(--neoverse-space-6));
+}
+
+.activity-section {
+  gap: var(--neoverse-space-3);
+}
+
+.activity-section:not(:first-child):not(form > *) {
+  border-block-start: var(--neoverse-border-width-thin) solid var(--neoverse-color-border-subtle);
+  padding-block-start: var(--neoverse-space-4);
+}
+
+form.activity-stack:has(> .activity-section) {
+  gap: var(--neoverse-space-6);
+}
+
+:is(
+    .activity-stack,
+    .activity-panel,
+    .activity-section,
+    .activity-hero,
+    .activity-heading,
+    .pulse-projection-stage
+  )
+  > :is(h1, h2, h3, p) {
+  margin-block: 0;
+}
+
+.activity-hero h1,
+.pulse-projection-stage h1 {
   font-size: clamp(1.75rem, 3vw, 2.5rem);
-  line-height: 1.15;
+  line-height: 1.2;
   letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 
 .activity-hero p {
-  margin: 0;
-  color: var(--neoverse-color-text-muted);
-  max-width: 52ch;
+  color: var(--neoverse-color-text-secondary);
+  max-inline-size: 62ch;
 }
 
-.activity-featured {
-  display: grid;
-  gap: var(--neoverse-space-4);
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+.activity-page h2,
+.activity-section h3 {
+  font-weight: var(--neoverse-font-weight-semibold);
+  font-size: var(--neoverse-font-size-lg);
+  line-height: var(--neoverse-line-height-snug);
+  margin-block: 0;
 }
 
-.activity-featured-card {
-  padding: var(--neoverse-space-5);
-  display: grid;
+.activity-section h3 {
+  font-size: var(--neoverse-font-size-md);
+}
+
+.activity-accent,
+.activity-heading a:hover {
+  color: var(--neoverse-color-accent-primary);
+}
+
+.activity-heading a:not(:hover) {
+  color: inherit;
+  text-decoration: none;
+}
+
+.activity-muted,
+.activity-meta {
+  font-size: var(--neoverse-font-size-sm);
+  color: var(--neoverse-color-text-secondary);
+}
+
+.activity-toolbar,
+.activity-inline-actions,
+.activity-meta,
+.activity-control-row {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
   gap: var(--neoverse-space-3);
-  align-content: space-between;
+  align-items: center;
 }
 
 .activity-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--neoverse-space-3);
-  align-items: center;
   justify-content: space-between;
 }
 
-.activity-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--neoverse-space-3);
-  align-items: center;
+.activity-meta {
+  row-gap: var(--neoverse-space-1);
 }
 
-.activity-timeline {
-  display: grid;
-  gap: var(--neoverse-space-4);
+.activity-inline-actions {
+  gap: var(--neoverse-space-2);
 }
 
-.activity-row {
-  padding: var(--neoverse-space-5);
+/* The scrollport clips both axes. Extend it without moving the control or its neighbours.
+   横向滚动同时裁剪纵向投影。向外扩展滚动区，保持控件及相邻元素的位置。 */
+.activity-tabs {
+  --tab-gutter: var(--neoverse-space-4);
+  min-inline-size: 0;
+  max-inline-size: calc(100% + 2 * var(--tab-gutter));
+  overflow-x: auto;
+  padding: var(--tab-gutter);
+  margin: calc(-1 * var(--tab-gutter));
+  scroll-padding-inline: var(--tab-gutter);
+}
+
+.activity-tabs > * {
+  min-inline-size: max-content;
+}
+
+.activity-form-grid,
+.activity-search,
+.activity-stats-row {
   display: grid;
   gap: var(--neoverse-space-3);
-  grid-template-columns: minmax(9.5rem, 12rem) minmax(0, 1fr) auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  align-items: end;
+}
+
+.activity-search {
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(11rem, 1fr));
+}
+
+.checkpoint-fields {
   align-items: start;
 }
 
-.activity-row-time {
-  display: grid;
-  gap: var(--neoverse-space-1);
-  color: var(--neoverse-color-text-muted);
-  font-size: var(--neoverse-font-size-sm);
+.activity-control-row {
+  --neoverse-button-height-md: var(--neoverse-form-control-min-height);
+  align-items: end;
 }
 
-.activity-row-body {
-  display: grid;
-  gap: var(--neoverse-space-2);
+.activity-control-row > :not(button, .activity-inline-actions) {
+  flex: 1 1 12rem;
 }
 
-.activity-row-body h3 {
-  margin: 0;
-  font-size: 1.15rem;
-}
-
-.activity-row-body p {
-  margin: 0;
-  color: var(--neoverse-color-text-muted);
-}
-
-.activity-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--neoverse-space-2);
+.activity-form-grid > .ui-checkbox {
+  min-block-size: var(--neoverse-form-control-min-height);
   align-items: center;
 }
 
-.activity-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--neoverse-space-3);
-  color: var(--neoverse-color-text-muted);
+:is(
+    .activity-control-row,
+    .activity-form-grid,
+    .activity-search,
+    .activity-toolbar,
+    .activity-row,
+    .activity-calendar-cell
+  )
+  > * {
+  min-inline-size: 0;
+}
+
+.activity-stats-row {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+}
+
+.activity-row {
+  display: grid;
+  gap: var(--neoverse-space-5);
+  grid-template-columns: 5rem minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.activity-row h2 {
+  font-size: clamp(1.125rem, 2vw, 1.375rem);
+}
+
+.activity-date {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--neoverse-space-1);
+  color: var(--neoverse-color-accent-primary);
+  background: var(--neoverse-color-accent-soft);
+  border-radius: var(--neoverse-radius-lg);
+  aspect-ratio: 1;
+  font-weight: var(--neoverse-font-weight-semibold);
   font-size: var(--neoverse-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-date strong {
+  line-height: 1;
+  font-size: 1.75rem;
 }
 
 .activity-detail-grid {
   display: grid;
   gap: var(--neoverse-space-6);
-  grid-template-columns: minmax(0, 1fr) minmax(17rem, 22rem);
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 21rem);
   align-items: start;
 }
 
-.activity-stack {
-  display: grid;
-  gap: var(--neoverse-space-4);
-}
-
-.activity-panel {
-  padding: var(--neoverse-space-5);
-  display: grid;
-  gap: var(--neoverse-space-4);
+.activity-detail-grid > aside {
+  grid-column: 2;
+  grid-row: 1;
 }
 
 .activity-calendar-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: var(--neoverse-space-2);
+  font-size: var(--neoverse-font-size-sm);
 }
 
 .activity-calendar-weekday {
   text-align: center;
-  font-size: var(--neoverse-font-size-xs);
-  color: var(--neoverse-color-text-muted);
+  color: var(--neoverse-color-text-secondary);
   padding-block: var(--neoverse-space-1);
 }
 
 .activity-calendar-cell {
-  min-height: 5.5rem;
+  min-block-size: 5.5rem;
   padding: var(--neoverse-space-2);
   border: var(--neoverse-border-width-thin) solid var(--neoverse-color-border-subtle);
   border-radius: var(--neoverse-radius-md);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--neoverse-space-1);
   align-content: start;
 }
 
-.activity-calendar-cell--muted {
-  opacity: 0.45;
-}
-
 .activity-calendar-day {
-  font-size: var(--neoverse-font-size-xs);
-  font-weight: 600;
+  font-weight: var(--neoverse-font-weight-semibold);
 }
 
-.activity-calendar-link {
-  font-size: var(--neoverse-font-size-xs);
-  line-height: 1.3;
-  text-decoration: none;
-  color: var(--neoverse-color-text);
-  padding: 0.15rem 0.35rem;
-  border-radius: var(--neoverse-radius-sm);
-  background: var(--neoverse-color-surface-subtle, rgba(128, 128, 128, 0.12));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.activity-pass {
-  padding: var(--neoverse-space-5);
-  display: grid;
-  gap: var(--neoverse-space-4);
-  border-inline-start: 4px solid var(--neoverse-color-accent, currentColor);
-}
-
-.activity-pass-header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--neoverse-space-3);
-  align-items: start;
-}
-
-.activity-pass-grid {
-  display: grid;
-  gap: var(--neoverse-space-3);
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-}
-
-.activity-pass-label {
-  font-size: var(--neoverse-font-size-xs);
+.activity-calendar-cell--muted .activity-calendar-day {
   color: var(--neoverse-color-text-muted);
 }
 
-.activity-stats-row {
-  display: grid;
-  gap: var(--neoverse-space-3);
-  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+.activity-calendar-empty {
+  display: none;
 }
 
-/* Pulse QR & Projection: guaranteed pure white quiet zone and high-contrast black modules. */
-/* Pulse 二维码与投影区：确保纯白静区与高对比度黑色模块，保障跨距离扫码识别率。 */
+.activity-calendar-link {
+  padding: var(--neoverse-space-1);
+  border-radius: var(--neoverse-radius-sm);
+  background: var(--neoverse-color-accent-soft);
+  color: var(--neoverse-color-text-primary);
+  line-height: 1.35;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.pulse-checkin {
+  max-inline-size: 42rem;
+}
+
+.pulse-preview {
+  width: 100%;
+  max-height: 45dvh;
+  border-radius: var(--neoverse-radius-lg);
+  background: #000000;
+  object-fit: contain;
+}
+
+.pulse-live {
+  display: flex;
+  gap: var(--neoverse-space-6);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+}
+
 .pulse-qr-frame {
-  display: inline-grid;
+  display: grid;
   place-items: center;
   background: #ffffff;
   padding: var(--neoverse-space-3);
   border-radius: var(--neoverse-radius-lg);
   box-shadow: var(--neoverse-shadow-sm);
+  inline-size: min(100%, 18rem);
 }
 
 .pulse-qr-svg {
   display: block;
-  width: min(100%, 16rem);
+  width: 100%;
   height: auto;
   shape-rendering: crispEdges;
 }
@@ -219,7 +314,7 @@
   font-family: var(--neoverse-font-family-mono);
   font-size: clamp(1.75rem, 4vw, 2.75rem);
   font-weight: 700;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.16em;
   margin: 0;
 }
 
@@ -243,57 +338,110 @@
 
 .pulse-ring-fill {
   fill: none;
-  stroke: var(--neoverse-color-accent, currentColor);
+  stroke: var(--neoverse-color-accent-primary);
   stroke-width: 4;
   stroke-linecap: round;
-  transition: stroke-dashoffset 0.35s linear;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pulse-ring-fill {
+    transition: stroke-dashoffset 0.35s linear;
+  }
 }
 
 .pulse-projection {
   min-height: 100dvh;
-  padding: clamp(1.5rem, 4vw, 3rem);
+  padding: clamp(1rem, 4vw, 3rem);
   display: grid;
-  gap: var(--neoverse-space-6);
-  align-content: center;
-  justify-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
 }
 
 .pulse-projection-stage {
   width: min(100%, 66rem);
-  padding: clamp(1.5rem, 4vw, 3rem);
+  padding: clamp(1rem, 4vw, 3rem);
   display: grid;
   gap: var(--neoverse-space-6);
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
 }
 
-.pulse-projection .pulse-qr-svg {
-  width: min(72vw, 22rem);
-}
-
-.pulse-form-grid {
-  display: grid;
-  gap: var(--neoverse-space-4);
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-}
-
-.activity-inline-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--neoverse-space-2);
-  align-items: center;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pulse-ring-fill {
-    transition: none;
-  }
+.pulse-projection .pulse-qr-frame {
+  inline-size: min(64vw, 24rem);
+  margin-inline: auto;
 }
 
 @media (max-width: 56rem) {
-  .activity-row,
   .activity-detail-grid,
   .pulse-projection-stage {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .activity-detail-grid > aside {
+    grid-column: auto;
+  }
+  .activity-search {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .activity-search > .activity-control-row {
+    grid-column: 1 / -1;
+  }
+  .activity-row {
+    grid-template-columns: 4rem minmax(0, 1fr);
+    align-items: start;
+    gap: var(--neoverse-space-3);
+  }
+  .activity-row > .activity-inline-actions {
+    grid-column: 2;
+  }
+  .activity-stats-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 40rem) {
+  .activity-page {
+    gap: var(--neoverse-space-4);
+  }
+  .activity-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .activity-search {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr));
+  }
+  .activity-date {
+    display: none;
+  }
+  .activity-row > .activity-inline-actions {
+    grid-column: auto;
+  }
+  .activity-control-row > :not(button, .activity-inline-actions) {
+    flex-basis: 10rem;
+  }
+  .activity-calendar-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .activity-calendar-cell {
+    min-block-size: auto;
+  }
+  .activity-calendar-weekday,
+  .activity-calendar-cell--muted,
+  .activity-calendar-cell:not(:has(a)) {
+    display: none;
+  }
+  .activity-calendar-grid:not(:has(.activity-calendar-cell:not(.activity-calendar-cell--muted) a))
+    .activity-calendar-empty {
+    display: block;
+  }
+  .pulse-attendance,
+  .pulse-attendance :is(tbody, tr, td) {
+    display: block;
+  }
+  .pulse-attendance thead {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .pulse-attendance td {
+    padding-block: var(--neoverse-space-1);
+    border: none;
   }
 }

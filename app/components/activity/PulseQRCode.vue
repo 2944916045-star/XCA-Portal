@@ -7,6 +7,7 @@ const props = defineProps<{
   label?: string;
 }>();
 
+const { t } = useSiteLocale();
 const qr = computed(() => {
   try {
     return encodeQRCode(props.value);
@@ -39,12 +40,13 @@ const pathData = computed(() => {
       class="pulse-qr-svg"
       :viewBox="`0 0 ${total} ${total}`"
       role="img"
-      :aria-label="label || 'XCA Pulse QR Code'"
+      :aria-label="label || t('activity.method.qr')"
       data-testid="pulse-qr-svg"
     >
-      <title>{{ label || "XCA Pulse QR Code" }}</title>
+      <title>{{ label || t("activity.method.qr") }}</title>
       <rect :width="total" :height="total" fill="#ffffff" />
       <path :d="pathData" fill="#000000" />
     </svg>
   </div>
+  <p v-else role="alert">{{ t("activity.scan.encodeFailed") }}</p>
 </template>

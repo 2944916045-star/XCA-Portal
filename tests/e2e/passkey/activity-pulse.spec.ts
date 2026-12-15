@@ -10,6 +10,15 @@ import {
   registerPasskey,
 } from "./support";
 
+async function setRotation(page: Page, seconds: number) {
+  await page.getByTestId("pulse-rotation-edit").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByTestId("pulse-rotation-seconds").fill(String(seconds));
+  await dialog.getByTestId("pulse-rotation-save").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("pulse-rotation-summary")).toContainText(`every ${seconds}s`);
+}
+
 async function createAndOpenPulse(page: Page, slug: string, title: string) {
   await page.goto("/admin/activities");
   await expect(page.getByTestId("admin-activities-screen")).toBeVisible();
@@ -23,6 +32,9 @@ async function createAndOpenPulse(page: Page, slug: string, title: string) {
 
   await page.goto(`/activities/${slug}/console`);
   await expect(page.getByTestId("pulse-console")).toBeVisible();
+  await setRotation(page, 8);
+  await page.reload();
+  await expect(page.getByTestId("pulse-rotation-summary")).toContainText("every 8s");
   await page.getByTestId("pulse-open-btn").click();
   await expect(page.getByTestId("console-manual-code")).toBeVisible();
   const manualCode = (await page.getByTestId("console-manual-code").textContent())?.trim() ?? "";
@@ -102,10 +114,28 @@ test("@live-passkey activity lifecycle, registration, XCA Pulse QR/code/Passkey 
     await expect(projPage.getByTestId("projection-manual-code")).toHaveText(manualCode);
     expect(new URL(projPage.url()).hash).toBe("");
 
+    await setRotation(page, 37);
+    const rotation = page.getByTestId("pulse-rotation-summary");
+    await expect(rotation).toContainText("Current session: every 8s");
+    await expect(rotation).toContainText("Next session: every 37s");
     await runMemberJourney(browser, request, origin, title, projPage);
     await expect(projPage.getByTestId("projection-checked-count")).toHaveText("1", {
       timeout: 15_000,
     });
+
+    await expect(projPage.getByTestId("projection-manual-code")).not.toHaveText(manualCode, {
+      timeout: 20_000,
+    });
+    const rotated = (await projPage.getByTestId("projection-manual-code").textContent())?.trim();
+    expect(rotated).toMatch(/^[2-9A-HJ-NP-Z]{3}-[2-9A-HJ-NP-Z]{3}$/);
+    await expect(page.getByTestId("console-manual-code")).toHaveText(rotated ?? "");
+    await page.getByTestId("pulse-pause-btn").click();
+    await page.getByTestId("pulse-resume-btn").click();
+    await expect(page.getByTestId("pulse-pause-btn")).toBeVisible();
+    await expect(rotation).toContainText("Current session: every 8s");
+    await page.getByTestId("pulse-close-btn").click();
+    await page.getByTestId("pulse-open-btn").click();
+    await expect(rotation).toHaveText("Current session: every 37s");
 
     // Revoking projection token immediately stops the shared projector screen with a clear revoked notice.
     // 撤销投影令牌后，使用原投影链接再次访问必须收到已撤销提示。

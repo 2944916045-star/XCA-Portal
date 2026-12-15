@@ -39,15 +39,18 @@ D6 在既有的账户、成员、全局 RBAC、Passkey 二次认证与操作审�
 
 ## XCA Pulse 统一验证、限流与二维码可靠性
 
-- 动态二维码（`#pulse=` 片段，读取后立即 `replaceState` 清除）与 6 位易辨识手动口令在服务端使用常量时间比对校验，支持完整 `ceil(grace_seconds / rotation_seconds)` 回溯窗口（覆盖 `15–120s` 轮换与 `0–30s` 容错的全部组合）；暂停或关闭签到立即使全部旧挑战失效。
+- 活动负责人和活动管理员可在「签到节点」或「现场控制台」为每个节点设置换码间隔。间隔默认 30 秒，可输入 8 到 120 之间的整数。二维码和口令同步更换。签到期间修改间隔，关闭签到后重新开启才生效，暂停后恢复仍沿用原间隔。
+- 动态二维码（`#pulse=` 片段，读取后立即 `replaceState` 清除）与 6 位易辨识手动口令在服务端使用常量时间比对校验，支持完整 `ceil(grace_seconds / rotation_seconds)` 回溯窗口（覆盖 `8–120s` 轮换与 `0–30s` 容错的全部组合）；暂停或关闭签到立即使全部旧挑战失效。
 - 统一限流覆盖上下文查询、手动口令校验、Passkey 意图检查与最终签到提交，结合有界内存令牌桶（容量上限 `8192` 并按过期与最久未活跃驱逐）与 PostgreSQL `auth_rate_limits` 持久失败预算（兼容进程重启与多实例），区分无效尝试与校园网共享 NAT 出口下的正常签到吞吐；未登录游客不开放手动口令探测。
 - Passkey 增强签到（`activity_checkin`，拒绝 OTP）在最终 `CheckIn` 单事务内匹配当前挑战并消费与该具体 `challenge_id` 绑定的证明，消除预验证竞争窗口。
 - 投影大屏经由 `X-XCA-Pulse-Display`（Nitro 代理仅在 `/api/v1/activities/*/pulse/display` 透传）展示聚合统计，前端按 `projection_expired` / `projection_revoked` / 活动结束清晰提示。
-- 二维码编码器 `app/features/activity/qr.ts` 保持零运行时依赖（~4 kB gzip），单测中引入独立成熟解码器 `jsqr`（仅 `devDependencies`）对版本 1–10、实际 Portal `#pulse=` URL、SVG 路径光栅化、投影对比度及 M 级纠错容损执行往返解码验证。
+- 活动中心和签到页均可扫码。用户主动开启相机或选择图片时，浏览器按需加载 `jsqr` 在本地识别，不上传画面或图片。仅接受本站活动签到链接，指定活动时还须匹配活动标识。扫码与口令均先由服务端校验，参与者核对活动、节点和账户后再确认签到。相机不可用时可选择图片，允许口令的节点也可手动输入。
+- 二维码编码器 `app/features/activity/qr.ts` 不依赖解码器。单测使用 `jsqr` 对版本 1–10、Portal `#pulse=` URL、SVG 路径光栅化、投影对比度及 M 级纠错容损执行往返解码验证。
 - 能力边界：动态二维码无法彻底阻止实时转发，Passkey 仅增强账户认证而非物理到场证明；不采集 GPS、人脸或侵入性设备指纹。
 
 ## 运维与回退交接
 
 1. 接口契约与生成类型维护在 [OpenAPI](../../backend/api/openapi.yaml) 与 `backend/api/openapi.generated.ts`。
 2. `migrate up` 会应用全部待执行迁移，不停在 v10。正式升级见 [邀请预设升级检查](backend-deployment.md#邀请预设升级检查)。`schemaGuard` 与后端启动期 `CheckActivitySchema` 均拒绝缺失投影令牌有效期字段或触发器的旧版 v10 与不兼容结构。仅当本地开发库仍处于可识别的旧版 v10 且无 D6 数据时，才可备份并确认 D6 表为空，执行受控 `migrate down --confirm`（旧 v10 → v9），再执行 `migrate up`。禁止直接改写 `schema_migrations` 或清空数据卷。
-3. 导出接口对公式注入前缀执行转义、通过 Nitro 保留 `Content-Disposition` 响应头，并在同一事务内写入 `activity.export.generated` 审计。
+3. [迁移 000013](../../backend/migrations/000013_activity_rotation_and_profile.up.sql) 同时更新签到换码间隔和个人资料。签到节点和场次的间隔下限降至 8 秒，原有数据不变。只要有节点或场次使用不足 15 秒的间隔，即使场次已经关闭，也不能退回 v12。[回退检查](backend-deployment.md#个人资料升级检查) 同时保护学籍资料，不得为降级改写历史。
+4. 导出接口对公式注入前缀执行转义、通过 Nitro 保留 `Content-Disposition` 响应头，并在同一事务内写入 `activity.export.generated` 审计。

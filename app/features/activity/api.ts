@@ -267,6 +267,22 @@ export function createActivityCheckpoint(
   );
 }
 
+export function updateCheckpointRotation(
+  checkpoint: ActivityCheckpoint,
+  seconds: number,
+  expectedUser: string,
+) {
+  // PUT replaces the full checkpoint; keep its access rules, timing windows and grace period.
+  // PUT 会替换整个节点，保留原有资格、时间窗口和容错设置。
+  const { id, activity_id, session_status: _status, ...input } = checkpoint;
+  input.rotation_seconds = seconds;
+  return requestJSON<ActivityCheckpoint>(
+    `/api/v1/admin/activities/${activity_id}/checkpoints/${id}`,
+    { method: "PUT", body: JSON.stringify(input) },
+    expectedUser,
+  );
+}
+
 export async function listActivityRegistrations(id: string, expectedUser?: string) {
   const res = await requestJSON<{ registrations: AdminActivityRegistration[] }>(
     `/api/v1/admin/activities/${id}/registrations`,

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   UiAction,
-  UiBadge,
   UiButton,
   UiCard,
   UiCheckbox,
@@ -79,7 +78,16 @@ async function onStepUpVerified(payload: { reason: string; stepUpId: string }) {
       },
       props.actorId,
     );
-    if (!res.ok) errorText.value = t(activityErrorKey(res.code));
+    if (!res.ok)
+      errorText.value = t(
+        res.code === "activity_not_found"
+          ? "activity.admin.userNotFound"
+          : activityErrorKey(res.code),
+      );
+    else {
+      manualUserId.value = "";
+      manualLate.value = false;
+    }
   } else {
     const res = await revokeActivityAttendance(
       props.activityId,
@@ -88,7 +96,12 @@ async function onStepUpVerified(payload: { reason: string; stepUpId: string }) {
       payload.stepUpId,
       props.actorId,
     );
-    if (!res.ok) errorText.value = t(activityErrorKey(res.code));
+    if (!res.ok)
+      errorText.value = t(
+        res.code === "activity_not_found"
+          ? "activity.console.alreadyRevoked"
+          : activityErrorKey(res.code),
+      );
   }
   emit("refresh");
 }
@@ -97,7 +110,7 @@ async function onStepUpVerified(payload: { reason: string; stepUpId: string }) {
 <template>
   <UiCard class="activity-panel" surface="auto">
     <div class="activity-toolbar">
-      <h2>{{ t("activity.tabCheckpoints") }}</h2>
+      <h2>{{ t("activity.admin.records") }}</h2>
       <div class="activity-inline-actions">
         <UiButton
           size="sm"
@@ -133,11 +146,11 @@ async function onStepUpVerified(payload: { reason: string; stepUpId: string }) {
 
     <UiNotice v-if="errorText" variant="warning" role="status">{{ errorText }}</UiNotice>
 
-    <UiTable v-if="attendance.length">
+    <UiTable v-if="attendance.length" class="pulse-attendance">
       <thead>
         <tr>
           <th>{{ t("activity.pass.participant") }}</th>
-          <th>{{ t("activity.tabCheckpoints") }}</th>
+          <th>{{ t("activity.console.methodTime") }}</th>
           <th>{{ t("adminRoles.state") }}</th>
           <th>{{ t("adminRoles.action") }}</th>
         </tr>
@@ -150,10 +163,8 @@ async function onStepUpVerified(payload: { reason: string; stepUpId: string }) {
             {{ formatDateTime(rec.checked_in_at, locale) }}
           </td>
           <td>
-            <UiBadge :variant="rec.status === 'valid' ? 'success' : 'danger'">
-              {{ t(`activity.mark.${rec.status}`) }}
-            </UiBadge>
-            <UiBadge v-if="rec.is_late" variant="warning">{{ t("activity.pass.late") }}</UiBadge>
+            {{ t(`activity.mark.${rec.status}`) }}
+            <template v-if="rec.is_late"> · {{ t("activity.pass.late") }}</template>
           </td>
           <td>
             <UiButton
@@ -168,6 +179,7 @@ async function onStepUpVerified(payload: { reason: string; stepUpId: string }) {
         </tr>
       </tbody>
     </UiTable>
+    <p v-else class="activity-muted">{{ t("activity.console.noAttendance") }}</p>
 
     <UiDialog
       :open="manualOpen"
@@ -181,7 +193,7 @@ async function onStepUpVerified(payload: { reason: string; stepUpId: string }) {
             <UiInput v-bind="controlAttrs" id="manual-user-id" v-model="manualUserId" />
           </template>
         </UiField>
-        <UiCheckbox v-model="manualLate" :label="t('activity.pass.late')" />
+        <UiCheckbox v-model="manualLate">{{ t("activity.pass.late") }}</UiCheckbox>
       </div>
       <template #footer>
         <UiButton variant="secondary" @click="manualOpen = false">

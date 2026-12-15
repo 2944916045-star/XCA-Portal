@@ -20,6 +20,7 @@ const selectedPath = computed(() => {
   const path = props.docked
     ? (dockIntent.value?.path ?? router.currentRoute.value.path)
     : route.path;
+  if (path.startsWith(`${SITE.routes.activities}/`)) return SITE.routes.activities;
   return path === "/admin" || path.startsWith("/admin/") ? ACCOUNT_ROUTE : path;
 });
 const menu = useNavigationMenu();

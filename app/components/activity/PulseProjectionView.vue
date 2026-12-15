@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { UiBadge, UiButton, UiCard, UiNotice, UiProgress, UiSpinner } from "@neoverse-ui/vue";
+import { UiButton, UiCard, UiNotice, UiProgress, UiSpinner } from "@neoverse-ui/vue";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { getPublicActivity, getPulseDisplay } from "~/features/activity/api";
 import type { PulseDisplayState } from "~/features/activity/types";
@@ -9,6 +9,8 @@ import "./activity.css";
 
 const props = defineProps<{ slug: string }>();
 const { t } = useSiteLocale();
+const route = useRoute();
+const checkpoint = typeof route.query.checkpoint === "string" ? route.query.checkpoint : undefined;
 
 const activityRef = ref("");
 const displayToken = ref("");
@@ -26,7 +28,7 @@ function extractDisplayToken(): string {
   if (typeof window === "undefined") return "";
   const hash = window.location.hash;
   if (!hash.startsWith("#display=")) return "";
-  const tok = decodeURIComponent(hash.slice("#display=".length)).trim();
+  const tok = new URLSearchParams(hash.slice(1)).get("display")?.trim() ?? "";
   // Strip display token from the URL bar so it is never leaked via screenshots or history.
   // 立即从地址栏移除投影令牌片段，避免残留在历史记录或截图中。
   window.history.replaceState(null, "", window.location.pathname + window.location.search);
@@ -53,7 +55,7 @@ async function poll() {
   const res = await getPulseDisplay(
     activityRef.value,
     displayToken.value || undefined,
-    undefined,
+    checkpoint,
     ctrl.signal,
   );
   if (unmounted || ctrl.signal.aborted) return;
@@ -69,7 +71,7 @@ async function poll() {
       state.value = undefined;
       return;
     }
-    if (res.status === 401 || res.status === 403 || res.status === 404) {
+    if (res.status >= 400 && res.status < 500 && res.status !== 429) {
       terminalState.value = "denied";
       state.value = undefined;
       return;
@@ -113,8 +115,8 @@ onMounted(async () => {
     }
     activityRef.value = pub.data.id;
   }
-  await poll();
   document.addEventListener("visibilitychange", onVisibility);
+  await poll();
 });
 
 onBeforeUnmount(() => {
@@ -133,41 +135,26 @@ onBeforeUnmount(() => {
         {{ t(`activity.projection.${terminalState}`) }}
       </UiNotice>
     </UiCard>
+    <UiNotice v-else-if="offline && !state" variant="warning" role="status">{{
+      t("activity.console.offline")
+    }}</UiNotice>
     <UiCard v-else-if="state" class="pulse-projection-stage" surface="auto">
       <div class="activity-stack">
-        <div class="activity-badges">
-          <UiBadge variant="info">{{ t("activity.projection.title") }}</UiBadge>
-          <UiBadge variant="neutral">{{ state.checkpoint_title }}</UiBadge>
-          <UiBadge
-            :variant="
-              state.activity_status !== 'published'
-                ? 'neutral'
-                : state.session_status === 'open'
-                  ? 'success'
-                  : state.session_status === 'paused'
-                    ? 'warning'
-                    : 'neutral'
-            "
-          >
-            {{
-              state.activity_status !== "published"
-                ? t(`activity.status.${state.activity_status}`)
-                : t(`activity.console.session.${state.session_status}`)
-            }}
-          </UiBadge>
+        <div class="activity-heading">
+          <span class="activity-accent">{{ t("activity.projection.title") }}</span>
+          <h1>{{ state.activity_title }}</h1>
+          <strong>{{ state.checkpoint_title }}</strong>
         </div>
-
-        <h1>{{ state.activity_title }}</h1>
-        <p class="activity-meta">{{ t("activity.projection.scanHint") }}</p>
 
         <UiNotice v-if="offline" variant="warning" role="status">
           {{ t("activity.console.offline") }}
         </UiNotice>
 
-        <UiNotice v-if="state.activity_status !== 'published'" variant="info">
-          {{ t("activity.projection.ended") }}
+        <UiNotice v-else-if="state.activity_status !== 'published'" variant="info">
+          {{ t(`activity.inactive.${state.activity_status}`) }}
         </UiNotice>
         <template v-else-if="state.session_status === 'open' && state.challenge">
+          <p>{{ t("activity.projection.scanHint") }}</p>
           <p class="pulse-code-display" data-testid="projection-manual-code">
             {{ state.challenge.manual_code }}
           </p>
@@ -214,6 +201,7 @@ onBeforeUnmount(() => {
 
       <div
         v-if="
+          !offline &&
           state.activity_status === 'published' &&
           state.session_status === 'open' &&
           state.challenge

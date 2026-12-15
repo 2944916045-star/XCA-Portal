@@ -1,183 +1,139 @@
 <script setup lang="ts">
 import {
   UiAction,
-  UiBadge,
   UiButton,
   UiCard,
-  UiDialog,
   UiEmptyState,
   UiNotice,
   UiSpinner,
   UiStatCard,
 } from "@neoverse-ui/vue";
-import { computed, onMounted, ref } from "vue";
+import { onMounted, ref, watch } from "vue";
 import { NuxtLink } from "#components";
-import { getMyActivityPass, getMyPassport } from "~/features/activity/api";
-import {
-  type ActivityPass,
-  formatDateRange,
-  type PassportSummary,
-  type RegistrationStatus,
-  registrationBadgeVariant,
-} from "~/features/activity/types";
-import ActivityPassCard from "./ActivityPassCard.vue";
+import { getMyPassport } from "~/features/activity/api";
+import { activityErrorKey, formatDateRange, type PassportSummary } from "~/features/activity/types";
+import type { MessageKey } from "~/i18n";
+import ActivityPassButton from "./ActivityPassButton.vue";
 import "./activity.css";
-
-function registrationStatus(value: string | null): RegistrationStatus | undefined {
-  if (
-    value === "registered" ||
-    value === "waitlisted" ||
-    value === "cancelled" ||
-    value === "rejected"
-  ) {
-    return value;
-  }
-  return undefined;
-}
 
 const props = defineProps<{ userId: string }>();
 const { locale, t } = useSiteLocale();
-
-const loading = ref(true);
-const unavailable = ref(false);
+const error = ref<MessageKey>();
 const passport = ref<PassportSummary>();
-const passportItems = computed(() => passport.value?.items ?? []);
-const passDialog = ref(false);
-const activePass = ref<ActivityPass>();
+let sequence = 0;
 
 async function load() {
-  loading.value = true;
-  unavailable.value = false;
+  const current = ++sequence;
+  passport.value = undefined;
+  error.value = undefined;
   const res = await getMyPassport(props.userId);
-  loading.value = false;
-  if (!res.ok) {
-    unavailable.value = true;
-    return;
-  }
-  passport.value = res.data;
+  if (current !== sequence) return;
+  if (res.ok) passport.value = res.data;
+  else error.value = activityErrorKey(res.code);
 }
 
-async function openPass(activityId: string) {
-  const res = await getMyActivityPass(activityId, props.userId);
-  if (res.ok) {
-    activePass.value = res.data;
-    passDialog.value = true;
+function registrationLabel(status: string | null) {
+  if (
+    status === "registered" ||
+    status === "waitlisted" ||
+    status === "cancelled" ||
+    status === "rejected"
+  ) {
+    return t(`activity.reg.${status}`);
   }
 }
-
+watch(() => props.userId, load);
 onMounted(load);
 </script>
 
 <template>
   <section class="activity-stack" data-testid="account-activity-passport">
-    <UiCard class="activity-panel" surface="auto">
-      <div>
+    <header class="activity-toolbar">
+      <div class="activity-heading">
         <h2>{{ t("activity.passport.heading") }}</h2>
-        <p class="activity-meta">{{ t("activity.passport.subtitle") }}</p>
+        <p class="activity-muted">{{ t("activity.passport.subtitle") }}</p>
       </div>
-
-      <UiSpinner v-if="loading" :label="t('activity.loading')" />
-      <template v-else-if="unavailable || !passport">
-        <UiNotice variant="warning">{{ t("activity.unavailable") }}</UiNotice>
-        <div>
-          <UiButton variant="secondary" @click="load">{{ t("activity.retry") }}</UiButton>
-        </div>
-      </template>
-      <template v-else>
-        <div class="activity-stats-row">
-          <UiStatCard
-            :label="t('activity.passport.registered')"
-            :value="String(passport.total_registered)"
-          />
-          <UiStatCard
-            :label="t('activity.passport.upcoming')"
-            :value="String(passport.upcoming_count)"
-          />
-          <UiStatCard
-            :label="t('activity.passport.attended')"
-            :value="String(passport.total_attended)"
-          />
-          <UiStatCard
-            :label="t('activity.passport.completed')"
-            :value="String(passport.total_completed)"
-          />
-        </div>
-
-        <UiEmptyState v-if="!passportItems.length" :title="t('activity.passport.empty')">
-          <template #actions>
-            <UiAction :as="NuxtLink" to="/activities" variant="primary" size="sm">
-              {{ t("activity.passport.browse") }}
-            </UiAction>
-          </template>
-        </UiEmptyState>
-
-        <div v-else class="activity-stack">
-          <UiCard
-            v-for="item in passportItems"
-            :key="item.activity_id"
-            class="activity-panel"
-            surface="auto"
-            data-testid="passport-activity-item"
-          >
-            <div class="activity-toolbar">
-              <div class="activity-stack">
-                <div class="activity-badges">
-                  <UiBadge variant="neutral">{{ t(`activity.category.${item.category}`) }}</UiBadge>
-                  <UiBadge
-                    v-if="registrationStatus(item.registration_status)"
-                    :variant="
-                      registrationBadgeVariant(
-                        registrationStatus(item.registration_status) ?? 'registered',
-                      )
-                    "
-                  >
-                    {{
-                      t(
-                        `activity.reg.${registrationStatus(item.registration_status) ?? "registered"}`,
-                      )
-                    }}
-                  </UiBadge>
-                  <UiBadge :variant="item.completed ? 'success' : 'neutral'">
-                    {{
-                      item.completed
-                        ? t("activity.pass.completed")
-                        : t("activity.pass.inProgress", {
-                            done: item.completed_count,
-                            total: item.required_count,
-                          })
-                    }}
-                  </UiBadge>
-                </div>
-                <h3>
-                  <NuxtLink :to="`/activities/${item.activity_slug}`">{{
-                    item.activity_title
-                  }}</NuxtLink>
-                </h3>
-                <div class="activity-meta">
-                  <span>{{ formatDateRange(item.starts_at, item.ends_at, locale) }}</span>
-                  <span v-if="item.location">{{ item.location }}</span>
-                </div>
-              </div>
-              <UiButton
-                variant="secondary"
-                size="sm"
-                data-testid="passport-open-pass-btn"
-                @click="openPass(item.activity_id)"
-              >
-                {{ t("activity.viewPass") }}
-              </UiButton>
+      <UiAction :as="NuxtLink" to="/activities" variant="secondary">{{
+        t("activity.passport.browse")
+      }}</UiAction>
+    </header>
+    <template v-if="error">
+      <UiNotice variant="warning">{{ t(error) }}</UiNotice>
+      <div><UiButton variant="secondary" @click="load">{{ t("activity.retry") }}</UiButton></div>
+    </template>
+    <UiSpinner v-else-if="!passport" :label="t('activity.loading')" />
+    <template v-else>
+      <div class="activity-stats-row">
+        <UiStatCard
+          :label="t('activity.passport.registered')"
+          :value="String(passport.total_registered)"
+        />
+        <UiStatCard
+          :label="t('activity.passport.upcoming')"
+          :value="String(passport.upcoming_count)"
+        />
+        <UiStatCard
+          :label="t('activity.passport.attended')"
+          :value="String(passport.total_attended)"
+        />
+        <UiStatCard
+          :label="t('activity.passport.completed')"
+          :value="String(passport.total_completed)"
+        />
+      </div>
+      <UiEmptyState v-if="!passport.items.length" :title="t('activity.passport.empty')" />
+      <UiCard
+        v-for="item in passport.items"
+        :key="item.activity_id"
+        class="activity-panel"
+        surface="auto"
+        data-testid="passport-activity-item"
+      >
+        <div class="activity-toolbar">
+          <div class="activity-heading">
+            <div class="activity-meta">
+              <span>{{ t(`activity.category.${item.category}`) }}</span>
+              <span v-if="item.registration_status">{{
+                registrationLabel(item.registration_status)
+              }}</span>
+              <span v-if="item.activity_status !== 'published'">{{
+                t(`activity.status.${item.activity_status}`)
+              }}</span>
             </div>
-          </UiCard>
+            <h3>
+              <NuxtLink :to="`/activities/${item.activity_slug}`">{{
+                item.activity_title
+              }}</NuxtLink>
+            </h3>
+            <div class="activity-meta">
+              <span>{{ formatDateRange(item.starts_at, item.ends_at, locale) }}</span>
+              <span v-if="item.format !== 'online' && item.location">{{ item.location }}</span>
+            </div>
+            <strong v-if="item.waitlist_position">{{
+              t("activity.waitlistPosition", { position: item.waitlist_position })
+            }}</strong>
+            <strong
+              v-else-if="
+                item.required_count > 0 &&
+                (item.completed_count || item.registration_status === 'registered')
+              "
+              >{{
+                item.completed
+                  ? t("activity.pass.completed")
+                  : t("activity.pass.inProgress", {
+                      done: item.completed_count,
+                      total: item.required_count,
+                    })
+              }}</strong
+            >
+          </div>
+          <ActivityPassButton
+            :actor-id="userId"
+            :activity-id="item.activity_id"
+            test-id="passport-open-pass-btn"
+          />
         </div>
-      </template>
-    </UiCard>
-
-    <UiDialog
-      :open="passDialog"
-      :title="t('activity.pass.title')"
-      @update:open="passDialog = $event"
-    >
-      <ActivityPassCard v-if="activePass" :pass="activePass" />
-    </UiDialog>
+      </UiCard>
+    </template>
   </section>
 </template>
