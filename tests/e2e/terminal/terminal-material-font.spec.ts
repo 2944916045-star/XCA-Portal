@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import zh from "../../../app/i18n/locales/zh-CN.json" with { type: "json" };
-import { useBriefEntry } from "../support/entry";
+import { acknowledgePreview, useBriefEntry } from "../support/entry";
 
 test.beforeEach(async ({ page }) => {
   await useBriefEntry(page);
@@ -20,6 +20,7 @@ test("terminal font uses the shared Maple role for Chinese, Latin and command te
   browser,
 }) => {
   const context = await browser.newContext();
+  await acknowledgePreview({ context });
   const page = await context.newPage();
   try {
     const regular = page.waitForResponse(
@@ -80,6 +81,7 @@ for (const localFonts of [true, false]) {
     browser,
   }) => {
     const context = await browser.newContext();
+    await acknowledgePreview({ context });
     const page = await context.newPage();
     const italicRequests: string[] = [];
     page.on("request", (request) => {

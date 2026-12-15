@@ -1,6 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
 import heroSubtitles from "../../../app/data/hero-subtitles.json" with { type: "json" };
-import { useBriefEntry } from "../support/entry";
+import { acknowledgePreview, useBriefEntry } from "../support/entry";
+
+test.beforeEach(acknowledgePreview);
 
 const wordmark = "XCA Portal";
 const firstSubtitle = heroSubtitles["zh-CN"][0];

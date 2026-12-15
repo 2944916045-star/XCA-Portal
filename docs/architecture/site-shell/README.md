@@ -17,11 +17,14 @@ Status: adopted
 
 导航和终端跳转使用同一份路由配置。路由和数据调整时同步更新此表。
 
+每次打开或刷新使用默认布局的页面时，门户显示预览说明，提供学社群反馈提示和 GitHub Issue 入口。首页在入场结束或跳过后显示。关闭后，站内切页和重播入场不重复显示。
+
 ## 源码职责
 
 | 位置 | 职责 |
 | --- | --- |
 | [default.vue](../../../app/layouts/default.vue) | 页顶、页面容器与页脚组合 |
+| [SitePreviewNotice.vue](../../../app/components/site/SitePreviewNotice.vue) | 门户预览说明与问题反馈入口 |
 | [about.vue](../../../app/pages/about.vue)、[AboutSection.vue](../../../app/components/about/AboutSection.vue) | 按语言查询 Markdown、设置 SEO，组合玻璃卡片与主题横幅；查询失败时在站点外壳内呈现降级状态，保留导航 |
 | [privacy.vue](../../../app/pages/privacy.vue)、[terms.vue](../../../app/pages/terms.vue)、[useLegalDocument.ts](../../../app/composables/useLegalDocument.ts) | 组合法律文本路由，按语言查询 Markdown、设置 SEO 与 404 |
 | [LegalDocument.vue](../../../app/components/legal/LegalDocument.vue) | 法律文本标题、修订日期、状态提示、加载骨架与 Markdown 正文 |

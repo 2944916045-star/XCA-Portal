@@ -1,4 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
+import { acknowledgePreview } from "../support/entry";
+
+test.beforeEach(acknowledgePreview);
 
 /**
  * Exercise the fallback independently of browsers with native page captures.
@@ -513,6 +516,7 @@ test("phone dock keeps readable touch targets without an inner scrollbar", async
     hasTouch: true,
     isMobile: true,
   });
+  await acknowledgePreview({ context });
   const page = await context.newPage();
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(`${baseURL}/about`, { waitUntil: "domcontentloaded" });

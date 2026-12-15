@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { acknowledgePreview } from "../support/entry";
 
 test.beforeEach(async ({ page }) => {
+  await acknowledgePreview({ context: page.context() });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.locator("#xca-command-input")).toBeEditable();

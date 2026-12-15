@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { acknowledgePreview } from "../support/entry";
+
+test.beforeEach(acknowledgePreview);
 
 test("server-rendered markup hides the native document scrollbar before hydration", async ({
   page,

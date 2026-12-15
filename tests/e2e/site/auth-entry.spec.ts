@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 import type { components } from "../../../backend/api/openapi.generated";
+import { acknowledgePreview } from "../support/entry";
+
+test.beforeEach(acknowledgePreview);
 
 const auth = "/api/v1/auth";
 

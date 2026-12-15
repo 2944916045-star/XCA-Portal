@@ -1,5 +1,6 @@
 import { type BrowserContext, expect, type Page } from "@playwright/test";
 import type { components } from "../../../backend/api/openapi.generated";
+import { acknowledgePreview } from "./entry";
 
 type AccountCenter = components["schemas"]["AccountCenter"];
 type ProfileUpdate = components["schemas"]["AccountProfileInput"];
@@ -171,6 +172,7 @@ async function mockAccount(context: BrowserContext, fixture: FixtureState) {
 }
 
 export async function installAccountFixture(context: BrowserContext) {
+  await acknowledgePreview({ context });
   const fixture = createState();
   await mockAuthentication(context, fixture);
   await mockAccount(context, fixture);

@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { acknowledgePreview } from "../support/entry";
 import { SCENE_TIMEOUT, SETTLE_TIMEOUT } from "../support/timing";
+
+test.beforeEach(acknowledgePreview);
 
 test("an older session marker does not suppress first entry and refresh uses brief entry", async ({
   page,

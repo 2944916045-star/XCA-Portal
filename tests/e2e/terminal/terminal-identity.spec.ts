@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { acknowledgePreview } from "../support/entry";
+
+test.beforeEach(acknowledgePreview);
 
 test("whoami reuses a fresh identity but respects sign-out from another tab", async ({ page }) => {
   let checks = 0;

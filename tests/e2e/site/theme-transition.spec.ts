@@ -1,7 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
 import zh from "../../../app/i18n/locales/zh-CN.json" with { type: "json" };
+import { acknowledgePreview } from "../support/entry";
 import { sampleRegionBrightness } from "../support/paint";
 import { setThemePreference } from "../support/preferences";
+
+test.beforeEach(acknowledgePreview);
 
 /**
  * Record every theme capture together with the snapshot scope it chose.

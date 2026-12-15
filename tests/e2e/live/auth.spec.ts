@@ -1,4 +1,7 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
+import { acknowledgePreview } from "../support/entry";
+
+test.beforeEach(acknowledgePreview);
 
 const origin = "http://127.0.0.1:4102";
 
