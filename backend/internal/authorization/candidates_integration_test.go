@@ -35,7 +35,7 @@ func TestRBACCandidatesEligibilityAndLiteralSearch(t *testing.T) {
 	_, err = f.op("revoke", "", old.ID, "")
 	check(t, err, nil)
 	other, _ := f.user(t, "namexmember", true)
-	_, err = f.op("grant", other, "", az.AccessAdmin)
+	_, err = f.op("grant", other, "", az.ActivityAdmin)
 	check(t, err, nil)
 	name := strings.Repeat("界", 64)
 	_, err = f.db.Exec(f.ctx, `UPDATE users SET display_name=$2 WHERE id=$1`, other, name)

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,11 +15,14 @@ import (
 )
 
 const (
-	InvitationCreatePurpose = "invitation_create"
-	InvitationRevokePurpose = "invitation_revoke"
+	InvitationCreatePurpose    = "invitation_create"
+	InvitationRevokePurpose    = "invitation_revoke"
+	invitationFullAdminPurpose = "invitation_full_admin"
 )
 
 type InvitationDraft struct {
+	invitation.Preset
+	RolePreset                                       InvitationRolePreset
 	Email, LoginName, DisplayName, RequestID, Reason string
 	TTLUS                                            int64
 }
@@ -36,20 +40,22 @@ type InvitationCreated struct {
 // 只有通过 D1 校验的数据才参与证明绑定或写入邀请。
 type InvitationTarget interface {
 	Permission() Permission
-	Purpose() string
 	prepare() (invitationDecision, error)
 }
 
+type InvitationIntent struct {
+	Purpose string
+	Binding string
+}
+
 type invitationDecision struct {
-	input               invitation.CreateInput
-	batch               []invitation.BatchEntry
-	id, reason, binding string
+	input                        invitation.CreateInput
+	batch                        []invitation.BatchEntry
+	id, reason, binding, purpose string
 }
 
 func (InvitationDraft) Permission() Permission      { return InvitationCreate }
-func (InvitationDraft) Purpose() string             { return InvitationCreatePurpose }
 func (InvitationRevocation) Permission() Permission { return InvitationRevoke }
-func (InvitationRevocation) Purpose() string        { return InvitationRevokePurpose }
 
 // No validated field accepts a NUL, so embedded punctuation cannot change field boundaries.
 // 各字段均拒绝空字符，输入中的标点不会改变字段边界。
@@ -64,13 +70,31 @@ func (draft InvitationDraft) prepare() (invitationDecision, error) {
 	if !valid || !ok || draft.TTLUS < invitation.MinTTL.Microseconds() || draft.TTLUS > invitation.MaxTTL.Microseconds() {
 		return invitationDecision{}, ErrInvalid
 	}
-	input, err := invitation.NormalizeCreate(invitation.CreateInput{Email: draft.Email, LoginName: draft.LoginName,
+	if len(draft.Roles) != 0 {
+		return invitationDecision{}, ErrInvalid
+	}
+	roles, err := draft.RolePreset.expand()
+	if err != nil {
+		return invitationDecision{}, err
+	}
+	draft.Roles = roles
+	input, err := invitation.NormalizeCreate(invitation.CreateInput{Preset: draft.Preset, Email: draft.Email, LoginName: draft.LoginName,
 		DisplayName: draft.DisplayName, TTL: time.Duration(draft.TTLUS) * time.Microsecond})
 	if err != nil {
 		return invitationDecision{}, ErrInvalid
 	}
-	return invitationDecision{id: id, input: input, reason: reason, binding: invitationDigest(draft.Purpose(),
-		id, input.Email, input.LoginName, input.DisplayName, strconv.FormatInt(draft.TTLUS, 10), reason)}, nil
+	// A proof consumer must not be able to change a decision through the caller's slice.
+	// 证明消费期间，不能经由调用方持有的切片改变已确认的决定。
+	if len(input.DepartmentSlugs) > 0 && slices.IsSorted(draft.DepartmentSlugs) {
+		input.DepartmentSlugs = slices.Clone(input.DepartmentSlugs)
+	}
+	purpose := InvitationCreatePurpose
+	if slices.Contains(input.Roles, string(AccessAdmin)) {
+		purpose = invitationFullAdminPurpose
+	}
+	return invitationDecision{id: id, input: input, reason: reason, purpose: purpose, binding: invitationDigest(InvitationCreatePurpose,
+		id, input.Email, input.LoginName, input.DisplayName, strconv.FormatInt(draft.TTLUS, 10), reason,
+		string(input.AccountType), strings.Join(input.DepartmentSlugs, ","), strings.Join(input.Roles, ","))}, nil
 }
 
 func (revocation InvitationRevocation) prepare() (invitationDecision, error) {
@@ -79,30 +103,20 @@ func (revocation InvitationRevocation) prepare() (invitationDecision, error) {
 	if !valid || !ok {
 		return invitationDecision{}, ErrInvalid
 	}
-	return invitationDecision{id: id, reason: reason, binding: invitationDigest(revocation.Purpose(), id, reason)}, nil
+	return invitationDecision{id: id, reason: reason, purpose: InvitationRevokePurpose, binding: invitationDigest(InvitationRevokePurpose, id, reason)}, nil
 }
 
-func (d domainRead) InvitationBinding(target InvitationTarget) (string, error) {
+func (d domainRead) InvitationBinding(target InvitationTarget) (InvitationIntent, error) {
 	var decision invitationDecision
 	err := d.lease.read(target.Permission(), func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		decision, err = target.prepare()
-		if err != nil || target.Permission() != InvitationRevoke {
+		if err != nil {
 			return err
 		}
-		var active bool
-		err = tx.QueryRow(ctx, `SELECT active_slot AND expires_at > statement_timestamp() FROM invitations WHERE id=$1`, decision.id).Scan(&active)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			return invitation.ErrNotFound
-		case err != nil:
-			return ErrUnavailable
-		case !active:
-			return invitation.ErrNotRevocable
-		}
-		return nil
+		return decision.bindApproval(ctx, tx, d.lease.actor, false)
 	})
-	return committed(decision.binding, err)
+	return committed(InvitationIntent{Purpose: decision.purpose, Binding: decision.binding}, err)
 }
 
 func (d domainWrite) changeInvitation(target InvitationTarget, proof string, change func(context.Context, pgx.Tx, invitationDecision) error) error {
@@ -111,7 +125,10 @@ func (d domainWrite) changeInvitation(target InvitationTarget, proof string, cha
 		if err != nil {
 			return err
 		}
-		if err = d.lease.confirm(proof, target.Purpose(), decision.binding, decision.reason); err != nil {
+		if err = decision.bindApproval(ctx, tx, d.lease.actor, true); err != nil {
+			return err
+		}
+		if err = d.lease.confirm(proof, decision.purpose, decision.binding, decision.reason); err != nil {
 			return err
 		}
 		err = change(ctx, tx, decision)
@@ -142,6 +159,6 @@ func (d domainWrite) CreateInvitation(draft InvitationDraft, proof string) (Invi
 
 func (d domainWrite) RevokeInvitation(revocation InvitationRevocation, proof string) error {
 	return d.changeInvitation(revocation, proof, func(ctx context.Context, tx pgx.Tx, decision invitationDecision) error {
-		return invitation.RevokeInTx(ctx, tx, decision.id)
+		return invitation.RevokeInTx(ctx, tx, decision.id, decision.input.Roles)
 	})
 }

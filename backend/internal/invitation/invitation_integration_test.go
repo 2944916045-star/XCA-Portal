@@ -280,7 +280,7 @@ func TestConcurrentRevocationAndExpiry(t *testing.T) {
 			}
 			defer tx.Rollback(context.Background())
 			if first == "revoked" {
-				err = invitation.RevokeInTx(ctx, tx, item.ID)
+				err = invitation.RevokeInTx(ctx, tx, item.ID, nil)
 			} else {
 				_, err = tx.Exec(ctx, `SELECT id FROM invitations WHERE id = $1 FOR UPDATE`, item.ID)
 			}

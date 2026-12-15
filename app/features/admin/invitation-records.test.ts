@@ -6,8 +6,10 @@ import {
   captureCreation,
   captureRevocation,
   type InvitationDraft,
+  invitationScope,
   parseRecipients,
 } from "./invitation-intent";
+import { type InvitationPreset, portalPreset, validPreset } from "./invitation-preset";
 import {
   type Invitation,
   invitationDetail,
@@ -21,6 +23,7 @@ const draft: InvitationDraft = {
   email: "  A.Test+Invite@Example.INVALID ",
   login: " Invited_Member-1 ",
   display: "  New member ",
+  preset: portalPreset(),
   ttl: "168",
   unit: "hours",
   reason: "  Approved  ",
@@ -32,6 +35,9 @@ test("review binds normalized identifiers, Unicode display name, exact lifetime 
     email: "a.test+invite@example.invalid",
     login_name: "invited_member-1",
     display_name: "New member",
+    account_type: "portal",
+    department_slugs: [],
+    role_preset: "none",
     ttl_us: 604800000000,
     reason: "Approved",
   });
@@ -44,6 +50,134 @@ test("review binds normalized identifiers, Unicode display name, exact lifetime 
   ] as const) {
     expect(captureCreation(actor, { ...draft, ttl, unit })?.target.ttl_us).toBe(expected);
   }
+});
+
+test("membership approval is normalized, immutable and bound to a fresh single review", () => {
+  const preset: InvitationPreset = {
+    account_type: "member",
+    department_slugs: ["networks", "ai", "hardware", "events"],
+    role_preset: "none",
+  };
+  const first = captureCreation(actor, { ...draft, preset });
+  expect(first?.target.department_slugs).toEqual(["ai", "events", "hardware", "networks"]);
+  expect(Object.isFrozen(first?.target.department_slugs)).toBe(true);
+  preset.department_slugs.length = 0;
+  const second = captureCreation(actor, { ...draft, preset });
+  expect(second?.target).toMatchObject({ account_type: "member", department_slugs: [] });
+  expect(second?.target.request_id).not.toBe(first?.target.request_id);
+  expect(first?.target.department_slugs).toHaveLength(4);
+  for (const invalid of [
+    { ...portalPreset(), department_slugs: ["ai"] },
+    { ...portalPreset(), role_preset: "membership_admin" },
+    { ...portalPreset(), role_preset: "full_admin" },
+    { ...preset, department_slugs: ["ai", "ai"] },
+  ] satisfies InvitationPreset[]) {
+    expect(captureCreation(actor, { ...draft, preset: invalid })).toBeUndefined();
+    expect(captureBatch(actor, draft, [{ ...draft, preset: invalid }])).toBeUndefined();
+  }
+});
+
+test("editable rows inherit current defaults unless explicitly set to portal or no departments", () => {
+  const preset: InvitationPreset = {
+    account_type: "member",
+    department_slugs: ["hardware", "ai"],
+    role_preset: "operations_admin",
+  };
+  const settings = { ...draft, preset };
+  const pasted = "a@b.c,a,A\n\nb@b.c,b,B\nc@b.c,c,C";
+  const batch = captureBatch(actor, settings, pasted);
+  expect(batch?.target.recipients[1]).toMatchObject({
+    account_type: "member",
+    department_slugs: ["ai", "hardware"],
+    role_preset: "operations_admin",
+  });
+  const rows = parseRecipients(pasted, preset).inputs;
+  const [first, second, third] = rows;
+  if (!first || !second || !third) throw new Error("Expected editable rows");
+  second.preset = portalPreset();
+  third.preset = { account_type: "member", department_slugs: [], role_preset: "none" };
+  const reviewed = captureBatch(actor, settings, rows);
+  if (!reviewed) throw new Error("Expected a mixed batch");
+  expect(reviewed.lines).toEqual([1, 2, 3]);
+  expect(
+    reviewed.target.recipients.map((r) => [r.account_type, r.department_slugs, r.role_preset]),
+  ).toEqual([
+    ["member", ["ai", "hardware"], "operations_admin"],
+    ["portal", [], "none"],
+    ["member", [], "none"],
+  ]);
+  expect(reviewed.target.recipients.every((r) => Object.isFrozen(r.department_slugs))).toBe(true);
+  first.display = "New A";
+  preset.role_preset = "activity_admin";
+  third.preset.role_preset = "full_admin";
+  preset.department_slugs.push("events");
+  third.preset.department_slugs.push("networks");
+  const changed = captureBatch(actor, settings, rows);
+  expect(changed?.target.recipients[0]).toMatchObject({
+    display_name: "New A",
+    role_preset: "activity_admin",
+    department_slugs: ["ai", "events", "hardware"],
+  });
+  expect(changed?.target.recipients[2]?.department_slugs).toEqual(["networks"]);
+  if (!changed) throw new Error("Expected a new review");
+  expect(invitationScope(changed)).toBe("full");
+  expect(invitationScope(reviewed)).toBe("managed");
+  expect(reviewed.target.recipients[0]?.role_preset).toBe("operations_admin");
+  expect(reviewed.target.recipients[2]?.role_preset).toBe("none");
+  expect(reviewed.target.recipients[0]?.department_slugs).toEqual(["ai", "hardware"]);
+  expect(reviewed.target.recipients[2]?.department_slugs).toEqual([]);
+  const ids = reviewed.target.recipients.map((r) => r.request_id);
+  expect(changed?.target.recipients.some((r) => ids.includes(r.request_id))).toBe(false);
+});
+
+test("a pasted batch with a privileged default reviews only the resolved rows", () => {
+  const preset: InvitationPreset = {
+    account_type: "member",
+    department_slugs: ["ai"],
+    role_preset: "full_admin",
+  };
+  const settings = { ...draft, preset };
+  const text = "a@b.c,a,A\n\nb@b.c,b,B";
+  const direct = captureBatch(actor, settings, text);
+  if (!direct) throw new Error("Expected a full batch");
+  expect(direct.lines).toEqual([1, 3]);
+  expect(invitationScope(direct)).toBe("full");
+  const editable = parseRecipients(text, preset).inputs;
+  for (const row of editable) row.preset = portalPreset();
+  const overridden = captureBatch(actor, settings, editable);
+  if (!overridden) throw new Error("Expected an ordinary batch");
+  expect(invitationScope(overridden)).toBe("none");
+  expect(direct.target.recipients.map((row) => row.role_preset)).toEqual([
+    "full_admin",
+    "full_admin",
+  ]);
+  expect(parseRecipients("a@b.c,a,A,full_admin", preset).issues).toEqual([
+    { line: 1, problem: "columns" },
+  ]);
+  for (const invalid of ["access_admin", "full", "none ", "", null, ["activity_admin"], undefined])
+    expect(validPreset("member", [], invalid)).toBe(false);
+});
+
+test("structured validation identifies every bad field on its current row and never truncates", () => {
+  const rows = [
+    { email: "a@b.c", login: "person", display: "First" },
+    { email: " A@B.C ", login: "PERSON", display: "" },
+  ];
+  expect(parseRecipients(rows).issues).toEqual([
+    { line: 2, problem: "duplicateEmail" },
+    { line: 2, problem: "duplicateLogin" },
+    { line: 2, problem: "display" },
+  ]);
+  rows.shift();
+  expect(parseRecipients(rows).issues).toEqual([{ line: 1, problem: "display" }]);
+  const people = Array.from({ length: 21 }, (_, i) => ({
+    email: `m${i}@b.c`,
+    login: `m${i}`,
+    display: "Member",
+  }));
+  expect(captureBatch(actor, draft, [])).toBeUndefined();
+  expect(captureBatch(actor, draft, people)).toBeUndefined();
+  expect(captureBatch(actor, draft, people.slice(1))?.target.recipients).toHaveLength(20);
 });
 
 test("pasted spreadsheet and comma-separated rows keep original lines and share the reviewed settings", () => {
@@ -121,6 +255,9 @@ const row: Invitation = {
   id,
   login_name: "example",
   masked_email: "e…@example.invalid",
+  account_type: "portal",
+  department_slugs: [],
+  roles: [],
   status: "active",
   created_at: "2026-09-01T00:00:00Z",
   expires_at: "2026-09-08T00:00:00Z",
@@ -170,6 +307,46 @@ test("legacy records keep missing attribution and a used invitation can link its
   expect(invitationDetail({ ...legacy, revoked_at: row.created_at }, id)).toBeUndefined();
 });
 
+test("invitation reads require complete canonical role sets and never infer grants for a portal", () => {
+  const member: Invitation = { ...row, account_type: "member", department_slugs: ["ai", "events"] };
+  expect(invitationDetail(member, id)).toEqual(member);
+  for (const roles of [
+    ["membership_admin"],
+    ["activity_admin"],
+    ["activity_admin", "membership_admin"],
+    ["access_admin", "activity_admin", "membership_admin"],
+  ] satisfies Invitation["roles"][]) {
+    const record = { ...member, roles };
+    expect(invitationDetail(record, id)).toEqual(record);
+    expect(invitationDetail({ ...row, roles }, id)).toBeUndefined();
+    expect(
+      recoveredInvitation({ ...page, invitations: [record] }, actor)?.invitations[0]?.roles,
+    ).toEqual(roles);
+  }
+  for (const fields of [
+    { account_type: undefined },
+    { account_type: "membership_admin" },
+    { account_type: "portal" },
+    { department_slugs: null },
+    { department_slugs: ["ai", "ai"] },
+    { department_slugs: ["hardware", "events"] },
+    { department_slugs: ["other"] },
+    { roles: ["access_admin"] },
+    { roles: null },
+    { roles: undefined },
+    { roles: ["operations_admin"] },
+    { roles: ["activity_admin", "activity_admin"] },
+    { roles: ["access_admin", "membership_admin"] },
+    { roles: ["access_admin", "activity_admin"] },
+    { roles: ["membership_admin", "activity_admin"] },
+    { roles: ["membership_admin", "activity_admin", "access_admin"] },
+    { role_preset: "none" },
+    { approval_access_id: actor },
+  ]) {
+    expect(invitationDetail({ ...member, ...fields }, id)).toBeUndefined();
+  }
+});
+
 test("directory reads are masked and scoped to the selected invitation or own request", () => {
   expect(invitationDetail(row, id)).toEqual(row);
   expect(invitationDetail(row, actor)).toBeUndefined();
@@ -190,6 +367,31 @@ test("directory reads are masked and scoped to the selected invitation or own re
   expect(recoveredInvitation(page, actor, 2)).toBeUndefined();
   expect(
     recoveredInvitation({ ...page, invitations: [row, { ...second, creator_id: id }] }, actor, 2),
+  ).toBeUndefined();
+});
+
+test("revocation keeps the exact original settings even if the selected record later changes", () => {
+  const source: Invitation = {
+    ...row,
+    account_type: "member",
+    department_slugs: ["ai"],
+    roles: ["access_admin", "activity_admin", "membership_admin"],
+  };
+  const intent = captureRevocation(actor, source, "Replace");
+  if (!intent) throw new Error("Expected a revocation");
+  source.roles.length = 0;
+  source.department_slugs.length = 0;
+  expect(invitationScope(intent)).toBe("full");
+  expect(intent.preset).toEqual({
+    account_type: "member",
+    department_slugs: ["ai"],
+    role_preset: "full_admin",
+  });
+  expect(Object.isFrozen(intent.preset)).toBe(true);
+  expect(Object.isFrozen(intent.preset.department_slugs)).toBe(true);
+  expect(intent.target).toEqual({ invitation_id: id, reason: "Replace" });
+  expect(
+    captureRevocation(actor, { ...source, roles: ["access_admin"] }, "Replace"),
   ).toBeUndefined();
 });
 

@@ -170,6 +170,29 @@ func TestActivityHTTPAPIOriginNoStoreAndProjectionIsolation(t *testing.T) {
 	if err := json.Unmarshal(created.Body.Bytes(), &detail); err != nil || detail.ID == "" || len(detail.Checkpoints) != 1 {
 		t.Fatalf("decode created activity: %v body=%s", err, created.Body.String())
 	}
+	checkpoints := "/api/v1/admin/activities/" + detail.ID + "/checkpoints"
+	checkpoint := map[string]any{
+		"kind": "checkpoint", "title": "Workshop", "allow_qr": true, "allow_code": true, "grace_seconds": 30,
+	}
+	added := doReq(http.MethodPost, checkpoints, adminTok, cfg.PublicOrigin, checkpoint, nil)
+	if added.Code != http.StatusCreated || !strings.Contains(added.Body.String(), `"rotation_seconds":30`) {
+		t.Fatalf("create checkpoint with omitted interval: %d %s", added.Code, added.Body.String())
+	}
+	for _, invalid := range []any{nil, 0, 7, 8.5, "8", 121} {
+		checkpoint["rotation_seconds"] = invalid
+		bad := doReq(http.MethodPost, checkpoints, adminTok, cfg.PublicOrigin, checkpoint, nil)
+		if bad.Code != http.StatusBadRequest || !strings.Contains(bad.Body.String(), `"invalid_request"`) {
+			t.Fatalf("rotation_seconds=%#v: expected invalid_request, got %d %s", invalid, bad.Code, bad.Body.String())
+		}
+	}
+	checkpoint["kind"] = "check_in"
+	checkpoint["require_registration"] = true
+	checkpoint["rotation_seconds"] = 8
+	updated := doReq(http.MethodPut, checkpoints+"/"+detail.Checkpoints[0].ID, adminTok, cfg.PublicOrigin, checkpoint, nil)
+	if updated.Code != http.StatusOK || !strings.Contains(updated.Body.String(), `"rotation_seconds":8`) {
+		t.Fatalf("update checkpoint interval: %d %s", updated.Code, updated.Body.String())
+	}
+
 	pub := doReq(http.MethodPost, "/api/v1/admin/activities/"+detail.ID+"/publish", adminTok, cfg.PublicOrigin, map[string]any{"version": detail.Version}, nil)
 	if pub.Code != http.StatusOK {
 		t.Fatalf("publish failed: %d %s", pub.Code, pub.Body.String())
@@ -199,6 +222,21 @@ func TestActivityHTTPAPIOriginNoStoreAndProjectionIsolation(t *testing.T) {
 	})
 	if display.Code != http.StatusOK || strings.Contains(display.Body.String(), "http-member") || strings.Contains(display.Body.String(), "@example.invalid") {
 		t.Fatalf("projection display failed or leaked PII: %d %s", display.Code, display.Body.String())
+	}
+	var projection struct {
+		Challenge struct {
+			RotationSeconds int       `json:"rotation_seconds"`
+			IssuedAt        time.Time `json:"issued_at"`
+			ExpiresAt       time.Time `json:"expires_at"`
+			GraceUntil      time.Time `json:"grace_until"`
+		} `json:"challenge"`
+	}
+	if err := json.Unmarshal(display.Body.Bytes(), &projection); err != nil {
+		t.Fatal(err)
+	}
+	ch := projection.Challenge
+	if ch.RotationSeconds != 8 || ch.ExpiresAt.Sub(ch.IssuedAt) != 8*time.Second || ch.GraceUntil.Sub(ch.ExpiresAt) != 30*time.Second {
+		t.Fatalf("unexpected projection challenge timing: %+v", ch)
 	}
 	// Display token alone must NEVER grant management control.
 	// 仅持投影令牌绝不能调用任何签到控制接口。

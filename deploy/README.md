@@ -4,6 +4,8 @@
 
 正式门户使用 `portal.xcac.net`，由 EdgeOne Makers 同源代理至 `api.xcac.net`。`xca.shenshijun.space` 是过渡域名，正式 HTTPS 验收后再配置永久重定向。涉及实际云服务器、DNS、既有 PostgreSQL 配置、宝塔 Nginx 或真实凭据的操作，须先完成变更评审与授权。
 
+正式 v11 至 v13 升至 v14、升级前只读核对与受控恢复、首个账户激活、全局管理员初始化及角色组授权见 [D4.2 正式环境操作手册](RUNBOOK-D4.2.md)。下列预览示例不替代正式环境的停写、备份和版本核对。`up` 会执行全部待用迁移，不能用于探测升级条件。
+
 ## 服务器受控目录规范
 
 仓库内的 `deploy/` 仅存放无敏感信息的模板与工具，运行期密钥与证书存放在服务器仓库外目录：
@@ -14,7 +16,8 @@
 | `/etc/xca/api-staging.migrate.env` | 可选：拆分存放的 `MIGRATE_DATABASE_URL` | `0600`，仅发布阶段传入 |
 | `/etc/xca/api-staging.oidc-ops.env` | OIDC 运维专用 `XCACTL_DATABASE_URL` | `0600`，仅运行 `xcactl oidc` 时传入 |
 | `/etc/xca/api-staging.proxy.env` | EdgeOne Nitro 与 Nginx 共享的 `NUXT_BACKEND_PROXY_SECRET` | `0600`，不传入 Go 容器 |
-| `/etc/xca/api-production.env` | 正式环境预留配置 | `0600`，暂不启动 |
+| `/etc/xca/api-production.env` | 正式环境运行与部署变量 | `0600`，仅部署用户可读 |
+| `/etc/xca/api-production.migrate.env` | 正式环境 `MIGRATE_DATABASE_URL` | `0600`，仅供受控部署入口读取 |
 | `/etc/xca/pki/ca-private/ca.key` | 私有 CA 私钥（离线保存） | `0600`，**严禁挂载到容器** |
 | `/etc/xca/pki/ca/postgres-ca.crt` | 私有 CA 公开证书（挂载至 Go 容器 `/etc/xca/certs/postgres-ca.crt:ro`） | `0644` |
 | `/etc/xca/pki/postgres-tls/` | PostgreSQL 服务端证书 `server.crt`、`server.key` 与 `pg_hba.conf` | 目录 `0750`，`server.key` `0600` 属主 UID `999` |
@@ -111,12 +114,13 @@ node deploy/scripts/deploy.mjs up --config-file /etc/xca/api-staging.env --migra
 # 在容器内直接验证实际 Go pgx TLS 1.3 与 PQC 密钥交换协商
 node deploy/scripts/deploy.mjs verify-tls --config-file /etc/xca/api-staging.env --migrate-file /etc/xca/api-staging.migrate.env --require-tls13 --require-pqc-kex
 
-# 状态、日志、邀请管理与版本回滚
+# 状态、日志与普通门户账户邀请
 node deploy/scripts/deploy.mjs status --config-file /etc/xca/api-staging.env --migrate-file /etc/xca/api-staging.migrate.env
 node deploy/scripts/deploy.mjs logs --config-file /etc/xca/api-staging.env --migrate-file /etc/xca/api-staging.migrate.env --tail 100
 node deploy/scripts/deploy.mjs xcactl --config-file /etc/xca/api-staging.env --migrate-file /etc/xca/api-staging.migrate.env -- create --allow-production --email member@example.com --login member-name --display-name Member --ttl 168h --operator shift-a --reason "Approved application"
-node deploy/scripts/deploy.mjs rollback --config-file /etc/xca/api-staging.env --migrate-file /etc/xca/api-staging.migrate.env --image ghcr.io/xaufe-ca/xca-portal-backend@sha256:<previous>
 ```
+
+`rollback` 只切换镜像，不回退数据库。停写并确认目标镜像兼容现有结构、个人资料与验证码用途、签到换码间隔、全部邀请与授权规则后才可执行。不得直接切回旧版，见 [升级与恢复限制](RUNBOOK-D4.2.md#故障与恢复)。
 
 ## 5. 宝塔 Nginx 与 EdgeOne Makers 配置
 

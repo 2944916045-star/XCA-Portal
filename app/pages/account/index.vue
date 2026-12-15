@@ -31,6 +31,9 @@ const {
   refreshing,
   saving,
   notice,
+  codes,
+  verification,
+  requestCode,
   validationShown,
   writesReady,
   retry,
@@ -118,6 +121,9 @@ onBeforeUnmount(() => {
       <AccountProfileForm
         v-else-if="selected === 'profile'"
         :profile="draft"
+        :codes="codes"
+        :verification="verification"
+        @request-code="requestCode"
         :dirty="dirty"
         :saving="saving"
         :writes-ready="writesReady"

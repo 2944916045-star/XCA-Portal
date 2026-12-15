@@ -7,8 +7,8 @@
   },
   "exceptions": {
     "backend/api/openapi.generated.ts": {
-      "ceiling": 5982,
-      "reason": "2026-12-15: OpenAPI emits one portal contract including batch invitation creation and reconciliation and the gallery submission and review API. The ceiling matches the generated file's exact length."
+      "ceiling": 6216,
+      "reason": "2026-12-16: OpenAPI generates a single portal contract for role bundles, invitation roles, verified profile changes and gallery submission and review. Its exact length follows the schema and cannot be split by hand."
     },
     "app/features/intro/rendering/auditorium/intro-auditorium-pass.ts:createAuditoriumPass#1": {
       "ceiling": 106,

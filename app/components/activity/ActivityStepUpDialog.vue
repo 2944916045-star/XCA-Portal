@@ -78,10 +78,14 @@ async function submit() {
             v-bind="controlAttrs"
             id="activity-stepup-reason"
             v-model="reason"
+            maxlength="240"
             data-testid="activity-stepup-reason"
           />
         </template>
       </UiField>
+      <p v-if="reason && !valid" role="alert" class="activity-muted">
+        {{ t("activity.admin.invalidReason") }}
+      </p>
       <UiField control-id="activity-stepup-method" :label="t('adminRoles.method')">
         <UiRadioGroup
           :model-value="method"

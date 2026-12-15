@@ -23,6 +23,7 @@ const (
 	MinePath        = "/api/v1/account/permissions"
 	CatalogPath     = "/api/v1/rbac/roles"
 	AssignmentsPath = "/api/v1/rbac/assignments"
+	BundlePath      = AssignmentsPath + "/bundle"
 	OptionsPath     = "/api/v1/rbac/step-up/options"
 	VerifyPath      = "/api/v1/rbac/step-up/verify"
 )
@@ -164,7 +165,7 @@ func allowed(path string) string {
 		return "GET"
 	case AssignmentsPath:
 		return "GET, POST"
-	case OptionsPath, VerifyPath:
+	case OptionsPath, VerifyPath, BundlePath:
 		return "POST"
 	default:
 		return "DELETE"
@@ -206,7 +207,7 @@ func (h *handler) write(w http.ResponseWriter, r *http.Request, token string) {
 	case OptionsPath, VerifyPath:
 		h.stepUp(w, r, token)
 		return
-	case AssignmentsPath:
+	case AssignmentsPath, BundlePath:
 		h.grant(w, r, token)
 		return
 	default:
@@ -220,19 +221,29 @@ func (h *handler) write(w http.ResponseWriter, r *http.Request, token string) {
 }
 
 func (h *handler) grant(w http.ResponseWriter, r *http.Request, token string) {
-	var proof, reason, scope string
+	var proof, reason string
 	intent := authorization.Intent{Purpose: "rbac_grant"}
-	if !transport.DecodeObject(w, r, h.maxBody, map[string]any{"user_id": &intent.UserID, "role": &intent.Role, "scope": &scope,
-		"step_up_id": &proof, "reason": &reason}) {
+	if r.URL.Path == BundlePath {
+		intent.Purpose = "rbac_bundle"
+	}
+	fields := grantFields(&intent)
+	fields["step_up_id"], fields["reason"] = &proof, &reason
+	if !transport.DecodeObject(w, r, h.maxBody, fields) {
 		return
 	}
-	intent.Scope.Type = scope
 	h.change(w, r.Context(), token, intent, proof, reason, http.StatusCreated)
 }
 
 func (h *handler) change(w http.ResponseWriter, ctx context.Context, token string, intent authorization.Intent, proof, reason string, status int) {
 	if !passkey.ValidStepUpID(proof) {
 		respond(w, 0, nil, authorization.ErrStepUp)
+		return
+	}
+	if intent.Purpose == "rbac_bundle" {
+		data, err := h.service.WebGrantBundle(ctx, token, intent, proof, reason, h.passkeys.ConsumeBoundStepUp)
+		respond(w, status, struct {
+			Assignments []authorization.Assignment `json:"assignments"`
+		}{data}, err)
 		return
 	}
 	data, err := h.service.WebChange(ctx, token, intent, proof, reason, h.passkeys.ConsumeBoundStepUp)
@@ -280,6 +291,7 @@ func (h *handler) stepUp(w http.ResponseWriter, r *http.Request, token string) {
 		respond(w, 0, nil, err)
 		return
 	}
+	purpose = intent.StepUpPurpose()
 	if verify {
 		err := h.passkeys.VerifyBoundStepUp(ctx, token, purpose, binding, flow, credential)
 		respond(w, http.StatusNoContent, nil, err)

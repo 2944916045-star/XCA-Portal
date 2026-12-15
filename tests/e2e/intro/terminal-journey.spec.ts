@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { acknowledgePreview } from "../support/entry";
 import { advanceToScreen } from "../support/journey";
 import { SCENE_TIMEOUT, SETTLE_TIMEOUT } from "../support/timing";
+
+test.beforeEach(acknowledgePreview);
 
 test("motion preference change and rotation settle a readable terminal @cinematic", async ({
   page,

@@ -31,19 +31,6 @@ var errOIDCUsage = errors.New("usage: xcactl oidc create|show|rotate-secret|revo
 
 var oidcCredentialLabel = regexp.MustCompile(`(?i)(secret|code_verifier)\s*[:=]`)
 
-// A repeated target or confirmation must never silently replace the first value.
-// 禁止重复的目标或确认参数悄然覆盖首次输入。
-func once(target *string) func(string) error {
-	seen := false
-	return func(value string) error {
-		if seen || value == "" {
-			return errOIDCUsage
-		}
-		*target, seen = value, true
-		return nil
-	}
-}
-
 func uriList(target *[]string) func(string) error {
 	return func(value string) error {
 		*target = append(*target, value)

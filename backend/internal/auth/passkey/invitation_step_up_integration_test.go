@@ -3,8 +3,10 @@
 package passkey
 
 import (
+	"slices"
 	"testing"
 
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth"
 	az "github.com/XAUFE-CA/XCA-Portal/backend/internal/authorization"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/invitation"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/testpasskey"
@@ -21,9 +23,9 @@ func TestInvitationProofBindsCanonicalDecisionAndCommitsWithAudit(t *testing.T) 
 		_, err := roles.Operate(f.ctx, az.Operation{Action: "grant", UserID: id, Role: az.MembershipAdmin, Operator: "test", Reason: "isolated fixture"})
 		passkeyError(t, err, nil)
 	}
-	binding := func(target az.InvitationTarget) string {
+	binding := func(target az.InvitationTarget) az.InvitationIntent {
 		t.Helper()
-		value, err := az.WithAuthorizedRead(f.ctx, roles, token, target.Permission(), az.Global(), func(tx az.ReadTx) (string, error) {
+		value, err := az.WithAuthorizedRead(f.ctx, roles, token, target.Permission(), az.Global(), func(tx az.ReadTx) (az.InvitationIntent, error) {
 			return tx.InvitationBinding(target)
 		})
 		passkeyError(t, err, nil)
@@ -31,11 +33,11 @@ func TestInvitationProofBindsCanonicalDecisionAndCommitsWithAudit(t *testing.T) 
 	}
 	draft := az.InvitationDraft{Email: "  INVITED@example.invalid  ", LoginName: "INVITED", DisplayName: "New applicant", TTLUS: 3600000000, RequestID: actor, Reason: " Review completed "}
 	device := f.registerLogin(t, token, testpasskey.Options{})
-	digest := binding(draft)
-	options, err := f.keys.BoundStepUpOptions(f.ctx, token, draft.Purpose(), digest)
+	intent := binding(draft)
+	options, err := f.keys.BoundStepUpOptions(f.ctx, token, intent.Purpose, intent.Binding)
 	passkeyError(t, err, nil)
 	assertion := device.assertion(t, options, testpasskey.AssertionOptions{SignCount: 1})
-	passkeyError(t, f.keys.VerifyBoundStepUp(f.ctx, token, draft.Purpose(), digest, options.FlowID, assertion), nil)
+	passkeyError(t, f.keys.VerifyBoundStepUp(f.ctx, token, intent.Purpose, intent.Binding, options.FlowID, assertion), nil)
 	create := func(session string, target az.InvitationDraft, proof string, want error) az.InvitationCreated {
 		t.Helper()
 		result, err := az.WithAuthorizedWrite(f.ctx, roles, session, az.InvitationCreate, az.Global(), nil, func(tx az.WriteTx) (az.InvitationCreated, error) {
@@ -56,12 +58,16 @@ func TestInvitationProofBindsCanonicalDecisionAndCommitsWithAudit(t *testing.T) 
 		func(d *az.InvitationDraft) { d.TTLUS++ },
 		func(d *az.InvitationDraft) { d.RequestID = other },
 		func(d *az.InvitationDraft) { d.Reason = "Different reason" },
+		func(d *az.InvitationDraft) { d.AccountType = invitation.Member },
+		func(d *az.InvitationDraft) {
+			d.Preset = invitation.Preset{AccountType: invitation.Member, DepartmentSlugs: []string{"ai"}}
+		},
 	} {
 		target := draft
 		change(&target)
 		create(token, target, options.FlowID, ErrPasskeyInvalidStepUp)
 	}
-	otherPurpose, err := f.keys.BoundOTPProof(f.ctx, token, az.MembershipStatusPurpose, digest)
+	otherPurpose, err := f.keys.BoundOTPProof(f.ctx, token, az.MembershipStatusPurpose, intent.Binding)
 	passkeyError(t, err, nil)
 	create(token, draft, otherPurpose, ErrPasskeyInvalidStepUp)
 	draft.Email, draft.LoginName, draft.Reason = "invited@example.invalid", "invited", "Review completed"
@@ -75,11 +81,12 @@ func TestInvitationProofBindsCanonicalDecisionAndCommitsWithAudit(t *testing.T) 
 		t.Fatal("failed to commit after rollback")
 	}
 	create(token, draft, options.FlowID, ErrPasskeyInvalidStepUp)
-	duplicate, err := f.keys.BoundOTPProof(f.ctx, token, draft.Purpose(), digest)
+	duplicate, err := f.keys.BoundOTPProof(f.ctx, token, intent.Purpose, intent.Binding)
 	passkeyError(t, err, nil)
 	create(token, draft, duplicate, invitation.ErrConflict)
 	revoke := az.InvitationRevocation{ID: created.Invitation.ID, Reason: "Application withdrawn"}
-	proof, err := f.keys.BoundOTPProof(f.ctx, token, revoke.Purpose(), binding(revoke))
+	revocation := binding(revoke)
+	proof, err := f.keys.BoundOTPProof(f.ctx, token, revocation.Purpose, revocation.Binding)
 	passkeyError(t, err, nil)
 	apply := func(target az.InvitationRevocation, id string, want error) {
 		t.Helper()
@@ -89,7 +96,10 @@ func TestInvitationProofBindsCanonicalDecisionAndCommitsWithAudit(t *testing.T) 
 		passkeyError(t, err, want)
 	}
 	apply(revoke, duplicate, ErrPasskeyInvalidStepUp)
-	apply(az.InvitationRevocation{ID: other, Reason: revoke.Reason}, proof, ErrPasskeyInvalidStepUp)
+	alternate, _, err := invitation.NewStore(f.pool).Create(f.ctx, invitation.CreateInput{
+		Email: "alternative@example.invalid", LoginName: "alternative", DisplayName: "Alternative"})
+	passkeyError(t, err, nil)
+	apply(az.InvitationRevocation{ID: alternate.ID, Reason: revoke.Reason}, proof, ErrPasskeyInvalidStepUp)
 	apply(az.InvitationRevocation{ID: revoke.ID, Reason: "Different"}, proof, ErrPasskeyInvalidStepUp)
 	f.exec(t, fault)
 	apply(revoke, proof, az.ErrUnavailable)
@@ -101,4 +111,59 @@ func TestInvitationProofBindsCanonicalDecisionAndCommitsWithAudit(t *testing.T) 
 	if events != 2 {
 		t.Fatalf("expected two committed invitation events, got %d", events)
 	}
+}
+
+func TestGlobalInvitationBatchRequiresBoundPasskey(t *testing.T) {
+	f := setupPasskeyLogin(t)
+	actor, token := f.account(t)
+	roles := az.NewWithProof(f.pool, f.keys.ConsumeBoundStepUp)
+	_, err := roles.Operate(f.ctx, az.Operation{Action: "bootstrap", UserID: actor, Operator: "test", Reason: "First operator"})
+	passkeyError(t, err, nil)
+	device := f.registerLogin(t, token, testpasskey.Options{})
+	batch := az.InvitationBatch{Reason: "New term", TTLUS: 3600000000, Recipients: []az.InvitationRecipient{
+		{Email: "guest@example.invalid", LoginName: "visitor", DisplayName: "Guest", RequestID: actor},
+		{Email: "next@example.invalid", LoginName: "next", DisplayName: "Next", RequestID: "7386dc83-8446-41ed-a315-498da37c771d",
+			Preset: invitation.Preset{AccountType: invitation.Member, DepartmentSlugs: []string{"ai"}}, RolePreset: "full_admin"},
+	}}
+	bind := func(target az.InvitationTarget) az.InvitationIntent {
+		t.Helper()
+		intent, err := az.WithAuthorizedRead(f.ctx, roles, token, target.Permission(), az.Global(), func(tx az.ReadTx) (az.InvitationIntent, error) {
+			return tx.InvitationBinding(target)
+		})
+		passkeyError(t, err, nil)
+		_, err = f.keys.BoundOTPProof(f.ctx, token, intent.Purpose, intent.Binding)
+		passkeyError(t, err, auth.ErrInvalidRequest)
+		return intent
+	}
+	create := func(proof string, want error) []az.InvitationCreated {
+		t.Helper()
+		result, err := az.WithAuthorizedWrite(f.ctx, roles, token, az.InvitationCreate, az.Global(), nil, func(tx az.WriteTx) ([]az.InvitationCreated, error) {
+			return tx.CreateInvitationBatch(batch, proof)
+		})
+		passkeyError(t, err, want)
+		return result
+	}
+	intent := bind(batch)
+	otp, err := f.keys.BoundOTPProof(f.ctx, token, az.InvitationCreatePurpose, intent.Binding)
+	passkeyError(t, err, nil)
+	create(otp, ErrPasskeyInvalidStepUp)
+	options, err := f.keys.BoundStepUpOptions(f.ctx, token, intent.Purpose, intent.Binding)
+	passkeyError(t, err, nil)
+	assertion := device.assertion(t, options, testpasskey.AssertionOptions{SignCount: 1})
+	passkeyError(t, f.keys.VerifyBoundStepUp(f.ctx, token, intent.Purpose, intent.Binding, options.FlowID, assertion), nil)
+	batch.Recipients[1].RolePreset = "operations_admin"
+	create(options.FlowID, ErrPasskeyInvalidStepUp)
+	batch.Recipients[1].RolePreset = "full_admin"
+	batch.Recipients[1].DepartmentSlugs[0] = "hardware"
+	create(options.FlowID, ErrPasskeyInvalidStepUp)
+	batch.Recipients[1].DepartmentSlugs[0] = "ai"
+	created := create(options.FlowID, nil)
+	if len(created) != 2 || len(created[0].Invitation.Roles) != 0 ||
+		!slices.Equal(created[1].Invitation.Roles, []string{"access_admin", "activity_admin", "membership_admin"}) {
+		t.Fatal("the mixed global invitation batch did not preserve the confirmed roles")
+	}
+	create(options.FlowID, ErrPasskeyInvalidStepUp)
+	id := created[1].Invitation.ID
+	bind(az.InvitationRevocation{ID: id, Reason: "Decision withdrawn"})
+	passkeyError(t, invitation.NewStore(f.pool).Revoke(f.ctx, id), invitation.ErrRoleApprovalRequired)
 }

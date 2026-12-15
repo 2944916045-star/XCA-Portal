@@ -6,7 +6,12 @@ import { useAdmin } from "~/features/admin/context";
 import type { RoleSelection } from "~/features/admin/role-change";
 import { useRolePage } from "~/features/admin/role-paging";
 import { parseRoleCandidates } from "~/features/admin/role-records";
-import type { DelegableRole } from "~/features/authorization/assignment-records";
+import {
+  isDelegableRole,
+  isRoleBundle,
+  type RolePreset,
+  rolePresets,
+} from "~/features/authorization/role-presets";
 import RoleReadControls from "./RoleReadControls.vue";
 
 const emit = defineEmits<{ select: [target: RoleSelection]; clear: [] }>();
@@ -14,16 +19,18 @@ const { t } = useSiteLocale();
 const admin = useAdmin();
 const draft = ref("");
 const search = ref("");
-const targetRole = ref<DelegableRole>("membership_admin");
-const delegableOptions = computed(() => [
-  { value: "membership_admin", label: t("accountPermissions.membership_admin") },
-  { value: "activity_admin", label: t("accountPermissions.activity_admin") },
-]);
+const preset = ref<RolePreset>("membership_admin");
+const delegableOptions = computed(() =>
+  rolePresets.map((value) => ({ value, label: t(`accountPermissions.${value}`) })),
+);
+function choosePreset(value: unknown) {
+  if (isDelegableRole(value) || isRoleBundle(value)) preset.value = value;
+}
 const valid = computed(() => /^[^\p{Cc}]{0,64}$/u.test(draft.value.trim()));
 const base = () => {
   if (!admin.can("rbac.assignment.grant")) return;
   const params = new URLSearchParams({ limit: "25" });
-  if (targetRole.value !== "membership_admin") params.set("role", targetRole.value);
+  params.set(isRoleBundle(preset.value) ? "bundle" : "role", preset.value);
   if (search.value) params.set("q", search.value);
   return `/api/v1/rbac/candidates?${params}`;
 };
@@ -38,21 +45,17 @@ function applySearch() {
 <template>
   <UiCard class="admin-panel" surface="auto">
     <section aria-labelledby="role-candidates" class="admin-stack">
-      <div>
-        <h2 id="role-candidates">{{ t("adminRoles.candidates") }}</h2>
-        <p>{{ t("adminRoles.candidatesHint") }}</p>
-      </div>
+      <h2 id="role-candidates">{{ t("adminRoles.candidates") }}</h2>
       <form class="admin-toolbar" @submit.prevent="applySearch">
-        <UiField control-id="role-candidate-target" :label="t('adminRoles.role')">
+        <UiField control-id="role-candidate-target" :label="t('adminRoles.preset')">
           <template #default="{ controlAttrs }">
             <UiSelect
               v-bind="controlAttrs"
               id="role-candidate-target"
-              :model-value="targetRole"
+              :aria-label="t('adminRoles.preset')"
+              :model-value="preset"
               :options="delegableOptions"
-              @update:model-value="
-                targetRole = $event === 'activity_admin' ? 'activity_admin' : 'membership_admin'
-              "
+              @update:model-value="choosePreset"
             />
           </template>
         </UiField>
@@ -75,6 +78,7 @@ function applySearch() {
           t("adminRoles.search")
         }}</UiButton>
       </form>
+      <p v-if="isRoleBundle(preset)">{{ t(`accountPermissions.${preset}Description`) }}</p>
       <UiTable v-if="data?.candidates.length" class="admin-table" aria-labelledby="role-candidates">
         <thead>
           <tr>
@@ -98,7 +102,7 @@ function applySearch() {
                   emit('select', {
                     action: 'grant',
                     userId: row.user_id,
-                    role: targetRole,
+                    preset,
                     login: row.login_name,
                     name: row.display_name,
                   })

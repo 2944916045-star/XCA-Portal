@@ -6,6 +6,8 @@ interface Recipient {
   login: string;
   email: string;
   link: string;
+  preapproved?: boolean;
+  full?: boolean;
 }
 
 export async function expectSecretGone(page: Page, token: string) {
@@ -173,15 +175,51 @@ export async function activateAndAdmit(
     const overview = guest.getByTestId("account-overview");
     const permissions = guest.getByTestId("account-permissions");
     await expect(overview).toContainText(recipient.login);
-    await expect(overview).toContainText("No membership record");
-    await expect(permissions).toContainText("No management roles");
-    await admit(admin, user, recipient.login);
-    await guest.reload();
+    if (!recipient.preapproved) {
+      await expect(overview).toContainText("No membership record");
+      await expect(permissions).toContainText("No management roles");
+      await admit(admin, user, recipient.login);
+      await guest.reload();
+    }
     await expect(overview.getByText("Active", { exact: true })).toBeVisible();
-    await expect(overview.getByRole("listitem")).toHaveText(["AI", "Hardware"]);
-    await expect(permissions).toContainText("No management roles");
-    await expect(guest.getByTestId("account-admin-entry")).toHaveCount(0);
-    expect((await context.request.get("/api/v1/admin/invitations")).status()).toBe(403);
+    await expect(overview.getByRole("listitem")).toContainText(["AI", "Hardware"]);
+    if (recipient.full) {
+      const reply = await context.request.get("/api/v1/account/permissions");
+      expect(reply.status()).toBe(200);
+      const { roles } = await reply.json();
+      expect(roles.map((entry: { role: string }) => entry.role).sort()).toEqual([
+        "access_admin",
+        "activity_admin",
+        "membership_admin",
+      ]);
+      for (const name of ["Content administrator", "Activity administrator", "Role administrator"])
+        await expect(permissions).toContainText(name);
+      await expect(guest.getByTestId("account-admin-entry")).toBeVisible();
+    } else {
+      await expect(permissions).toContainText("No management roles");
+      await expect(guest.getByTestId("account-admin-entry")).toHaveCount(0);
+    }
+    for (const route of ["admin/invitations", "rbac/roles"])
+      expect((await context.request.get(`/api/v1/${route}`)).status()).toBe(
+        recipient.full ? 200 : 403,
+      );
+    if (recipient.preapproved) {
+      await admin.bringToFront();
+      await admin.reload();
+      await expect(admin.getByTestId("invitation-current-status")).toHaveText("Used");
+      await expect(admin.getByTestId("invitation-revoke")).toHaveCount(0);
+      await admin.locator(`a[href="/admin/members/${user}"]`).click();
+      await expect(admin.getByTestId("member-current-status")).toHaveText("Active member");
+      await expect(admin.getByTestId("member-current-departments")).toHaveText("AI, Hardware");
+      const statuses = admin.getByRole("table", { name: "Membership status history" });
+      await expect(statuses.locator("tbody tr")).toHaveCount(2);
+      await expect(statuses).toContainText("Pending");
+      await expect(statuses).toContainText("Active member");
+      const assignments = admin.getByRole("table", { name: "Department assignment history" });
+      await expect(assignments.locator("tbody tr")).toHaveCount(2);
+      await expect(assignments).toContainText("AI");
+      await expect(assignments).toContainText("Hardware");
+    }
   } finally {
     await context.close();
   }

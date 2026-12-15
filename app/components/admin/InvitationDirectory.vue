@@ -5,6 +5,7 @@ import InvitationReadState from "~/components/admin/InvitationReadState.vue";
 import { useAuditDisplay } from "~/features/admin/audit-display";
 import { useAdmin } from "~/features/admin/context";
 import type { InvitationSelection } from "~/features/admin/invitation-filters";
+import { describePreset } from "~/features/admin/invitation-preset";
 import { invitationPage, invitationsPath } from "~/features/admin/invitation-records";
 import { useAdminQuery } from "~/features/admin/query";
 
@@ -79,6 +80,7 @@ function page(next: boolean) {
                 }}</NuxtLink
               >
               <div class="invitation-secondary">{{ row.masked_email }}</div>
+              <div class="invitation-secondary">{{ describePreset(t, row) }}</div>
             </td>
             <td :data-label="t('adminInvitations.status')">
               <UiBadge :variant="tones[row.status]" size="sm">{{

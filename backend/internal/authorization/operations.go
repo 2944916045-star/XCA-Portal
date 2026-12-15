@@ -2,6 +2,8 @@ package authorization
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"unicode/utf8"
 
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/audit"
@@ -13,24 +15,33 @@ type Operation struct {
 	UserID       string
 	AssignmentID string
 	Role         Role
+	Bundle       string
 	Reason       string
 	Operator     string
 }
 
+func validOperator(operator string) bool {
+	operator, ok := reasonText(operator)
+	return ok && utf8.RuneCountInString(operator) <= 120
+}
+
 func (o Operation) Valid() bool {
-	if _, ok := reasonText(o.Reason); !ok {
-		return false
-	}
-	if operator, ok := reasonText(o.Operator); !ok || utf8.RuneCountInString(operator) > 120 {
+	if _, ok := reasonText(o.Reason); !ok || !validOperator(o.Operator) {
 		return false
 	}
 	_, validUser := canonicalID(o.UserID)
 	_, validAssignment := canonicalID(o.AssignmentID)
+	if o.Action == "grant-bundle" {
+		return validUser && o.AssignmentID == "" && o.Role == "" && len(bundleRoles(o.Bundle)) > 0
+	}
+	if o.Bundle != "" {
+		return false
+	}
 	switch o.Action {
 	case "bootstrap", "recover", "disable-account":
 		return validUser && o.AssignmentID == "" && o.Role == ""
 	case "grant":
-		return validUser && o.AssignmentID == "" && (o.Role == AccessAdmin || o.Role == MembershipAdmin || o.Role == ActivityAdmin)
+		return validUser && o.AssignmentID == "" && IsWebDelegable(o.Role)
 	case "revoke":
 		return validAssignment && o.UserID == "" && o.Role == ""
 	default:
@@ -38,20 +49,24 @@ func (o Operation) Valid() bool {
 	}
 }
 
-func countAdmins(ctx context.Context, tx pgx.Tx, excluding string) (int, error) {
-	var count int
-	err := tx.QueryRow(ctx, `SELECT count(*) FROM role_assignments a JOIN users u ON u.id = a.user_id
-		WHERE a.role_id = 'access_admin' AND a.scope = 'global' AND a.revoked_at IS NULL AND u.status = 'active'
-		  AND (NULLIF($1, '') IS NULL OR u.id <> NULLIF($1, '')::uuid)`, excluding).Scan(&count)
+// Check under the directory lock, including when an ordinary role loss would end access_admin.
+// 在目录锁内核验最后一位全局管理员，撤销普通角色导致的联动失权也须核验。
+func guardAdminLoss(ctx context.Context, tx pgx.Tx, user string) error {
+	var last bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT`+effectiveFullAdmins+` AND a.user_id=$1)
+		AND NOT EXISTS (SELECT`+effectiveFullAdmins+` AND a.user_id<>$1)`, user).Scan(&last)
 	if err != nil {
-		return 0, ErrUnavailable
+		return ErrUnavailable
 	}
-	return count, nil
+	if last {
+		return ErrLastAdmin
+	}
+	return nil
 }
 
 func (s *Service) Operate(ctx context.Context, operation Operation) (Assignment, error) {
 	var entry Assignment
-	if !operation.Valid() {
+	if !operation.Valid() || operation.Action == "grant-bundle" {
 		return entry, ErrInvalid
 	}
 	reason, _ := reasonText(operation.Reason)
@@ -74,67 +89,51 @@ func (s *Service) Operate(ctx context.Context, operation Operation) (Assignment,
 	return committed(entry, err)
 }
 
-func hasAdminHistory(ctx context.Context, tx pgx.Tx) (bool, error) {
-	var exists bool
-	if tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM role_assignments WHERE role_id = 'access_admin')").Scan(&exists) != nil {
-		return false, ErrUnavailable
+func lockGrantTarget(ctx context.Context, tx pgx.Tx, id string) error {
+	active, err := lockTarget(ctx, tx, id)
+	if err != nil {
+		return err
 	}
-	return exists, nil
+	if !active {
+		return fmt.Errorf("%w: %w", ErrConflict, ErrAccountInactive)
+	}
+	return nil
+}
+
+func checkRegularGrant(ctx context.Context, tx pgx.Tx, id string, full bool) error {
+	if err := checkMember(ctx, tx, id); err != nil {
+		return err
+	}
+	// On v11 an ordinary grant must not complete a legacy standalone access assignment.
+	// 在 v11 上，不允许普通授权补齐旧版独立角色管理分配的权限。
+	var allowed bool
+	err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT FROM role_assignments a`+assignmentContextSQL+`
+		WHERE a.user_id=$1 AND a.role_id='access_admin' AND a.revoked_at IS NULL AND NOT `+assignmentEffectiveSQL+`)
+		AND (NOT $2::boolean OR EXISTS (SELECT`+effectiveFullAdmins+`))`, id, full).Scan(&allowed)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if !allowed {
+		return ErrConflict
+	}
+	return nil
 }
 
 func operationalGrant(ctx context.Context, tx pgx.Tx, o Operation, reason string) (Assignment, error) {
-	var entry Assignment
-	active, err := lockTarget(ctx, tx, o.UserID)
-	if err != nil {
-		return entry, err
+	if err := lockGrantTarget(ctx, tx, o.UserID); err != nil {
+		return Assignment{}, err
 	}
-	if !active {
-		return entry, ErrConflict
+	if o.Action != "grant" {
+		return establishFullAdmin(ctx, tx, o, reason)
 	}
-	role, source := o.Role, "cli"
-	switch o.Action {
-	case "bootstrap":
-		exists, err := hasAdminHistory(ctx, tx)
-		if err != nil {
-			return entry, err
-		}
-		if exists {
-			return entry, ErrConflict
-		}
-		role, source = AccessAdmin, "cli_bootstrap"
-	case "recover":
-		exists, err := hasAdminHistory(ctx, tx)
-		if err != nil {
-			return entry, err
-		}
-		if !exists {
-			return entry, ErrConflict
-		}
-		count, err := countAdmins(ctx, tx, "")
-		if err != nil {
-			return entry, err
-		}
-		if count != 0 {
-			return entry, ErrConflict
-		}
-		role, source = AccessAdmin, "cli_recover"
-	case "grant":
-		if role == AccessAdmin {
-			count, err := countAdmins(ctx, tx, "")
-			if err != nil {
-				return entry, err
-			}
-			if count == 0 {
-				return entry, ErrConflict
-			}
-		}
+	if err := checkRegularGrant(ctx, tx, o.UserID, false); err != nil {
+		return Assignment{}, err
 	}
-	if role == MembershipAdmin || role == ActivityAdmin {
-		if err := checkMember(ctx, tx, o.UserID); err != nil {
-			return entry, err
-		}
+	entry, err := insertAssignment(ctx, tx, o.UserID, o.Role, nil, &o.Operator, "cli", reason)
+	if errors.Is(err, ErrConflict) {
+		return entry, fmt.Errorf("%w: duplicate_assignment", ErrConflict)
 	}
-	return insertAssignment(ctx, tx, o.UserID, role, nil, &o.Operator, source, reason)
+	return entry, err
 }
 
 func operationalRevoke(ctx context.Context, tx pgx.Tx, id, reason, operator string) (Assignment, error) {
@@ -146,20 +145,12 @@ func operationalRevoke(ctx context.Context, tx pgx.Tx, id, reason, operator stri
 	if err != nil {
 		return entry, err
 	}
-	if entry.Role == AccessAdmin && entry.RevokedAt == nil && active {
-		if err := requireOtherAdmin(ctx, tx, entry.UserID); err != nil {
+	if entry.RevokedAt == nil && active {
+		if err := guardAdminLoss(ctx, tx, entry.UserID); err != nil {
 			return entry, err
 		}
 	}
 	return endAssignment(ctx, tx, id, nil, &operator, "cli", reason)
-}
-
-func requireOtherAdmin(ctx context.Context, tx pgx.Tx, user string) error {
-	count, err := countAdmins(ctx, tx, user)
-	if err == nil && count == 0 {
-		return ErrLastAdmin
-	}
-	return err
 }
 
 func disableAccount(ctx context.Context, tx pgx.Tx, user, reason, operator string) error {
@@ -167,13 +158,8 @@ func disableAccount(ctx context.Context, tx pgx.Tx, user, reason, operator strin
 	if err != nil {
 		return err
 	}
-	var isAdmin bool
-	if tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM role_assignments WHERE user_id = $1
-		AND role_id = 'access_admin' AND revoked_at IS NULL)`, user).Scan(&isAdmin) != nil {
-		return ErrUnavailable
-	}
-	if active && isAdmin {
-		if err := requireOtherAdmin(ctx, tx, user); err != nil {
+	if active {
+		if err := guardAdminLoss(ctx, tx, user); err != nil {
 			return err
 		}
 	}

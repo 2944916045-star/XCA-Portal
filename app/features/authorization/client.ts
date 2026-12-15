@@ -1,5 +1,6 @@
 import type { components } from "../../../backend/api/openapi.generated";
 import { isUUID } from "../../utils/uuid";
+import { roleBundles } from "./role-presets";
 
 export type EffectivePermissions = components["schemas"]["EffectivePermissions"];
 export type Permission = components["schemas"]["RBACPermission"];
@@ -32,8 +33,17 @@ const grants = {
   ],
 } as const satisfies Record<Role, readonly Permission[]>;
 
-function isRole(value: unknown): value is Role {
+export function isRole(value: unknown): value is Role {
   return typeof value === "string" && Object.hasOwn(grants, value);
+}
+
+export function matchesRolePermissions(role: Role, permissions: unknown): boolean {
+  const expected = grants[role];
+  return (
+    Array.isArray(permissions) &&
+    permissions.length === expected.length &&
+    expected.every((permission) => permissions.includes(permission))
+  );
 }
 
 function record(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
@@ -65,6 +75,7 @@ export function parsePermissions(value: unknown): EffectivePermissions | undefin
     roles.push({ role: entry.role, scope: { type: "global" } });
     for (const permission of grants[entry.role]) permissible.add(permission);
   }
+  if (seen.has("access_admin") && !roleBundles.full_admin.every((role) => seen.has(role))) return;
   // A partial or oversized response is not the effective union of these roles.
   // 缺项或多项的响应不是这些角色的有效权限并集。
   if (value.permissions.length !== permissible.size) return;

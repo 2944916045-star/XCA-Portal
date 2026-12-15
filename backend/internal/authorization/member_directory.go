@@ -7,6 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/account"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -40,16 +41,8 @@ type MemberPage struct {
 	NextCursor *string         `json:"next_cursor"`
 }
 
-func validDepartmentSlug(slug string) bool {
-	switch slug {
-	case "ai", "hardware", "networks", "events":
-		return true
-	}
-	return false
-}
-
 func validMemberFilter(f MemberFilter) bool {
-	if f.Limit < 1 || f.Limit > 50 || (f.Department != "" && !validDepartmentSlug(f.Department)) {
+	if f.Limit < 1 || f.Limit > 50 || (f.Department != "" && !account.ValidDepartmentSlug(f.Department)) {
 		return false
 	}
 	switch f.Status {

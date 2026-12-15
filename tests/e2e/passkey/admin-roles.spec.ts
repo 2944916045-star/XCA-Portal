@@ -6,7 +6,7 @@ test("@live-passkey role screen delegates with Passkeys and observes a lost revo
   context,
   request,
 }) => {
-  const session = await startAdmin(page, context, request, "access_admin");
+  const session = await startAdmin(page, context, request, "full_admin");
   try {
     const verifications: string[] = [];
     page.on("request", (req) => {
@@ -76,6 +76,61 @@ test("@live-passkey role screen delegates with Passkeys and observes a lost revo
     await expect(row).toHaveCount(0);
     expect(writes).toBe(1);
     expect(verifications).toEqual(["passkey", "passkey"]);
+  } finally {
+    session.finish();
+  }
+});
+
+test("@live-passkey a global bundle grants three roles with one browser assertion", async ({
+  page,
+  context,
+  request,
+}) => {
+  const session = await startAdmin(page, context, request, "full_admin");
+  try {
+    await context.addCookies([
+      { name: "xca-locale", value: "en", url: new URL(page.url()).origin },
+    ]);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+    await page.goto("/admin/roles");
+    const candidates = page.getByRole("region", { name: "Eligible members" });
+    await candidates.getByRole("combobox", { name: "Role or bundle" }).click();
+    await page.getByRole("option", { name: "Global administrator", exact: true }).click();
+    await candidates.getByRole("searchbox").fill(session.login);
+    await candidates.getByRole("button", { name: "Search", exact: true }).click();
+    await candidates
+      .getByRole("row")
+      .filter({ hasText: session.target })
+      .getByRole("button", { name: "Grant role" })
+      .click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Global administrator");
+    await expect(dialog.getByRole("radio")).toHaveCount(0);
+    await dialog.getByRole("textbox").fill("Add a second global administrator");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await test.info().attach("global-grant-narrow", {
+      body: await dialog.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+    const [assertion, reply] = await Promise.all([
+      page.waitForResponse((res) => res.url().endsWith("/api/v1/rbac/step-up/verify")),
+      page.waitForResponse((res) => res.url().endsWith("/api/v1/rbac/assignments/bundle")),
+      dialog.getByRole("button", { name: "Confirm grant" }).click(),
+    ]);
+    expect(assertion.status()).toBe(204);
+    expect(reply.status()).toBe(201);
+    const { assignments } = await reply.json();
+    expect(assignments.map((row: { role: string }) => row.role).sort()).toEqual([
+      "access_admin",
+      "activity_admin",
+      "membership_admin",
+    ]);
+    await expect(dialog).not.toBeVisible();
+    for (const { id } of assignments)
+      await expect(page.getByRole("row").filter({ hasText: id })).toContainText(session.target);
   } finally {
     session.finish();
   }

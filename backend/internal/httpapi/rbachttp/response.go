@@ -55,10 +55,12 @@ func respond(w http.ResponseWriter, status int, data any, err error) {
 		transport.WriteError(w, http.StatusNotFound, "not_found")
 	case errors.Is(err, authorization.ErrNotFound):
 		transport.WriteError(w, http.StatusNotFound, "assignment_not_found")
-	case errors.Is(err, authorization.ErrConflict):
+	case errors.Is(err, authorization.ErrConflict), errors.Is(err, authorization.ErrLastAdmin):
 		transport.WriteError(w, http.StatusConflict, "assignment_conflict")
 	case errors.Is(err, authorization.ErrStepUp), errors.Is(err, passkey.ErrPasskeyInvalidStepUp):
 		transport.WriteError(w, http.StatusBadRequest, "invalid_or_expired_step_up")
+	case errors.Is(err, passkey.ErrPasskeyRequired):
+		transport.WriteError(w, http.StatusForbidden, "passkey_required")
 	case errors.Is(err, passkey.ErrPasskeyRecentOTP):
 		transport.WriteError(w, http.StatusForbidden, "recent_otp_required")
 	case errors.Is(err, authorization.ErrInvalid), errors.Is(err, auth.ErrInvalidRequest):

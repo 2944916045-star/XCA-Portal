@@ -15,17 +15,20 @@ import {
   type AssignmentCode,
   AssignmentFailure,
   assignmentOptions,
+  type BoundIntent,
   boundIntent,
   rejection,
   type StepUpMethod,
   verifyAssignment,
 } from "./assignment-step-up";
 import { validAdminReason } from "./reason";
+import { isDelegableRole, isRoleBundle } from "./role-presets";
 import { forSubject } from "./subject-fetch";
 
 export type { AssignmentRequest } from "./assignment-records";
 export type AssignmentOutcome =
   | { status: "applied"; assignmentId: string }
+  | { status: "applied"; assignmentIds: string[] }
   | { status: "rejected"; code: AssignmentCode }
   | { status: "uncertain"; observation: AssignmentObservation };
 export interface AssignmentOperation {
@@ -49,10 +52,14 @@ function unavailable(code: AssignmentCode): AssignmentOperation {
 }
 
 function copyIntent(request: AssignmentRequest): AssignmentRequest | undefined {
-  const { userId, action, role } = request;
+  const { userId, action, role, bundle } = request;
   const reason = request.reason.trim();
-  if (role && role !== "membership_admin" && role !== "activity_admin") return;
   if (!isUUID(userId) || !validAdminReason(reason)) return;
+  if (bundle !== undefined) {
+    if (action !== "grant" || role !== undefined || !isRoleBundle(bundle)) return;
+    return { action, userId, bundle, reason };
+  }
+  if (role !== undefined && !isDelegableRole(role)) return;
   if (action === "grant") return { action, userId, role, reason };
   if (action === "revoke" && isUUID(request.assignmentId))
     return { action, userId, role, reason, assignmentId: request.assignmentId };
@@ -130,14 +137,15 @@ class Attempt {
       return assignmentOptions(this.fetcher, binding, method, this.signal);
     });
     this.signal.throwIfAborted();
-    if (options.method === "email_otp") return this.guarded(() => this.consume(options.proof));
+    if (options.method === "email_otp")
+      return this.guarded(() => this.consume(options.proof, binding));
     // Leave the D1 lock free while the user interacts with the authenticator.
     // 等待用户操作认证器期间不占用 D1 写锁。
     const assertion = await this.browser.get(options.publicKey, this.signal);
     if (!assertion.ok) throw new AssignmentFailure(assertion.code);
     return this.guarded(async () => {
       await verifyAssignment(this.fetcher, binding, options.flowId, assertion.value, this.signal);
-      return this.consume(options.flowId);
+      return this.consume(options.flowId, binding);
     });
   }
 
@@ -158,20 +166,21 @@ class Attempt {
     }
   }
 
-  private async consume(proof: string): Promise<AssignmentOutcome> {
+  private async consume(proof: string, binding: BoundIntent): Promise<AssignmentOutcome> {
     this.signal.throwIfAborted();
     const input = this.input;
-    const grant = input.action === "grant";
+    const grant = binding.purpose !== "rbac_revoke";
     const body = { reason: input.reason, step_up_id: proof };
     const change = grant
-      ? ({
-          ...body,
-          user_id: input.userId,
-          role: input.role ?? "membership_admin",
-          scope: "global",
-        } satisfies components["schemas"]["RBACGrant"])
+      ? ({ ...binding.target, ...body } satisfies
+          | components["schemas"]["RBACGrant"]
+          | components["schemas"]["RBACBundleGrant"])
       : body;
-    const path = grant ? assignmentsPath : `${assignmentsPath}/${input.assignmentId}`;
+    const path = !grant
+      ? `${assignmentsPath}/${binding.target.assignment_id}`
+      : binding.purpose === "rbac_bundle"
+        ? `${assignmentsPath}/bundle`
+        : assignmentsPath;
     const fetcher: Fetcher = grant
       ? this.fetcher
       : (path, init) => this.fetcher(path, { ...init, method: "DELETE" });
@@ -181,8 +190,8 @@ class Attempt {
       const failure = rejection(reply);
       if (failure) throw failure;
       if (reply?.response.status === (grant ? 201 : 200) && !this.signal.aborted) {
-        const assignmentId = confirmedAssignment(reply.body, input, this.actor);
-        if (assignmentId) return { status: "applied", assignmentId };
+        const confirmed = confirmedAssignment(reply.body, input, this.actor);
+        if (confirmed) return { status: "applied", ...confirmed };
       }
     } catch (error) {
       if (error instanceof AssignmentFailure) throw error;

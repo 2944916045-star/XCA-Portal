@@ -25,21 +25,18 @@ func (g schemaGuard) Version() (int, bool, error) {
 	if err != nil || dirty {
 		return version, dirty, err
 	}
-	if version == 3 || version == 6 {
-		resolved, err := g.resolveLegacyGallery(version)
-		if err != nil || resolved != version {
-			return resolved, dirty, err
+	if version >= 3 && version <= 14 {
+		version, err = g.resolveGalleryVersion(version)
+		if err != nil {
+			return version, dirty, err
 		}
 	}
 	switch version {
 	case database.NilVersion, 1, 2, 3:
-	case 4, 5, 6, 7, 8, 9, 10, 11:
+	case 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14:
 		err = g.checkAccountProfileVersion()
 		if err == nil && version >= 5 {
 			err = g.checkRBACSchema(version)
-		}
-		if err == nil && version == 11 {
-			err = g.checkGallerySchema()
 		}
 	default:
 		err = fmt.Errorf("no migration found for version %d; refusing to change an unrecognized database", version)
@@ -47,35 +44,54 @@ func (g schemaGuard) Version() (int, bool, error) {
 	return version, dirty, err
 }
 
-const galleryTablesPresent = `to_regclass('gallery.projects') IS NOT NULL
-	AND to_regclass('gallery.access') IS NOT NULL
-	AND to_regclass('gallery.reviews') IS NOT NULL`
+// Existing tables survive CREATE IF NOT EXISTS, so check their columns before reusing them.
+// 迁移会复用既有表，升级前先核对创意大厅的列结构。
+const galleryFingerprint = `SELECT to_regnamespace('gallery') IS NOT NULL, NOT EXISTS (
+	VALUES ('access','user_id','uuid'), ('access','is_member','boolean'), ('access','can_review','boolean'),
+		('projects','id','uuid'), ('projects','author_id','uuid'), ('projects','request_id','uuid'),
+		('projects','content','jsonb'), ('projects','status','text'), ('projects','submitted_at','timestamp with time zone'),
+		('reviews','project_id','uuid'), ('reviews','reviewer_id','uuid'), ('reviews','decision','text'),
+		('reviews','reason','text'), ('reviews','reviewed_at','timestamp with time zone')
+	EXCEPT
+	SELECT c.relname::text, a.attname::text, format_type(a.atttypid, a.atttypmod)
+	FROM pg_catalog.pg_class c JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid
+	WHERE c.relnamespace=to_regnamespace('gallery') AND c.relkind='r'
+		AND a.attnum>0 AND NOT a.attisdropped AND a.attnotnull
+)`
 
-func (g schemaGuard) checkGallerySchema() error {
+func (g schemaGuard) resolveGalleryVersion(version int) (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	var present bool
-	if err := g.db.QueryRowContext(ctx, `SELECT `+galleryTablesPresent).Scan(&present); err != nil {
-		return fmt.Errorf("cannot check migration 000011 gallery tables: %w", err)
+	var present, compatible bool
+	if err := g.db.QueryRowContext(ctx, galleryFingerprint).Scan(&present, &compatible); err != nil {
+		return version, fmt.Errorf("cannot check gallery tables: %w", err)
 	}
-	if !present {
-		return errors.New("schema records 000011 without the expected gallery tables; restore a compatible backup before retrying")
+	if !present && version < 14 {
+		return version, nil
 	}
-	return nil
-}
-
-func (g schemaGuard) resolveLegacyGallery(version int) (int, error) {
-	missingTable, lastSharedVersion := "passkey_step_up", 2
-	if version == 6 {
-		missingTable, lastSharedVersion = "roles", 4
+	if !compatible {
+		return version, fmt.Errorf("schema records %06d without the expected gallery tables; restore a compatible backup before retrying", version)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	var legacy bool
-	err := g.db.QueryRowContext(ctx, `SELECT
-		to_regclass(format('%I.%I', $1::text, $2::text)) IS NULL
-		AND `+galleryTablesPresent, g.schema, missingTable).Scan(&legacy)
-	if err != nil {
+	var row *sql.Row
+	var lastSharedVersion int
+	switch version {
+	case 3, 6:
+		missingTable := "passkey_step_up"
+		lastSharedVersion = 2
+		if version == 6 {
+			missingTable, lastSharedVersion = "roles", 4
+		}
+		row = g.db.QueryRowContext(ctx, `SELECT to_regclass(format('%I.%I', $1::text, $2::text)) IS NULL`, g.schema, missingTable)
+	case 11:
+		// Official v11 may coexist with gallery data after a blocked v12 upgrade.
+		// 正式 v11 因 v12 升级受阻时也可能保留创意大厅数据。
+		lastSharedVersion = 10
+		row = g.db.QueryRowContext(ctx, invitationPresetFingerprint, g.schema, false)
+	default:
+		return version, nil
+	}
+	if err := row.Scan(&legacy); err != nil {
 		return version, fmt.Errorf("cannot check legacy gallery migration %06d: %w", version, err)
 	}
 	if !legacy {
@@ -83,11 +99,6 @@ func (g schemaGuard) resolveLegacyGallery(version int) (int, error) {
 	}
 	if g.allowLegacyV10Down {
 		return version, errors.New("schema records a legacy gallery migration; upgrade before rolling back with this migration runner")
-	}
-	if lastSharedVersion == 4 {
-		if err := g.checkAccountProfileVersion(); err != nil {
-			return version, err
-		}
 	}
 	// Resume from the last shared migration; the gallery migration preserves the existing tables.
 	// 从最后一个共享迁移继续，创意大厅迁移保留现有数据表。
@@ -97,19 +108,19 @@ func (g schemaGuard) resolveLegacyGallery(version int) (int, error) {
 // Reject incompatible rows before marking the target dirty, while the migration lock is held.
 // 在迁移锁内、目标版本标记为未完成之前拒绝无法保留的记录。
 func (g schemaGuard) SetVersion(version int, dirty bool) error {
-	if dirty && (version == 8 || version == 9) {
+	if dirty && version >= 8 && version <= 12 {
 		current, _, err := g.Driver.Version()
 		if err != nil {
 			return err
 		}
-		if err := g.checkOIDCTransition(current, version); err != nil {
+		if err := g.checkTransition(current, version); err != nil {
 			return err
 		}
 	}
 	return g.Driver.SetVersion(version, dirty)
 }
 
-func (g schemaGuard) checkOIDCTransition(current, target int) error {
+func (g schemaGuard) checkTransition(current, target int) error {
 	var query, reason string
 	switch {
 	case current == 8 && target == 9:
@@ -121,6 +132,27 @@ func (g schemaGuard) checkOIDCTransition(current, target int) error {
 		query = `SELECT EXISTS (SELECT FROM %[1]s.oidc_requests WHERE state = '' OR nonce = '')
 			OR EXISTS (SELECT FROM %[1]s.oidc_codes WHERE nonce = '')`
 		reason = "incompatible OIDC requests or codes for migration 000008; stop new flows and allow request, code and token expiry cleanup before retrying"
+	case current == 11 && target == 10:
+		query = `SELECT EXISTS (SELECT FROM %[1]s.invitations WHERE account_type = 'member')`
+		reason = "member invitations require migration 000011; rollback would discard approval history"
+	case current == 11 && target == 12:
+		query = `SELECT EXISTS (SELECT FROM %[1]s.role_assignments a JOIN %[1]s.users u ON u.id = a.user_id
+ 			WHERE a.role_id = 'access_admin' AND a.revoked_at IS NULL AND u.status = 'active')
+ 			AND NOT EXISTS (SELECT FROM %[1]s.role_assignments a JOIN %[1]s.users u ON u.id = a.user_id
+ 			JOIN %[1]s.memberships m ON m.user_id = u.id WHERE u.status = 'active' AND m.status = 'active'
+ 			AND a.scope = 'global' AND a.revoked_at IS NULL AND a.role_id IN ('access_admin','activity_admin','membership_admin')
+ 			GROUP BY a.user_id HAVING count(*) = 3)`
+		reason = "legacy access without a global administrator; stop writers and use the new xcactl rbac recover on migration 000011 before retrying 000012"
+	case current == 12 && target == 11:
+		query = `SELECT EXISTS (SELECT FROM %[1]s.invitations WHERE roles <> '{}')
+ 			OR EXISTS (SELECT FROM %[1]s.role_assignments WHERE role_id = 'access_admin' AND (grant_source = 'web' OR revoke_source = 'web'))
+ 			OR EXISTS (SELECT FROM %[1]s.passkey_step_up WHERE purpose IN ('invitation_full_admin','rbac_full_admin'))`
+		reason = "role invitations, web access assignments or full administrator proofs require migration 000012; rollback would discard protected data"
+	case current == 13 && target == 12:
+		query = `SELECT EXISTS (SELECT FROM %[1]s.activity_checkpoints WHERE rotation_seconds < 15)
+			OR EXISTS (SELECT FROM %[1]s.activity_checkin_sessions WHERE rotation_seconds < 15)
+			OR EXISTS (SELECT FROM %[1]s.account_profiles WHERE college <> '' OR major <> '' OR class_name <> '')`
+		reason = "rotations below 15 seconds or nonempty education fields require migration 000013; rollback would alter existing data"
 	default:
 		return nil
 	}
@@ -128,7 +160,7 @@ func (g schemaGuard) checkOIDCTransition(current, target int) error {
 	defer cancel()
 	var incompatible bool
 	if err := g.db.QueryRowContext(ctx, fmt.Sprintf(query, pgx.Identifier{g.schema}.Sanitize())).Scan(&incompatible); err != nil {
-		return fmt.Errorf("cannot check OIDC data for migration %06d: %w", target, err)
+		return fmt.Errorf("cannot check existing data for migration %06d: %w", target, err)
 	}
 	if incompatible {
 		return errors.New(reason)
@@ -142,8 +174,15 @@ func (g schemaGuard) checkRBACSchema(version int) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	audit, invitations, oidc, activities := version >= 6, version >= 7, version >= 8, version >= 10
+	presets := version >= 11
 	stage := "D3 RBAC"
-	if activities {
+	if version >= 13 {
+		stage = "activity rotation and account profile"
+	} else if version >= 12 {
+		stage = "D4.2 role approval"
+	} else if presets {
+		stage = "D4.1 invitation preset"
+	} else if activities {
 		stage = "D6 activity"
 	} else if oidc {
 		stage = "D5 OIDC"
@@ -178,10 +217,19 @@ func (g schemaGuard) checkRBACSchema(version int) error {
 	if err := verify(invitationStructureFingerprint, g.schema, invitations); err != nil {
 		return err
 	}
+	if err := verify(invitationPresetFingerprint, g.schema, presets); err != nil {
+		return err
+	}
+	if err := verify(roleApprovalFingerprint, g.schema, version >= 12); err != nil {
+		return err
+	}
 	if err := verify(oidcStructureFingerprint, g.schema, oidc, version >= 9); err != nil {
 		return err
 	}
-	if err := verify(activityStructureFingerprint, g.schema, activities); err != nil {
+	if err := verify(accountProfileFingerprint, g.schema, version >= 13); err != nil {
+		return err
+	}
+	if err := verify(activityStructureFingerprint, g.schema, activities, version >= 13); err != nil {
 		// Explicit down migration may roll back the exact pre-hardening local v10 draft without weakening Up or corruption checks.
 		// 显式回退允许识别并恢复精确匹配的硬化前本地旧版 v10 草案，但不放宽升级或损坏结构检查。
 		if g.allowLegacyV10Down && version == 10 {

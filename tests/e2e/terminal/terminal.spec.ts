@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 import zh from "../../../app/i18n/locales/zh-CN.json" with { type: "json" };
-import { useBriefEntry } from "../support/entry";
+import { acknowledgePreview, useBriefEntry } from "../support/entry";
 import { setThemePreference } from "../support/preferences";
 import { SCENE_TIMEOUT, SETTLE_TIMEOUT } from "../support/timing";
+
+test.beforeEach(acknowledgePreview);
 
 interface IntroFrame {
   phase: string;

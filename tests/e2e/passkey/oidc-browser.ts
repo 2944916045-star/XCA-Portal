@@ -1,5 +1,6 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import type { components } from "../../../backend/api/openapi.generated";
+import { acknowledgePreview } from "../support/entry";
 import { account, dbExec, dbScalar, openQa, origin, otpLogin, resetPasskeyState } from "./support";
 
 export const rp = "http://127.0.0.1:4114";
@@ -10,6 +11,7 @@ type Options = { prompt?: "login" | "consent" | "login consent" | "none"; maxAge
 
 export function configureOidc() {
   test.use({ trace: "off", video: "off", screenshot: "off", reducedMotion: "reduce" });
+  test.beforeEach(acknowledgePreview);
   test.beforeEach(() => {
     resetPasskeyState();
     // Consent outlives the Portal session, including across runs in this isolated database.

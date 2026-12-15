@@ -72,7 +72,18 @@ func TestRBACRouterPrivacyAndHTTPRecoveryProof(t *testing.T) {
 	call("GET", rbachttp.MinePath, "", "", nil, 401)
 	call("GET", rbachttp.CatalogPath, "", "", member, 403)
 	call("GET", rbachttp.AssignmentsPath, "", "", member, 403)
-	call("GET", rbachttp.CatalogPath, "", "", admin, 200)
+	catalog := call("GET", rbachttp.CatalogPath, "", "", admin, 200)
+	var directory struct {
+		Roles []authorization.CatalogRole `json:"roles"`
+	}
+	if json.Unmarshal([]byte(catalog), &directory) != nil || len(directory.Roles) != 3 {
+		t.Fatal("incomplete role directory")
+	}
+	for _, entry := range directory.Roles {
+		if !entry.RequiresActiveMember || entry.WebDelegable != (entry.Role != authorization.AccessAdmin) {
+			t.Fatalf("incorrect membership or delegation policy for %s", entry.Role)
+		}
+	}
 	call("GET", rbachttp.AssignmentsPath+"?limit=1&role=access_admin", "", "", admin, 200)
 
 	intent := fmt.Sprintf(`{"purpose":"rbac_grant","method":"email_otp","target":{"user_id":"%s","role":"membership_admin","scope":"global"}}`, memberID)
@@ -107,8 +118,10 @@ func TestRBACRouterPrivacyAndHTTPRecoveryProof(t *testing.T) {
 	}
 	raw := call("POST", rbachttp.AssignmentsPath, grant, origin, admin, 201)
 	var assignment authorization.Assignment
-	if json.Unmarshal([]byte(raw), &assignment) != nil || assignment.ID == "" {
-		t.Fatal("missing assignment")
+	if json.Unmarshal([]byte(raw), &assignment) != nil || assignment.ID == "" || !assignment.Effective ||
+		assignment.Role != authorization.MembershipAdmin || assignment.UserID != memberID ||
+		assignment.GrantedBy == nil || *assignment.GrantedBy != adminID {
+		t.Fatal("wrong granted assignment or attribution")
 	}
 	mine := call("GET", rbachttp.MinePath, "", "", member, 200)
 	if strings.Contains(mine, adminID) || strings.Contains(mine, "grant_reason") {
@@ -118,25 +131,108 @@ func TestRBACRouterPrivacyAndHTTPRecoveryProof(t *testing.T) {
 	if err := json.Unmarshal([]byte(mine), &permissions); err != nil || permissions.UserID != memberID {
 		t.Fatal("permissions do not identify the member session's account")
 	}
-	if !slices.Contains(permissions.Permissions, authorization.MembershipRead) ||
+	if len(permissions.Roles) != 1 || permissions.Roles[0].Role != authorization.MembershipAdmin ||
+		!slices.Contains(permissions.Permissions, authorization.MembershipRead) ||
 		!slices.Contains(permissions.Permissions, authorization.InvitationRead) ||
 		!slices.Contains(permissions.Permissions, authorization.InvitationCreate) ||
 		!slices.Contains(permissions.Permissions, authorization.InvitationRevoke) ||
 		!slices.Contains(permissions.Permissions, authorization.AuditMembershipRead) ||
-		slices.Contains(permissions.Permissions, authorization.AuditRBACRead) {
-		t.Fatal("member session did not receive only its own audit domain")
+		slices.Contains(permissions.Permissions, authorization.AuditRBACRead) ||
+		slices.Contains(permissions.Permissions, authorization.AssignmentGrant) ||
+		slices.Contains(permissions.Permissions, authorization.ActivityManage) {
+		t.Fatal("membership administrator received incorrect permissions")
 	}
+	call("GET", rbachttp.CatalogPath, "", "", member, 403)
+	call("GET", rbachttp.AssignmentsPath, "", "", member, 403)
 	adminMine := call("GET", rbachttp.MinePath, "", "", admin, 200)
 	var adminPermissions authorization.Effective
 	if err := json.Unmarshal([]byte(adminMine), &adminPermissions); err != nil || adminPermissions.UserID != adminID {
 		t.Fatal("permissions do not identify the administrator session's account")
 	}
-	if !slices.Contains(adminPermissions.Permissions, authorization.AuditRBACRead) ||
-		slices.Contains(adminPermissions.Permissions, authorization.InvitationRead) ||
-		slices.Contains(adminPermissions.Permissions, authorization.InvitationCreate) ||
-		slices.Contains(adminPermissions.Permissions, authorization.InvitationRevoke) ||
-		slices.Contains(adminPermissions.Permissions, authorization.AuditMembershipRead) {
-		t.Fatal("access administrator did not receive only its own audit domain")
+	for _, role := range []authorization.Role{authorization.AccessAdmin, authorization.ActivityAdmin, authorization.MembershipAdmin} {
+		if !slices.Contains(adminPermissions.Roles, authorization.EffectiveRole{Role: role, Scope: authorization.Global()}) {
+			t.Fatalf("bootstrap did not grant global role %s", role)
+		}
+	}
+	for _, permission := range []authorization.Permission{
+		authorization.CatalogRead, authorization.AssignmentRead, authorization.AssignmentGrant, authorization.AssignmentRevoke,
+		authorization.AuditRBACRead, authorization.ActivityManage, authorization.ActivityAuditRead, authorization.AuditMembershipRead,
+		authorization.InvitationRead, authorization.InvitationCreate, authorization.InvitationRevoke,
+	} {
+		if !slices.Contains(adminPermissions.Permissions, permission) {
+			t.Fatalf("global administrator missing %s", permission)
+		}
 	}
 	call("DELETE", rbachttp.AssignmentsPath+"/"+assignment.ID, fmt.Sprintf(`{"reason":"fixture","step_up_id":"%s"}`, proof.ID), origin, admin, 400)
+}
+
+func TestRBACWebRevocationEndsRoleAdministrationUntilExplicitlyReapproved(t *testing.T) {
+	f := adminSetup(t)
+	roles := authorization.New(f.pool)
+	entries, err := roles.GrantBundle(t.Context(), authorization.Operation{
+		Action: "grant-bundle", Bundle: "full_admin", UserID: f.managerID, Operator: "test", Reason: "combined responsibilities",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var activityID, accessID string
+	for _, entry := range entries {
+		switch entry.Role {
+		case authorization.ActivityAdmin:
+			activityID = entry.ID
+		case authorization.AccessAdmin:
+			accessID = entry.ID
+		}
+	}
+	if activityID == "" || accessID == "" {
+		t.Fatal("missing activity or role administration assignment")
+	}
+	f.request(t, f.manager, f.managerID, "GET", rbachttp.CatalogPath, "", "", 200)
+	options := func(id string, want int) string {
+		t.Helper()
+		intent := fmt.Sprintf(`{"purpose":"rbac_revoke","method":"email_otp","target":{"assignment_id":%q}}`, id)
+		return f.request(t, f.access, f.accessID, "POST", rbachttp.OptionsPath, intent, adminOrigin, want)
+	}
+	options(accessID, 404)
+	var proof struct {
+		ID string `json:"step_up_id"`
+	}
+	if json.Unmarshal([]byte(options(activityID, 200)), &proof) != nil || proof.ID == "" {
+		t.Fatal("missing proof for activity administrator revocation")
+	}
+	write := fmt.Sprintf(`{"reason":"Duty change","step_up_id":%q}`, proof.ID)
+	f.request(t, f.access, f.accessID, "DELETE", rbachttp.AssignmentsPath+"/"+activityID, write, adminOrigin, 200)
+	assertRestricted := func(withActivity bool) {
+		t.Helper()
+		f.request(t, f.manager, f.managerID, "GET", rbachttp.CatalogPath, "", "", 403)
+		f.request(t, f.manager, f.managerID, "GET", rbachttp.AssignmentsPath, "", "", 403)
+		f.request(t, f.manager, f.managerID, "GET", invitePath, "", "", 200)
+		var mine authorization.Effective
+		body := f.request(t, f.manager, f.managerID, "GET", rbachttp.MinePath, "", "", 200)
+		if json.Unmarshal([]byte(body), &mine) != nil || slices.Contains(mine.Permissions, authorization.AssignmentGrant) ||
+			slices.Contains(mine.Permissions, authorization.ActivityManage) != withActivity ||
+			slices.Contains(mine.Roles, authorization.EffectiveRole{Role: authorization.AccessAdmin, Scope: authorization.Global()}) {
+			t.Fatal("role administration survived or returned without a new approval")
+		}
+	}
+	assertRestricted(false)
+	query := rbachttp.AuditPath + "?operation=role.revoked&target_user_id=" + f.managerID
+	var page authorization.AuditPage
+	body := f.request(t, f.access, f.accessID, "GET", query, "", "", 200)
+	if json.Unmarshal([]byte(body), &page) != nil || len(page.Events) != 2 || page.Events[0].CorrelationID != page.Events[1].CorrelationID {
+		t.Fatal("ordinary and linked access revocations must be audited together")
+	}
+	for _, event := range page.Events {
+		if event.ActorSource != "web" || event.ActorID == nil || *event.ActorID != f.accessID ||
+			event.Reason == nil || *event.Reason != "Duty change" || event.RoleAssignmentID == nil ||
+			(*event.RoleAssignmentID != activityID && *event.RoleAssignmentID != accessID) {
+			t.Fatal("linked revocation lost assignment or web attribution")
+		}
+	}
+	if _, err := roles.Operate(t.Context(), authorization.Operation{
+		Action: "grant", Role: authorization.ActivityAdmin, UserID: f.managerID, Operator: "test", Reason: "resume activity duties",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertRestricted(true)
 }

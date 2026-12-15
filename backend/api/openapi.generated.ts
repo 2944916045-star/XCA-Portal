@@ -28,7 +28,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Read the static global authorization catalog */
+    /**
+     * Read the static global authorization catalog
+     * @description Only an active member holding all three global roles can manage roles or read RBAC audit data. Bundles never appear as roles.
+     */
     get: operations["listRBACRoles"];
     put?: never;
     post?: never;
@@ -49,10 +52,30 @@ export interface paths {
     get: operations["listRBACAssignments"];
     put?: never;
     /**
-     * Grant the globally delegable membership administrator role
+     * Grant an individual content or activity administrator role
      * @description Requires a single-use Step-up proof for the exact target. Duplicate active assignments return 409. Reconcile from the list before retrying after a lost response.
      */
     post: operations["grantRBACAssignment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/rbac/assignments/bundle": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Atomically grant the missing roles of a fixed bundle
+     * @description Requires a global administrator and another active member. A full_admin grant requires a Passkey proof. Existing grants are kept. Each new grant has a separate audit record with the same correlation ID.
+     */
+    post: operations["grantRBACBundle"];
     delete?: never;
     options?: never;
     head?: never;
@@ -90,7 +113,7 @@ export interface paths {
     put?: never;
     /**
      * Begin a Passkey proof or explicitly request a recent OTP proof
-     * @description Prefer Passkey. The explicit email OTP path uses an already recently verified session and does not send mail.
+     * @description Use Passkey for full_admin. For other targets, explicit email_otp uses the current session's recent OTP verification and does not send mail.
      */
     post: operations["getRBACStepUpOptions"];
     delete?: never;
@@ -151,7 +174,7 @@ export interface paths {
     put?: never;
     /**
      * Create an invitation and return its activation token once
-     * @description Requires invitation.create and an exact single-use proof. Use a fresh request_id for each creation. Never automatically retry or log the response.
+     * @description Requires invitation.create and an exact single-use proof. Use a fresh request_id for each creation. Member invitations preapprove membership, departments and any explicitly selected roles. Only a global administrator can include roles. The server stores the expanded role set. Activation requires the original, still-effective approvals and never accepts client overrides. Never automatically retry or log the response.
      */
     post: operations["createAdminInvitation"];
     delete?: never;
@@ -171,7 +194,7 @@ export interface paths {
     put?: never;
     /**
      * Create invitations atomically with one proof for the ordered list
-     * @description Requires invitation.create. Each recipient needs a fresh request ID. Never log or automatically retry this request. Use request_ids to check a lost response.
+     * @description Requires invitation.create. Resolve defaults and overrides into each recipient before confirmation. The proof covers the ordered recipients, account types, departments, expanded role sets and original grants. Any full_admin recipient requires Passkey for the entire batch. Each recipient needs a fresh request ID. Never log or automatically retry this request. Use request_ids to check a lost response.
      */
     post: operations["createAdminInvitationBatch"];
     delete?: never;
@@ -196,7 +219,7 @@ export interface paths {
     post?: never;
     /**
      * Revoke an active invitation
-     * @description Requires invitation.revoke and a single-use proof for this invitation ID and reason.
+     * @description Requires invitation.revoke and a single-use proof for this invitation ID and reason. Role invitations also require a global administrator, and full_admin invitations require Passkey.
      */
     delete: operations["revokeAdminInvitation"];
     options?: never;
@@ -215,7 +238,7 @@ export interface paths {
     put?: never;
     /**
      * Begin a proof for an exact invitation creation or revocation
-     * @description Requires invitation.create or invitation.revoke for the specified target. Prefer Passkey. Explicit email_otp uses the existing recent OTP verification and does not send mail.
+     * @description Requires invitation.create or invitation.revoke for the specified target. Any full_admin invitation requires Passkey, including in a batch or on revocation. Otherwise explicit email_otp uses an existing recent OTP verification and does not send mail.
      */
     post: operations["getInvitationStepUpOptions"];
     delete?: never;
@@ -412,8 +435,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * List eligible targets for a membership administrator assignment
-     * @description Requires rbac.assignment.grant. Lists active accounts with active membership in ascending account UUID order, excluding the actor and holders of a non-revoked membership administrator assignment.
+     * List eligible targets for an individual role or bundle
+     * @description Requires rbac.assignment.grant. Lists other active members missing at least one selected role, in account UUID order. Specify role or bundle, not both. Defaults to membership_admin when neither is present.
      */
     get: operations["listRBACCandidates"];
     put?: never;
@@ -452,10 +475,30 @@ export interface paths {
     get: operations["getCurrentProfile"];
     /**
      * Replace all editable fields of the signed-in user’s profile
-     * @description The existing session determines the user. Requires the exact browser Origin and a single JSON object with exactly the three editable fields plus the version returned by the last profile read. A stale version is rejected without changes.
+     * @description The existing session determines the user. Requires the exact browser Origin and a single JSON object with all profile fields and the last read version. Changing college, major, class or login email requires flow_id and code for the current address. Changing login email additionally requires new_email, new_flow_id and new_code. Both codes must be requested for the same new address, session and profile version. A stale version is rejected without changes.
      */
     put: operations["replaceCurrentProfile"];
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/account/profile/code": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Request a code for a signed-in user's profile changes
+     * @description Use target current for the current login address. To change email, include the same new_email in both requests, one for target current and one for target new. These codes cannot establish sessions or authorize other types of operation. Ineligible new addresses receive the same response without delivery.
+     */
+    post: operations["requestAccountProfileCode"];
     delete?: never;
     options?: never;
     head?: never;
@@ -507,7 +550,7 @@ export interface paths {
     put?: never;
     /**
      * Request a sign-in or invitation activation code
-     * @description Syntactically valid, non-rate-limited requests receive indistinguishable 202 responses for real and ineligible accounts or invitations. A single recipient's delivery failure or exhausted delivery budget does not change the public response. A new request invalidates earlier unused challenges for the same email address.
+     * @description Syntactically valid, non-rate-limited requests receive indistinguishable 202 responses for real and ineligible accounts or invitations. A single recipient's delivery failure or exhausted delivery budget does not change the public response. A new request invalidates earlier unused sign-in and invitation challenges for the same address.
      */
     post: operations["requestEmailCode"];
     delete?: never;
@@ -1424,10 +1467,32 @@ export interface components {
     };
     /** @enum {string} */
     InvitationStatus: "active" | "expired" | "revoked" | "used";
+    /**
+     * @description Omission means portal. Only member allows department assignments and administrative role presets.
+     * @enum {string}
+     */
+    InvitationAccountType: "portal" | "member";
+    /** @description Unique department set, empty if omitted. Returned in lexical order. Must be empty for portal. */
+    InvitationDepartments: components["schemas"]["DepartmentSlug"][];
+    /**
+     * @description Omission means none. Any other preset requires a member invitation and a global administrator. full_admin requires Passkey.
+     * @enum {string}
+     */
+    InvitationRolePreset:
+      | "none"
+      | "membership_admin"
+      | "activity_admin"
+      | "operations_admin"
+      | "full_admin";
+    /** @description Immutable lexical snapshot expanded at issuance. Empty for ordinary invitations. access_admin can only appear with both other roles. */
+    InvitationRoles: components["schemas"]["RBACRole"][];
     AdminInvitation: {
       /** Format: uuid */
       id: string;
       masked_email: string;
+      account_type: components["schemas"]["InvitationAccountType"];
+      department_slugs: components["schemas"]["InvitationDepartments"];
+      roles: components["schemas"]["InvitationRoles"];
       login_name: string;
       status: components["schemas"]["InvitationStatus"];
       /** Format: date-time */
@@ -1460,6 +1525,9 @@ export interface components {
       email: string;
       login_name: string;
       display_name: string;
+      account_type?: components["schemas"]["InvitationAccountType"];
+      department_slugs?: components["schemas"]["InvitationDepartments"];
+      role_preset?: components["schemas"]["InvitationRolePreset"];
       ttl_us: number;
       reason: components["schemas"]["InvitationReason"];
       /** Format: uuid */
@@ -1470,6 +1538,9 @@ export interface components {
       email: string;
       login_name: string;
       display_name: string;
+      account_type?: components["schemas"]["InvitationAccountType"];
+      department_slugs?: components["schemas"]["InvitationDepartments"];
+      role_preset?: components["schemas"]["InvitationRolePreset"];
       ttl_us: number;
       reason: components["schemas"]["InvitationReason"];
       /** Format: uuid */
@@ -1481,6 +1552,9 @@ export interface components {
       email: string;
       login_name: string;
       display_name: string;
+      account_type?: components["schemas"]["InvitationAccountType"];
+      department_slugs?: components["schemas"]["InvitationDepartments"];
+      role_preset?: components["schemas"]["InvitationRolePreset"];
       /** Format: uuid */
       request_id: string;
     };
@@ -1722,6 +1796,11 @@ export interface components {
     };
     /** @enum {string} */
     RBACRole: "access_admin" | "membership_admin" | "activity_admin";
+    /**
+     * @description operations_admin grants membership_admin and activity_admin. full_admin adds access_admin. These fixed presets do not inherit new roles.
+     * @enum {string}
+     */
+    RBACBundle: "operations_admin" | "full_admin";
     /** @enum {string} */
     DelegableRBACRole: "membership_admin" | "activity_admin";
     /** @enum {string} */
@@ -1805,6 +1884,25 @@ export interface components {
       /** @constant */
       scope: "global";
     };
+    RBACBundleGrantTarget: {
+      /** Format: uuid */
+      user_id: string;
+      bundle: components["schemas"]["RBACBundle"];
+      /** @constant */
+      scope: "global";
+    };
+    RBACBundleGrant: {
+      /** Format: uuid */
+      user_id: string;
+      bundle: components["schemas"]["RBACBundle"];
+      /** @constant */
+      scope: "global";
+      reason: string;
+      step_up_id: components["schemas"]["BoundProofID"];
+    };
+    RBACBundleGranted: {
+      assignments: components["schemas"]["RBACAssignment"][];
+    };
     RBACRevokeTarget: {
       /** Format: uuid */
       assignment_id: string;
@@ -1825,6 +1923,16 @@ export interface components {
     RBACStepUpRequest:
       | {
           /** @constant */
+          purpose: "rbac_bundle";
+          /**
+           * @description full_admin requires passkey.
+           * @enum {string}
+           */
+          method: "passkey" | "email_otp";
+          target: components["schemas"]["RBACBundleGrantTarget"];
+        }
+      | {
+          /** @constant */
           purpose: "rbac_grant";
           /** @enum {string} */
           method: "passkey" | "email_otp";
@@ -1838,6 +1946,13 @@ export interface components {
           target: components["schemas"]["RBACRevokeTarget"];
         };
     RBACStepUpVerification:
+      | {
+          /** @constant */
+          purpose: "rbac_bundle";
+          target: components["schemas"]["RBACBundleGrantTarget"];
+          flow_id: components["schemas"]["BoundProofID"];
+          credential: components["schemas"]["PasskeyAssertionCredential"];
+        }
       | {
           /** @constant */
           purpose: "rbac_grant";
@@ -1872,11 +1987,30 @@ export interface components {
       /** Format: date-time */
       created_at: string;
     };
+    AccountProfileCodeRequest: {
+      version: components["schemas"]["AccountProfileVersion"];
+      /** @enum {string} */
+      target: "current" | "new";
+      new_email?: components["schemas"]["AccountEmail"];
+    };
+    /** Format: email */
+    AccountEmail: string;
     AccountProfileInput: {
       display_name: string;
       bio: string;
       avatar_style: components["schemas"]["AccountAvatarStyle"];
+      /** @description Exact college name from the academic directory, or empty together with major. */
+      college: string;
+      /** @description Exact program name offered by the selected college, or empty together with college. */
+      major: string;
+      /** @description Empty or YYYY级N班 with entry year from 2015 and class number 1 to 4. Each year opens on October 1 at 00:00 UTC+08:00. Legacy text can only be kept unchanged. */
+      class_name: string;
       version: components["schemas"]["AccountProfileVersion"];
+      flow_id?: components["schemas"]["FlowId"];
+      code?: string;
+      new_email?: components["schemas"]["AccountEmail"];
+      new_flow_id?: components["schemas"]["FlowId"];
+      new_code?: string;
     };
     /** @description Per-account profile revision, initialized to 1 and incremented after each successful replacement. */
     AccountProfileVersion: number;
@@ -1886,6 +2020,10 @@ export interface components {
       display_name: string;
       bio: string;
       avatar_style: components["schemas"]["AccountAvatarStyle"];
+      college: string;
+      major: string;
+      class_name: string;
+      email: components["schemas"]["AccountEmail"];
       /** Format: date-time */
       updated_at: string;
       version: components["schemas"]["AccountProfileVersion"];
@@ -2109,6 +2247,7 @@ export interface components {
       operation_id: string;
     };
     /**
+     * @description Invitation presets come exclusively from the locked invitation, not from this request. Invalid approvals or unavailable departments reject the entire activation with invalid_or_expired_code.
      * @example {
      *       "flow_id": "abcdefghijklmnopqrstuvwxyz012345",
      *       "code": "012345"
@@ -2899,7 +3038,7 @@ export interface components {
         };
       };
     };
-    /** @description The shared member version is stale or the change is not allowed in the current membership state. */
+    /** @description The member version is stale, the transition is invalid, or it would remove the last global administrator. */
     MemberConflict: {
       headers: {
         "Cache-Control": components["headers"]["NoStore"];
@@ -2909,7 +3048,10 @@ export interface components {
         "application/json": {
           error: {
             /** @enum {string} */
-            code: "member_version_conflict" | "invalid_membership_transition";
+            code:
+              | "member_version_conflict"
+              | "invalid_membership_transition"
+              | "assignment_conflict";
           };
         };
       };
@@ -2929,7 +3071,7 @@ export interface components {
         };
       };
     };
-    /** @description Permission denied, origin rejected or recent OTP required. */
+    /** @description Permission denied, origin rejected or the required authentication factor is unavailable. */
     RBACForbidden: {
       headers: {
         "Cache-Control": components["headers"]["NoStore"];
@@ -2939,7 +3081,11 @@ export interface components {
         "application/json": {
           error: {
             /** @enum {string} */
-            code: "permission_denied" | "invalid_request" | "recent_otp_required";
+            code:
+              | "permission_denied"
+              | "invalid_request"
+              | "recent_otp_required"
+              | "passkey_required";
           };
         };
       };
@@ -3282,6 +3428,46 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["RBACAssignment"];
+        };
+      };
+      400: components["responses"]["RBACInvalid"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["RBACForbidden"];
+      404: components["responses"]["RBACNotFound"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      409: components["responses"]["RBACConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  grantRBACBundle: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RBACBundleGrant"];
+      };
+    };
+    responses: {
+      /** @description Only newly granted roles, not a new authorization identity. */
+      201: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RBACBundleGranted"];
         };
       };
       400: components["responses"]["RBACInvalid"];
@@ -3993,8 +4179,9 @@ export interface operations {
       query?: {
         /** @description Case-insensitive literal substring of login or display name, or an exact account UUID. Must contain a non-whitespace character and no control characters. */
         q?: components["parameters"]["DirectorySearch"];
-        /** @description Delegable global role to query eligible candidates for. Defaults to membership_admin. */
+        /** @description A single delegable role. */
         role?: components["schemas"]["DelegableRBACRole"];
+        bundle?: components["schemas"]["RBACBundle"];
         /** @description Continue strictly after the account UUID returned by the previous page. */
         cursor?: components["parameters"]["DirectoryCursor"];
         limit?: components["parameters"]["AdminPageLimit"];
@@ -4102,12 +4289,59 @@ export interface operations {
           "application/json": components["schemas"]["AccountProfile"];
         };
       };
-      400: components["responses"]["InvalidRequest"];
+      /** @description Invalid profile, unavailable address or invalid, missing or expired verification code. */
+      400: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VerifyError"];
+        };
+      };
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["InvalidOrigin"];
       409: components["responses"]["AccountProfileVersionConflict"];
       413: components["responses"]["TooLarge"];
       415: components["responses"]["PasskeyUnsupportedMedia"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  requestAccountProfileCode: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccountProfileCodeRequest"];
+      };
+    };
+    responses: {
+      /** @description An opaque profile verification flow. */
+      202: {
+        headers: {
+          "Retry-After": components["headers"]["RetryAfter"];
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EmailCodeAccepted"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["InvalidOrigin"];
+      405: components["responses"]["PasskeyMethodNotAllowed"];
+      409: components["responses"]["AccountProfileVersionConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
       503: components["responses"]["Unavailable"];
     };
   };

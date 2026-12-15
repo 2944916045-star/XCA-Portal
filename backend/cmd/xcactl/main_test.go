@@ -103,6 +103,10 @@ func TestProductionRequiresExplicitFlagBeforeDatabaseAccess(t *testing.T) {
 	}
 	lookup := func(key string) (string, bool) { value, ok := values[key]; return value, ok }
 	for _, args := range [][]string{
+		{"rbac", "bootstrap", "--user-id", "51230422-4382-4204-9233-40cb9ca78776", "--operator", "on-call", "--reason", "approved", "--confirm", "bootstrap"},
+		{"rbac", "bootstrap", "--user-id", "51230422-4382-4204-9233-40cb9ca78776", "--operator", "on-call", "--reason", "approved", "--confirm", "bootstrap", "--allow-production=false"},
+		{"rbac", "recover", "--user-id", "51230422-4382-4204-9233-40cb9ca78776", "--operator", "on-call", "--reason", "approved", "--confirm", "recover"},
+		{"rbac", "grant-bundle", "--user-id", "51230422-4382-4204-9233-40cb9ca78776", "--bundle", "full_admin", "--operator", "on-call", "--reason", "approved", "--confirm", "grant-bundle"},
 		{"oidc", "show", "--id", "web"},
 		{"oidc", "rotate-key", "--operator", "on-call", "--reason", "scheduled", "--confirm", "rotate-key"},
 		{"show", "--id", "a"},

@@ -46,7 +46,12 @@ async function openAccount(page: Page) {
   await expect(page.getByTestId("account-overview")).toBeVisible();
 }
 
-async function editProfileAndVerifyPeer(page: Page, context: BrowserContext, marker: string) {
+async function editProfileAndVerifyPeer(
+  page: Page,
+  context: BrowserContext,
+  marker: string,
+  email: string,
+) {
   await openAccount(page);
   const peer = await context.newPage();
   try {
@@ -55,8 +60,10 @@ async function editProfileAndVerifyPeer(page: Page, context: BrowserContext, mar
     await expect(peerName).not.toHaveText(marker);
     await expect(peer.getByTestId("account-admin-entry")).toHaveCount(0);
     await profileLink(page).click();
+    await expect(page.getByTestId("profile-email")).toHaveValue(email);
     await page.getByTestId("profile-display-name").fill(marker);
     await page.getByTestId("profile-bio").fill("Saved against the isolated Go service.");
+    await expect(page.getByTestId("profile-current-send")).toHaveCount(0);
     const saved = page.waitForResponse(
       (response) =>
         response.url().endsWith("/api/v1/account/profile") &&
@@ -107,7 +114,7 @@ test("@live-passkey account center edits a real profile and reuses Passkey enrol
   expect(before.membership).toBeNull();
 
   try {
-    await editProfileAndVerifyPeer(page, context, marker);
+    await editProfileAndVerifyPeer(page, context, marker, target.email);
     await verifyProfilePrivacy(page, context.request, marker);
     expect(
       dbScalar(`SELECT count(*) FROM memberships WHERE user_id = '${before.account.id}'`),
@@ -130,6 +137,9 @@ test("@live-passkey account center edits a real profile and reuses Passkey enrol
           display_name: before.profile.display_name,
           bio: before.profile.bio,
           avatar_style: before.profile.avatar_style,
+          college: before.profile.college,
+          major: before.profile.major,
+          class_name: before.profile.class_name,
           version: current.profile.version,
         },
       });

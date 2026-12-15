@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -29,16 +30,33 @@ func AllowsTransition(from, to string) bool {
 	}
 }
 
+func ValidDepartmentSlug(slug string) bool {
+	switch slug {
+	case "ai", "hardware", "networks", "events":
+		return true
+	}
+	return false
+}
+
+// The caller holds the newly inserted or locked account and has verified that no membership exists.
+// 调用方持有新建或锁定的账户，且已确认该账户没有成员关系。
+func ActivateNewMemberInTx(ctx context.Context, tx pgx.Tx, userID string) error {
+	if err := SetMembershipStatusInTx(ctx, tx, userID, "pending"); err != nil {
+		return err
+	}
+	return SetMembershipStatusInTx(ctx, tx, userID, "active")
+}
+
 // SetMembershipStatus is a trusted provisioning action and is not exposed over HTTP.
 // SetMembershipStatus 仅供受信任的内部成员管理流程调用，不对 HTTP 暴露。
 func (s *Service) SetMembershipStatus(ctx context.Context, userID, next string) error {
-	return s.withProvisioning(ctx, userID, func(tx pgx.Tx) error {
+	return s.withProvisioning(ctx, userID, true, func(tx pgx.Tx) error {
 		return SetMembershipStatusInTx(ctx, tx, userID, next)
 	})
 }
 
-// SetMembershipStatusInTx requires the caller to hold the target user's row lock.
-// SetMembershipStatusInTx 要求调用方持有目标账户行锁。
+// Transitions on existing memberships require the directory lock before the target account lock.
+// 变更已有成员状态时，调用方须先锁授权目录，再锁目标账户。
 func SetMembershipStatusInTx(ctx context.Context, tx pgx.Tx, userID, next string) error {
 	previous, err := MembershipStatusInTx(ctx, tx, userID)
 	if err != nil {
@@ -56,6 +74,10 @@ func SetMembershipStatusInTx(ctx context.Context, tx pgx.Tx, userID, next string
 			WHERE user_id = $1`, userID, next)
 	}
 	if err != nil {
+		var violation *pgconn.PgError
+		if errors.As(err, &violation) && violation.Code == "23514" && violation.ConstraintName == "last_full_admin" {
+			return ErrInvalidTransition
+		}
 		return ErrUnavailable
 	}
 	if next == "left" {
@@ -74,7 +96,7 @@ func SetMembershipStatusInTx(ctx context.Context, tx pgx.Tx, userID, next string
 // SetDepartmentAssignment records assignment intervals without deleting previous affiliations.
 // SetDepartmentAssignment 保存历次部门归属及时间，不删除已有记录。
 func (s *Service) SetDepartmentAssignment(ctx context.Context, userID, slug string, assigned bool) error {
-	return s.withProvisioning(ctx, userID, func(tx pgx.Tx) error {
+	return s.withProvisioning(ctx, userID, false, func(tx pgx.Tx) error {
 		return SetDepartmentAssignmentInTx(ctx, tx, userID, slug, assigned)
 	})
 }
@@ -122,7 +144,7 @@ func MembershipStatusInTx(ctx context.Context, tx pgx.Tx, userID string) (string
 	return status, nil
 }
 
-func (s *Service) withProvisioning(ctx context.Context, userID string, change func(pgx.Tx) error) error {
+func (s *Service) withProvisioning(ctx context.Context, userID string, changeStatus bool, change func(pgx.Tx) error) error {
 	if !validAccountID(userID) {
 		return ErrAccountNotFound
 	}
@@ -134,6 +156,12 @@ func (s *Service) withProvisioning(ctx context.Context, userID string, change fu
 		return ErrUnavailable
 	}
 	defer tx.Rollback(context.Background())
+	if changeStatus {
+		var role string
+		if tx.QueryRow(ctx, `SELECT id FROM roles WHERE id='access_admin' FOR UPDATE`).Scan(&role) != nil {
+			return ErrUnavailable
+		}
+	}
 	var id string
 	err = tx.QueryRow(ctx, `SELECT id::text FROM users WHERE id = $1 FOR UPDATE`, userID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {

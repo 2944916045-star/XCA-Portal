@@ -8,15 +8,17 @@ import (
 	"errors"
 	"time"
 
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/account"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var (
-	ErrConflict     = errors.New("email or login name already in use")
-	ErrNotFound     = errors.New("invitation not found")
-	ErrNotRevocable = errors.New("invitation is already used, revoked or expired")
+	ErrConflict             = errors.New("email or login name already in use")
+	ErrNotFound             = errors.New("invitation not found")
+	ErrNotRevocable         = errors.New("invitation is already used, revoked or expired")
+	ErrRoleApprovalRequired = errors.New("role invitations require a global administrator to confirm revocation on the web")
 )
 
 const (
@@ -31,6 +33,7 @@ const StatusSQL = `CASE WHEN i.used_at IS NOT NULL THEN 'used' WHEN i.revoked_at
 	WHEN i.expires_at <= statement_timestamp() THEN 'expired' ELSE 'active' END`
 
 type Invitation struct {
+	Preset
 	ID          string
 	Email       string
 	LoginName   string
@@ -44,6 +47,7 @@ type Invitation struct {
 }
 
 type CreateInput struct {
+	Preset
 	Email       string
 	LoginName   string
 	DisplayName string
@@ -53,18 +57,7 @@ type CreateInput struct {
 // LockKeys serializes invitation creation and activation for matching identities.
 // LockKeys 对匹配身份的邀请创建和激活进行串行化。
 func LockKeys(ctx context.Context, tx pgx.Tx, email, login string) error {
-	return lockIdentities(ctx, tx, []string{email}, []string{login}, nil)
-}
-
-// Acquire all email locks before login and request locks, independently of the submitted order.
-// 不论名单顺序如何，都按邮箱、登录名和请求编号的顺序分组加锁。
-func lockIdentities(ctx context.Context, tx pgx.Tx, emails, logins, requests []string) error {
-	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended(k, 0)) FROM (
-        SELECT 'xca-invitation-email:' || unnest($1::text[]) AS k
-        UNION ALL SELECT 'xca-invitation-login:' || unnest($2::text[])
-        UNION ALL SELECT 'xca-invitation-request:' || unnest($3::text[])
-    ) keys ORDER BY k COLLATE "C"`, emails, logins, requests)
-	return err
+	return account.LockIdentities(ctx, tx, []string{email}, []string{login}, nil)
 }
 
 type Store struct {
@@ -148,11 +141,12 @@ func insertLocked(ctx context.Context, tx pgx.Tx, input CreateInput, requestID *
 	token := base64.RawURLEncoding.EncodeToString(random[:])
 	digest := sha256.Sum256([]byte(token))
 	var created Invitation
-	err := tx.QueryRow(ctx, `INSERT INTO invitations (token_digest, email, login_name, display_name, created_at, expires_at, request_id)
-		VALUES ($1, $2, $3, $4, statement_timestamp(), statement_timestamp() + $5::bigint * interval '1 microsecond', $6)
+	err := tx.QueryRow(ctx, `INSERT INTO invitations (token_digest, email, login_name, display_name, created_at, expires_at,
+		request_id, account_type, department_slugs, roles)
+		VALUES ($1, $2, $3, $4, statement_timestamp(), statement_timestamp() + $5::bigint * interval '1 microsecond', $6, $7, $8, $9)
 		ON CONFLICT DO NOTHING
 		RETURNING id::text, email, login_name, display_name, created_at, expires_at`,
-		digest[:], input.Email, input.LoginName, input.DisplayName, input.TTL.Microseconds(), requestID).
+		digest[:], input.Email, input.LoginName, input.DisplayName, input.TTL.Microseconds(), requestID, input.AccountType, input.DepartmentSlugs, input.Roles).
 		Scan(&created.ID, &created.Email, &created.LoginName, &created.DisplayName, &created.CreatedAt, &created.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Invitation{}, "", ErrConflict
@@ -160,6 +154,7 @@ func insertLocked(ctx context.Context, tx pgx.Tx, input CreateInput, requestID *
 	if err != nil {
 		return Invitation{}, "", err
 	}
+	created.Preset = input.Preset
 	created.Status = "active"
 	return created, token, nil
 }
@@ -173,10 +168,10 @@ func (s *Store) Get(ctx context.Context, id string) (Invitation, error) {
 	}
 	var invitation Invitation
 	err := s.pool.QueryRow(ctx, `SELECT id::text, email, login_name, display_name, created_at, expires_at,
-		revoked_at, used_at, user_id::text, `+StatusSQL+`
+		revoked_at, used_at, user_id::text, account_type, department_slugs, roles, `+StatusSQL+`
 		FROM invitations i WHERE id = $1`, uuid).Scan(&invitation.ID, &invitation.Email,
 		&invitation.LoginName, &invitation.DisplayName, &invitation.CreatedAt, &invitation.ExpiresAt,
-		&invitation.RevokedAt, &invitation.UsedAt, &invitation.UserID, &invitation.Status)
+		&invitation.RevokedAt, &invitation.UsedAt, &invitation.UserID, &invitation.AccountType, &invitation.DepartmentSlugs, &invitation.Roles, &invitation.Status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Invitation{}, ErrNotFound
 	}
@@ -187,23 +182,27 @@ func (s *Store) Get(ctx context.Context, id string) (Invitation, error) {
 // Revoke 撤销有效邀请，不修改任何账户。
 func (s *Store) Revoke(ctx context.Context, id string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		return RevokeInTx(ctx, tx, id)
+		return RevokeInTx(ctx, tx, id, nil)
 	})
 }
 
-// RevokeInTx checks the database clock in a new statement after obtaining the activation lock.
-// RevokeInTx 取得与激活共用的行锁后，用下一条语句的数据库时间检查有效期。
-func RevokeInTx(ctx context.Context, tx pgx.Tx, id string) error {
+// RevokeInTx requires the role set confirmed by Step-up, then rechecks the clock after locking.
+// RevokeInTx 比对二次确认绑定的角色集合，取得与激活共用的行锁后复核有效期。
+func RevokeInTx(ctx context.Context, tx pgx.Tx, id string, approvedRoles []string) error {
 	var uuid pgtype.UUID
 	if err := uuid.Scan(id); err != nil {
 		return ErrNotFound
 	}
-	locked, err := tx.Exec(ctx, `SELECT id FROM invitations WHERE id = $1 FOR UPDATE`, uuid)
+	var matches bool
+	err := tx.QueryRow(ctx, `SELECT roles=coalesce($2::text[],'{}') FROM invitations WHERE id=$1 FOR UPDATE`, uuid, approvedRoles).Scan(&matches)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
 	if err != nil {
 		return err
 	}
-	if locked.RowsAffected() == 0 {
-		return ErrNotFound
+	if !matches {
+		return ErrRoleApprovalRequired
 	}
 	tag, err := tx.Exec(ctx, `UPDATE invitations SET revoked_at = statement_timestamp(), active_slot = false
 		WHERE id = $1 AND active_slot AND expires_at > statement_timestamp()`, uuid)

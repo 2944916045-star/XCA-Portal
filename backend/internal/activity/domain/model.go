@@ -745,7 +745,7 @@ func ValidateCheckpointInput(in *CheckpointInput) error {
 	if in.RotationSeconds == 0 {
 		in.RotationSeconds = 30
 	}
-	if in.RotationSeconds < 15 || in.RotationSeconds > 120 || in.GraceSeconds < 0 || in.GraceSeconds > 30 {
+	if in.RotationSeconds < 8 || in.RotationSeconds > 120 || in.GraceSeconds < 0 || in.GraceSeconds > 30 {
 		return ErrInvalid
 	}
 	if in.OpensAt != nil && in.ClosesAt != nil && !in.ClosesAt.After(*in.OpensAt) {

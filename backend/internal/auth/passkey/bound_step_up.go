@@ -20,6 +20,12 @@ func ValidStepUpID(encoded string) bool {
 	return err == nil
 }
 
+var ErrPasskeyRequired = errors.New("passkey_required")
+
+func passkeyOnly(purpose string) bool {
+	return purpose == "invitation_full_admin" || purpose == "rbac_full_admin" || purpose == "activity_checkin"
+}
+
 func validBoundIntent(purpose, target string) bool {
 	if len(target) != 64 {
 		return false
@@ -27,7 +33,7 @@ func validBoundIntent(purpose, target string) bool {
 	switch purpose {
 	case "rbac_grant", "rbac_revoke", "membership_status", "invitation_create", "invitation_revoke",
 		"activity_cancel", "activity_archive", "activity_organizer", "activity_attendance_override",
-		"activity_checkin":
+		"activity_checkin", "invitation_full_admin", "rbac_full_admin":
 		var digest [32]byte
 		_, err := hex.Decode(digest[:], []byte(target))
 		return err == nil
@@ -53,7 +59,7 @@ func (p *Passkeys) VerifyBoundStepUp(ctx context.Context, token, purpose, target
 // BoundOTPProof issues an explicit, one-use proof from the existing recent OTP policy.
 // BoundOTPProof 根据既有近期 OTP 策略按明确用途签发一次性证明。
 func (p *Passkeys) BoundOTPProof(ctx context.Context, token, purpose, target string) (string, error) {
-	if !validBoundIntent(purpose, target) || purpose == "activity_checkin" {
+	if !validBoundIntent(purpose, target) || passkeyOnly(purpose) {
 		return "", auth.ErrInvalidRequest
 	}
 	if err := p.reserveStepUp(ctx, token, purpose, "", nil); err != nil {
@@ -113,10 +119,10 @@ func (p *Passkeys) ConsumeBoundStepUp(ctx context.Context, tx pgx.Tx, digest []b
 	WHERE g.flow_id=$1 AND g.session_id=$2 AND g.user_id=$3 AND g.purpose=$4 AND g.operation_target=$5
 	  AND g.rp_id=$6 AND g.origin=$7 AND g.expires_at > clock_timestamp()
 	  AND s.id=g.session_id AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
-	  AND (EXISTS (SELECT 1 FROM passkey_proof) OR (g.verified_by_otp AND s.otp_verified_at<=clock_timestamp()
+	  AND (EXISTS (SELECT 1 FROM passkey_proof) OR (NOT $9 AND g.verified_by_otp AND s.otp_verified_at<=clock_timestamp()
 	       AND s.otp_verified_at>clock_timestamp()-make_interval(secs => $8)))
 	RETURNING g.expires_at`, flow, actor.sessionID, actor.userID, purpose, target,
-		p.rpID, p.origin, p.recentOTP.Seconds()).Scan(&expires)
+		p.rpID, p.origin, p.recentOTP.Seconds(), passkeyOnly(purpose)).Scan(&expires)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return expires, ErrPasskeyInvalidStepUp
 	}

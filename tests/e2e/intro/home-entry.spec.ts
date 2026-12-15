@@ -1,6 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
+import { acknowledgePreview } from "../support/entry";
 import { setThemePreference } from "../support/preferences";
 import { SCENE_TIMEOUT, SETTLE_TIMEOUT } from "../support/timing";
+
+test.beforeEach(acknowledgePreview);
 
 async function ready(page: Page) {
   // Skipping settles by frames on software renderers; the default 20s window is too short.

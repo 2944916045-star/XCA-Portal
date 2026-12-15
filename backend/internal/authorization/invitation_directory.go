@@ -16,6 +16,7 @@ type InvitationFilter struct {
 }
 
 type AdminInvitation struct {
+	invitation.Preset
 	ID          string     `json:"id"`
 	MaskedEmail string     `json:"masked_email"`
 	LoginName   string     `json:"login_name"`
@@ -40,12 +41,13 @@ type InvitationPage struct {
 const invitationSelect = `SELECT i.id::text,
 	CASE WHEN position('@' IN i.email)>2 THEN left(i.email,1) ELSE '' END || '…@' || split_part(i.email,'@',2),
 	i.login_name, ` + invitation.StatusSQL + `, i.created_at, i.expires_at, i.used_at, i.revoked_at, i.user_id::text,
-	a.actor_id::text, a.operator, a.reason FROM invitations i
+	a.actor_id::text, a.operator, a.reason, i.account_type, i.department_slugs, i.roles FROM invitations i
 	LEFT JOIN audit_events a ON a.invitation_id=i.id AND a.domain='membership' AND a.operation='invitation.created'`
 
 func scanInvitation(row scanner) (item AdminInvitation, err error) {
 	err = row.Scan(&item.ID, &item.MaskedEmail, &item.LoginName, &item.Status, &item.CreatedAt, &item.ExpiresAt,
-		&item.UsedAt, &item.RevokedAt, &item.UserID, &item.CreatorID, &item.Operator, &item.Reason)
+		&item.UsedAt, &item.RevokedAt, &item.UserID, &item.CreatorID, &item.Operator, &item.Reason,
+		&item.AccountType, &item.DepartmentSlugs, &item.Roles)
 	return
 }
 

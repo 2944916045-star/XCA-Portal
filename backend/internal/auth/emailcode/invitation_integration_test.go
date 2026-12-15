@@ -149,7 +149,7 @@ func TestActivationRechecksInvitationAfterLock(t *testing.T) {
 			}
 			defer blocker.Rollback(context.Background())
 			if status == "revoked" {
-				err = invitation.RevokeInTx(ctx, blocker, f.item.ID)
+				err = invitation.RevokeInTx(ctx, blocker, f.item.ID, nil)
 			} else {
 				_, err = blocker.Exec(ctx, `SELECT id FROM invitations WHERE id = $1 FOR UPDATE`, f.item.ID)
 			}

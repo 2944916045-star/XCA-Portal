@@ -16,6 +16,7 @@ import type { RoleSelection } from "~/features/admin/role-change";
 import { useRolePage } from "~/features/admin/role-paging";
 import { parseRoleAssignments } from "~/features/admin/role-records";
 import { assignmentsPath } from "~/features/authorization/assignment-records";
+import { isDelegableRole } from "~/features/authorization/role-presets";
 import { isUUID } from "~/utils/uuid";
 import RoleReadControls from "./RoleReadControls.vue";
 
@@ -66,10 +67,7 @@ function filterAccount() {
 <template>
   <UiCard class="admin-panel" surface="auto">
     <section aria-labelledby="role-assignments" class="admin-stack">
-      <div>
-        <h2 id="role-assignments">{{ t("adminRoles.assignments") }}</h2>
-        <p>{{ t("adminRoles.effectiveHint") }}</p>
-      </div>
+      <h2 id="role-assignments">{{ t("adminRoles.assignments") }}</h2>
       <form class="admin-toolbar" @submit.prevent="filterAccount">
         <UiField
           control-id="role-account-id"
@@ -94,6 +92,7 @@ function filterAccount() {
         <UiField control-id="role-filter" :label="t('adminRoles.role')"
           ><UiSelect
             id="role-filter"
+            :aria-label="t('adminRoles.role')"
             :model-value="roleFilter"
             :options="roleOptions"
             @update:model-value="roleFilter = String($event)"
@@ -102,6 +101,7 @@ function filterAccount() {
         <UiField control-id="role-effective" :label="t('adminRoles.filterEffective')"
           ><UiSelect
             id="role-effective"
+            :aria-label="t('adminRoles.filterEffective')"
             :model-value="effective"
             :options="effectiveOptions"
             @update:model-value="effective = String($event)"
@@ -122,8 +122,9 @@ function filterAccount() {
         <tbody>
           <tr v-for="row in rows" :key="row.id">
             <td :data-label="t('adminRoles.record')">
-              <strong>{{ t(`accountPermissions.${row.role}`) }}</strong> ·
-              {{ t("accountPermissions.global") }}<br>{{ t("adminRoles.accountId") }}:
+              <strong>{{ t(`accountPermissions.${row.role}`) }}</strong><br>{{
+                t("adminRoles.accountId")
+              }}:
               {{ row.user_id }}<br>{{ t("adminRoles.assignmentId") }}: {{ row.id }}
             </td>
             <td :data-label="t('adminRoles.state')">
@@ -174,7 +175,7 @@ function filterAccount() {
               <UiButton
                 v-if="
                   admin.can('rbac.assignment.revoke') &&
-                  (row.role === 'membership_admin' || row.role === 'activity_admin') &&
+                  isDelegableRole(row.role) &&
                   row.user_id !== admin.actor.value &&
                   row.effective &&
                   !row.revoked_at

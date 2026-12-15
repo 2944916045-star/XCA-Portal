@@ -5,14 +5,20 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/netip"
+	"strconv"
 
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/account"
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth"
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/ratelimit"
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/config"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/internal/transport"
 )
 
 const (
 	MePath          = "/api/v1/account/me"
 	ProfilePath     = "/api/v1/account/profile"
+	ProfileCodePath = ProfilePath + "/code"
 	MembershipPath  = "/api/v1/account/membership"
 	DepartmentsPath = "/api/v1/departments"
 )
@@ -21,6 +27,7 @@ type service interface {
 	Me(context.Context, string) (account.Me, error)
 	Profile(context.Context, string) (account.Profile, error)
 	UpdateProfile(context.Context, string, account.ProfileUpdate) (account.Profile, error)
+	RequestProfileCode(context.Context, string, account.ProfileCodeRequest, netip.Addr) (account.ProfileChallenge, error)
 	Membership(context.Context, string) (*account.Membership, error)
 	Departments(context.Context) ([]account.Department, error)
 }
@@ -30,22 +37,31 @@ type handler struct {
 	cookie   transport.SessionCookie
 	origin   string
 	maxBody  int64
+	trusted  []netip.Prefix
 }
 
-func New(accounts service, cookie transport.SessionCookie, origin string, maxBody int64) http.Handler {
-	return &handler{accounts: accounts, cookie: cookie, origin: origin, maxBody: min(maxBody, 8*1024)}
+func New(accounts service, cookie transport.SessionCookie, cfg *config.Config) http.Handler {
+	return &handler{accounts: accounts, cookie: cookie, origin: cfg.PublicOrigin, maxBody: min(cfg.MaxBodyBytes, 8*1024), trusted: cfg.TrustedProxies}
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	transport.SetSecurityHeaders(w)
-	write := r.URL.Path == ProfilePath && r.Method == http.MethodPut
-	if r.Method != http.MethodGet && !write {
-		allow := http.MethodGet
-		if r.URL.Path == ProfilePath {
-			allow = "GET, PUT"
-		}
+	allow := http.MethodGet
+	allowed := r.Method == http.MethodGet
+	switch r.URL.Path {
+	case ProfilePath:
+		allow, allowed = "GET, PUT", allowed || r.Method == http.MethodPut
+	case ProfileCodePath:
+		allow, allowed = http.MethodPost, r.Method == http.MethodPost
+	}
+	if !allowed {
 		w.Header().Set("Allow", allow)
 		transport.WriteError(w, http.StatusMethodNotAllowed, "invalid_request")
+		return
+	}
+	write := r.Method != http.MethodGet
+	if write && (h.maxBody < 1 || r.ContentLength > h.maxBody) {
+		transport.WriteError(w, http.StatusRequestEntityTooLarge, "invalid_request")
 		return
 	}
 	origins := r.Header.Values("Origin")
@@ -70,6 +86,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		data, err := h.accounts.Profile(ctx, token)
 		respond(w, data, err)
+	case ProfileCodePath:
+		h.requestProfileCode(w, r, token)
 	case MembershipPath:
 		data, err := h.accounts.Membership(ctx, token)
 		respond(w, struct {
@@ -89,12 +107,18 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func respond(w http.ResponseWriter, data any, err error) {
+	var rate *ratelimit.Error
 	switch {
+	case errors.As(err, &rate):
+		w.Header().Set("Retry-After", strconv.Itoa(rate.RetryAfterSeconds))
+		transport.WriteError(w, http.StatusTooManyRequests, "rate_limited")
+	case errors.Is(err, account.ErrInvalidProfileCode):
+		transport.WriteError(w, http.StatusBadRequest, "invalid_or_expired_code")
 	case errors.Is(err, account.ErrUnauthenticated):
 		transport.WriteError(w, http.StatusUnauthorized, "authentication_required")
 	case errors.Is(err, account.ErrProfileVersionConflict):
 		transport.WriteError(w, http.StatusConflict, "profile_version_conflict")
-	case errors.Is(err, account.ErrInvalidProfile):
+	case errors.Is(err, account.ErrInvalidProfile), errors.Is(err, auth.ErrInvalidRequest):
 		transport.WriteError(w, http.StatusBadRequest, "invalid_request")
 	case err != nil:
 		transport.WriteError(w, http.StatusServiceUnavailable, "service_unavailable")

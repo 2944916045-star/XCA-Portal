@@ -5,8 +5,9 @@ XCA Portal 是 [XAUFE-CA](https://github.com/XAUFE-CA) 官方门户。改代码�
 - [工程质量规则](docs/architecture/engineering-quality.md)：门禁、规模阈值与分级。
 - [测试注册表](docs/testing/README.md)：测试层级、执行计划与注册表核对。
 - [Go 后端](docs/architecture/backend.md)：配置、健康检查、接口定义与本地依赖。
+- [账户与成员](docs/architecture/accounts.md)、[角色组与邀请审批决策](docs/adr/0005-global-admin.md)、[正式环境操作手册](deploy/RUNBOOK-D4.2.md)：全局管理员初始化、恢复、升级与邀请授权。
 - [OIDC 接入](docs/architecture/oidc.md)、[密钥与退出运维](docs/architecture/oidc-operations.md)：固定同源 Issuer、协议边界和独立客户端验收。
-- [授权体系](docs/architecture/authorization.md)、[管理后台与操作审计](docs/architecture/admin.md)、[活动中心与 XCA Pulse](docs/architecture/activities.md)：事务授权、管理边界、活动与动态签到。
+- [全局角色与权限](docs/architecture/authorization.md)、[管理后台与操作审计](docs/architecture/admin.md)、[活动中心与 XCA Pulse](docs/architecture/activities.md)：事务授权、管理范围、活动与动态签到。
 - [终端扩展接口](docs/architecture/terminal-extending.md)：修改 `app/features/terminal/` 前必读。
 - [首页入场](docs/architecture/home-intro.md)、[入场场景](docs/architecture/intro-scene.md) 与 [站点框架](docs/architecture/site-shell/README.md)：首页动画、场景绘制与站点框架。
 - [docs/AGENTS.md](docs/AGENTS.md)：文档写法。
@@ -88,8 +89,9 @@ public/                 静态资产
 
   贡献指南、行为准则、安全说明直接引用 [组织默认社区健康文件](https://github.com/XAUFE-CA/.github)，不在本仓库重复维护或改写。提交信息遵循 Conventional Commits，格式与类型以组织规范第 4 点为准，实质性 AI 参与按第 2 点在 PR 披露。本文件只维护门户项目级补充约束，与组织规范冲突时以其强制性要求为准。
 
-- **标识与范围**：官方门户使用既有 XCA 标识，不发明学社全称，不引入学校官方 Logo 或未经授权资产。认证或邀请激活不授予成员资格；成员身份与部门归属不等于管理权限。后台沿用账号会话、成员状态机和全局角色授权，不引入后台专用登录或部门角色。关键变更与操作审计在同一事务提交。社区业务与外部单点登录不属于管理后台范围，文案不伪造已开放能力。
-- **邀请与审计**：Web 与 CLI 复用 `internal/invitation`。邀请凭据只在创建成功时显示一次，链接片段由首页终端接收，不进入查询参数、日志、审计或持久状态。成员和邀请审计与权限审计分域读取。使用授权事务中的受限句柄；二次认证证明、业务写入和审计任一失败均回滚。敏感写入不自动重试。
+- **标识与范围**：官方门户使用既有 XCA 标识，不发明学社全称，不引入学校官方 Logo 或未经授权资产。后台沿用账户会话、成员状态机和全局角色授权，不另设登录或部门角色。社区业务与外部单点登录不属于管理后台范围，文案不伪造已开放能力。
+- **管理员授权**：角色组只展开为固定角色。管理角色要求账户和成员资格有效，角色管理还要求三项角色同时有效。不得单授角色管理员、隐式恢复权限或使最后一位全局管理员失效。仅通过受控 CLI 初始化或恢复全局管理员。使用授权事务中的受限句柄，逐角色审计，保留历史与关联标识。
+- **邀请与审计**：Web 与 CLI 复用 `internal/invitation`。普通邀请不授予成员资格，成员和部门不推导角色。仅全局管理员可签发带角色的成员邀请。二次认证绑定完整目标，Web 授予全局管理员及创建或撤销相应邀请仅用 Passkey。激活复核原始角色分配、当前权限与全部预设。证明消费、业务写入和审计任一失败均回滚，敏感写入不自动重试。成员和邀请审计与权限审计分域读取。邀请凭据只显示一次，链接片段由首页终端接收，不进入查询参数、日志、审计或持久状态。
 - **工具链**：前端使用 Nuxt 4、Vue 3、严格 TypeScript 和 Nuxt Content 3。后端使用独立 Go 模块，版本与检查入口见 [Go 后端](docs/architecture/backend.md)。使用 Bun 和现有锁文件，不混入其他包管理器。Neoverse-UI 使用 npm 精确版本，不检出或同步共享库工作区，不直接修补 node_modules、dist 或锁文件复制产物，共享 UI 升级策略见工程质量规则。不擅改 Nuxt 别名、SSR、PostCSS、端口和共享依赖版本。
 - **分层职责**：页面负责组合，站点组件负责展示，composables/config 负责公共能力，首页轮播语句由独立数据文件维护。终端 Core 保持纯逻辑，不依赖 Vue、DOM、展示层或命令集合。
 
@@ -116,6 +118,7 @@ public/                 静态资产
 | 终端当前接口 | [终端扩展接口](docs/architecture/terminal-extending.md)、`app/features/terminal/` |
 | 首页入场、入场场景与站点框架 | [首页入场](docs/architecture/home-intro.md)、[入场场景](docs/architecture/intro-scene.md)、[站点框架](docs/architecture/site-shell/README.md) 及各文档列出的源码 |
 | Go 后端与认证接口定义 | [Go 后端](docs/architecture/backend.md)、`backend/` |
+| 角色组与邀请授权 | [决策](docs/adr/0005-global-admin.md)、[管理后台](docs/architecture/admin.md)、[正式环境操作手册](deploy/RUNBOOK-D4.2.md) |
 | 质量规则与决策 | [工程质量规则](docs/architecture/engineering-quality.md)、`scripts/gates/quality-budgets.json` |
 | 测试层级与执行计划 | [测试注册表](docs/testing/README.md)、`scripts/tests/test-registry.ts` |
 | 验证 | `scripts/gates/check-*.ts`、`app/**/*.test.ts`、`tests/e2e/` |

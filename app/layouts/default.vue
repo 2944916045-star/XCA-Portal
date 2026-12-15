@@ -3,6 +3,7 @@ import { UiScrollbar } from "@neoverse-ui/vue";
 import { useRoute } from "vue-router";
 import SiteFooter from "~/components/site/SiteFooter.vue";
 import SiteHeader from "~/components/site/SiteHeader.vue";
+import SitePreviewNotice from "~/components/site/SitePreviewNotice.vue";
 import { SITE } from "~/config/site";
 import VibeBackdrop from "~/features/vibe-hall/VibeBackdrop.vue";
 
@@ -17,6 +18,7 @@ const route = useRoute();
       <slot />
     </main>
     <SiteFooter />
+    <SitePreviewNotice />
     <!-- The rail is server rendered so the shared stylesheet removes the native bar on the
          first paint; teleporting it to body keeps it out of the site layout container's
          clipping and stacking isolation.

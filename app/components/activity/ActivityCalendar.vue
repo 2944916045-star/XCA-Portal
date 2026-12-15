@@ -74,6 +74,7 @@ function resetMonth() {
       </div>
     </div>
     <div class="activity-calendar-grid">
+      <p class="activity-calendar-empty">{{ t("activity.empty") }}</p>
       <div v-for="day in weekdays" :key="day" class="activity-calendar-weekday">{{ day }}</div>
       <div
         v-for="cell in cells"
@@ -83,7 +84,7 @@ function resetMonth() {
       >
         <span class="activity-calendar-day">{{ cell.day }}</span>
         <NuxtLink
-          v-for="item in cell.items.slice(0, 3)"
+          v-for="item in cell.items"
           :key="item.id"
           :to="`/activities/${item.slug}`"
           class="activity-calendar-link"

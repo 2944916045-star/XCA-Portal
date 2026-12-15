@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { acknowledgePreview } from "../support/entry";
+
+test.beforeEach(acknowledgePreview);
 
 for (const [path, zhTitle, enTitle, enHeading] of [
   ["/privacy", "隐私政策", "Privacy Policy", "1. Scope and controller"],

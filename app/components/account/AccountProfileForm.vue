@@ -10,14 +10,19 @@ import {
 } from "@neoverse-ui/vue";
 import { computed } from "vue";
 import AccountAvatar from "~/components/account/AccountAvatar.vue";
+import AccountProfileDetails from "~/components/account/AccountProfileDetails.vue";
+import type { CodeTarget } from "~/features/account/client";
 import {
   avatarStyle,
   avatarStyles,
   type ProfileFields,
   profileLimits,
   unicodeLength,
+  type Verification,
   validateProfile,
 } from "~/features/account/profile";
+import type { ProfileCodes } from "~/features/account/profile-codes";
+import type { ProfileNotice } from "~/features/account/use-account";
 
 const props = defineProps<{
   profile: ProfileFields;
@@ -29,10 +34,13 @@ const props = defineProps<{
   conflictReady: boolean;
   latest: ProfileFields;
   refreshing: boolean;
-  notice?: "saved" | "badProfile" | "saveFailed" | "saveUncertain" | "writeCoordinationUnavailable";
+  notice?: ProfileNotice;
+  verification: Verification;
+  codes: ProfileCodes;
 }>();
 const emit = defineEmits<{
   change: [value: ProfileFields];
+  requestCode: [target: CodeTarget];
   save: [];
   reset: [];
   reload: [];
@@ -40,8 +48,19 @@ const emit = defineEmits<{
   discardDraft: [];
 }>();
 const { t } = useSiteLocale();
-const issues = computed(() => validateProfile(props.profile));
-const blocked = computed(() => props.writesReady !== true || props.saving);
+const issues = computed(() => validateProfile(props.profile, props.latest.class_name));
+const blocked = computed(() => props.writesReady !== true || props.saving || props.conflict);
+const canSave = computed(() => {
+  const { program, className, email } = issues.value;
+  return (
+    props.dirty &&
+    !blocked.value &&
+    !program &&
+    !className &&
+    !email &&
+    props.codes.ready(props.verification)
+  );
+});
 const labels = {
   default: "accountCenter.avatarDefault",
   ocean: "accountCenter.avatarOcean",
@@ -85,6 +104,22 @@ function editStyle(value: unknown) {
             <dt>{{ t("accountCenter.avatar") }}</dt>
             <dd>{{ t(labels[latest.avatar_style]) }}</dd>
           </div>
+          <div>
+            <dt>{{ t("accountCenter.college") }}</dt>
+            <dd>{{ latest.college || t("accountCenter.notSet") }}</dd>
+          </div>
+          <div>
+            <dt>{{ t("accountCenter.major") }}</dt>
+            <dd>{{ latest.major || t("accountCenter.notSet") }}</dd>
+          </div>
+          <div>
+            <dt>{{ t("accountCenter.className") }}</dt>
+            <dd>{{ latest.class_name || t("accountCenter.notSet") }}</dd>
+          </div>
+          <div>
+            <dt>{{ t("accountCenter.email") }}</dt>
+            <dd>{{ latest.email }}</dd>
+          </div>
         </dl>
       </template>
       <div class="account-actions">
@@ -116,7 +151,7 @@ function editStyle(value: unknown) {
     </template>
     <!-- The avatar picker sits beside the fields so the preview stays in view while editing.
          头像选择器与字段并排，编辑时预览始终在视野内。 -->
-    <form class="account-profile__form" novalidate @submit.prevent="!conflict && emit('save')">
+    <form class="account-profile__form" novalidate @submit.prevent="canSave && emit('save')">
       <fieldset class="account-profile__avatar">
         <legend class="account-panel__subtitle">{{ t("accountCenter.avatar") }}</legend>
         <AccountAvatar :name="profile.display_name.trim()" :style-key="profile.avatar_style" />
@@ -188,18 +223,28 @@ function editStyle(value: unknown) {
           </template>
         </UiField>
       </div>
+      <AccountProfileDetails
+        :profile="profile"
+        :current-email="latest.email"
+        :issues="issues"
+        :verification="conflict ? undefined : verification"
+        :codes="codes"
+        :blocked="blocked"
+        @change="emit('change', $event)"
+        @request-code="emit('requestCode', $event)"
+      />
       <div class="account-actions account-profile__actions">
-        <UiButton
-          type="submit"
-          :disabled="!dirty || blocked || conflict"
-          :loading="saving"
-          data-testid="profile-save"
-        >
-          {{ t("accountCenter.save") }}
+        <UiButton type="submit" :disabled="!canSave" :loading="saving" data-testid="profile-save">
+          {{
+            codes.save.cooldown
+              ? t("accountCenter.retrySave", { seconds: codes.save.cooldown })
+              : t("accountCenter.save")
+          }}
         </UiButton>
         <UiButton
           variant="ghost"
-          :disabled="!dirty || saving"
+          type="button"
+          :disabled="!dirty || saving || conflict"
           data-testid="profile-reset"
           @click="emit('reset')"
         >

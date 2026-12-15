@@ -29,6 +29,8 @@ export function useAuditDisplay() {
   }
   function status(value: AuditEvent["after_state"] | null, type: AuditEvent["target_type"]) {
     if (type === "invitation" && value === "active") return t("adminAudit.state.active");
+    if (type === "account" && (value === "active" || value === "disabled"))
+      return t(`adminMembers.account.${value}`);
     switch (value) {
       case "used":
       case "assigned":
@@ -40,7 +42,6 @@ export function useAuditDisplay() {
       case "active":
       case "suspended":
       case "left":
-      case "disabled":
         return t(`accountCenter.${value}`);
       default:
         return unknown();

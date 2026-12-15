@@ -33,7 +33,9 @@ func invitationRoute(path string) (id, kind string) {
 
 func draftFields(d *az.InvitationDraft) map[string]any {
 	return map[string]any{"email": &d.Email, "login_name": &d.LoginName, "display_name": &d.DisplayName,
-		"ttl_us": &d.TTLUS, "reason": &d.Reason, "request_id": &d.RequestID}
+		"ttl_us": &d.TTLUS, "reason": &d.Reason, "request_id": &d.RequestID,
+		"account_type": transport.Optional{Target: &d.AccountType}, "department_slugs": transport.Optional{Target: &d.DepartmentSlugs},
+		"role_preset": transport.Optional{Target: &d.RolePreset}}
 }
 
 func invitationTarget(raw json.RawMessage) az.InvitationTarget {
@@ -61,7 +63,9 @@ func decodeBatch(raw json.RawMessage) (az.InvitationBatch, bool) {
 	for _, data := range rows {
 		var r az.InvitationRecipient
 		if !transport.ExactObject(data, map[string]any{"email": &r.Email, "login_name": &r.LoginName,
-			"display_name": &r.DisplayName, "request_id": &r.RequestID}) {
+			"display_name": &r.DisplayName, "request_id": &r.RequestID,
+			"account_type": transport.Optional{Target: &r.AccountType}, "department_slugs": transport.Optional{Target: &r.DepartmentSlugs},
+			"role_preset": transport.Optional{Target: &r.RolePreset}}) {
 			return az.InvitationBatch{}, false
 		}
 		batch.Recipients = append(batch.Recipients, r)
@@ -107,10 +111,10 @@ func (h *handler) invitation(w http.ResponseWriter, r *http.Request, token, id, 
 			if target == nil {
 				return "", "", az.ErrInvalid
 			}
-			binding, err := az.WithAuthorizedRead(ctx, h.service, token, target.Permission(), az.Global(), func(tx az.ReadTx) (string, error) {
+			intent, err := az.WithAuthorizedRead(ctx, h.service, token, target.Permission(), az.Global(), func(tx az.ReadTx) (az.InvitationIntent, error) {
 				return tx.InvitationBinding(target)
 			})
-			return target.Purpose(), binding, err
+			return intent.Purpose, intent.Binding, err
 		})
 		return
 	}

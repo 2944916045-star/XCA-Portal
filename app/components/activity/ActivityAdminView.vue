@@ -8,7 +8,7 @@ import {
   UiSpinner,
   UiTable,
 } from "@neoverse-ui/vue";
-import { onMounted, ref } from "vue";
+import { onMounted, ref, watch } from "vue";
 import { getAdminActivity, listAdminActivities } from "~/features/activity/api";
 import {
   type ActivityDetail,
@@ -18,134 +18,141 @@ import {
   statusBadgeVariant,
 } from "~/features/activity/types";
 import { useAdmin } from "~/features/admin/context";
+import type { MessageKey } from "~/i18n";
 import ActivityFormDialog from "./ActivityFormDialog.vue";
 import ActivityManagePanel from "./ActivityManagePanel.vue";
 import "./activity.css";
 
 const { locale, t } = useSiteLocale();
 const admin = useAdmin();
-
 const loading = ref(true);
-const errorText = ref("");
+const error = ref<MessageKey>();
 const items = ref<ActivitySummary[]>([]);
 const selected = ref<ActivityDetail>();
 const editorOpen = ref(false);
-const editingTarget = ref<ActivityDetail>();
+let sequence = 0;
 
 async function loadList() {
+  const current = ++sequence;
   loading.value = true;
-  errorText.value = "";
+  selected.value = undefined;
+  error.value = undefined;
   const res = await listAdminActivities(admin.actor.value);
+  if (current !== sequence) return;
   loading.value = false;
-  if (!res.ok) {
-    errorText.value = t(activityErrorKey(res.code));
-    return;
-  }
-  items.value = res.data;
-  if (selected.value) {
-    await selectActivity(selected.value.id);
-  }
+  if (!res.ok) error.value = activityErrorKey(res.code);
+  items.value = res.ok ? res.data : [];
 }
 
 async function selectActivity(id: string) {
+  const current = ++sequence;
+  loading.value = true;
+  error.value = undefined;
   const res = await getAdminActivity(id, admin.actor.value);
+  if (current !== sequence) return;
+  loading.value = false;
   if (res.ok) selected.value = res.data;
+  else error.value = activityErrorKey(res.code);
 }
 
-function openCreate() {
-  editingTarget.value = undefined;
-  editorOpen.value = true;
-}
-
-function openEdit() {
-  if (!selected.value) return;
-  editingTarget.value = selected.value;
-  editorOpen.value = true;
-}
-
-async function onSaved(detail: ActivityDetail) {
+function saved(detail: ActivityDetail) {
   editorOpen.value = false;
   selected.value = detail;
-  await loadList();
 }
 
+watch(admin.actor, () => {
+  editorOpen.value = false;
+  items.value = [];
+  void loadList();
+});
 onMounted(loadList);
 </script>
 
 <template>
-  <section class="activity-stack" data-testid="admin-activities-screen">
-    <UiCard class="activity-panel" surface="auto">
-      <div class="activity-toolbar">
-        <h2>{{ t("activity.admin.heading") }}</h2>
-        <div class="activity-inline-actions">
-          <UiButton variant="secondary" size="sm" @click="loadList">
-            {{ t("adminRoles.refresh") }}
-          </UiButton>
-          <UiButton
-            v-if="admin.can('activity.manage')"
-            variant="primary"
-            size="sm"
-            data-testid="admin-act-create"
-            @click="openCreate"
-          >
-            {{ t("activity.admin.create") }}
-          </UiButton>
-        </div>
+  <section class="admin-stack" data-testid="admin-activities-screen">
+    <header class="activity-toolbar">
+      <UiButton v-if="selected" variant="ghost" @click="loadList">{{
+        t("activity.admin.back")
+      }}</UiButton>
+      <h2 v-else>{{ t("activity.admin.heading") }}</h2>
+      <div class="activity-inline-actions">
+        <UiButton
+          variant="secondary"
+          :disabled="loading"
+          @click="selected ? selectActivity(selected.id) : loadList()"
+          >{{
+            t("adminRoles.refresh")
+          }}</UiButton
+        >
+        <UiButton
+          v-if="!selected && admin.can('activity.manage')"
+          :disabled="loading"
+          data-testid="admin-act-create"
+          @click="editorOpen = true"
+          >{{
+            t("activity.admin.create")
+          }}</UiButton
+        >
       </div>
-
-      <UiNotice v-if="errorText" variant="warning" role="status">{{ errorText }}</UiNotice>
-      <UiSpinner v-if="loading" :label="t('activity.loading')" />
-      <UiEmptyState v-else-if="!items.length" :title="t('activity.empty')" />
-      <UiTable v-else>
+    </header>
+    <UiNotice v-if="error" role="alert" variant="warning">{{ t(error) }}</UiNotice>
+    <UiSpinner v-if="loading" :label="t('activity.loading')" />
+    <ActivityManagePanel
+      v-if="selected"
+      :key="selected.id"
+      :detail="selected"
+      :actor-id="admin.actor.value"
+      :refreshing="loading"
+      @refresh="selectActivity(selected.id)"
+      @edit="editorOpen = true"
+    />
+    <UiCard v-else-if="!loading && items.length" class="admin-panel" surface="auto">
+      <UiTable class="admin-table">
         <thead>
           <tr>
-            <th>{{ t("activity.admin.title") }}</th>
-            <th>{{ t("adminRoles.state") }}</th>
-            <th>{{ t("activity.admin.startsAt") }}</th>
-            <th>{{ t("adminRoles.action") }}</th>
+            <th scope="col">{{ t("activity.admin.title") }}</th>
+            <th scope="col">{{ t("adminRoles.state") }}</th>
+            <th scope="col">{{ t("activity.editor.schedule") }}</th>
+            <th scope="col">{{ t("adminRoles.action") }}</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="item in items" :key="item.id">
             <td>
               <strong>{{ item.title }}</strong>
-              <div class="activity-meta">{{ item.slug }}</div>
+              <div class="activity-muted">{{ item.slug }}</div>
             </td>
             <td>
-              <UiBadge :variant="statusBadgeVariant(item.status)">
-                {{ t(`activity.status.${item.status}`) }}
-              </UiBadge>
+              <UiBadge :variant="statusBadgeVariant(item.status)">{{
+                t(`activity.status.${item.status}`)
+              }}</UiBadge>
             </td>
-            <td>{{ formatDateRange(item.starts_at, item.ends_at, locale) }}</td>
+            <td>
+              {{ formatDateRange(item.starts_at, item.ends_at, locale) }}
+              <div class="activity-muted">{{ t(`activity.format.${item.format}`) }}</div>
+            </td>
             <td>
               <UiButton
                 size="sm"
                 variant="secondary"
                 data-testid="admin-act-select"
                 @click="selectActivity(item.id)"
+                >{{
+                  t("activity.admin.manage")
+                }}</UiButton
               >
-                {{ t("activity.admin.edit") }}
-              </UiButton>
             </td>
           </tr>
         </tbody>
       </UiTable>
     </UiCard>
-
-    <ActivityManagePanel
-      v-if="selected"
-      :detail="selected"
-      :actor-id="admin.actor.value"
-      @refresh="loadList"
-      @edit="openEdit"
-    />
-
+    <UiEmptyState v-else-if="!loading && !error" :title="t('activity.empty')" />
     <ActivityFormDialog
-      :open="editorOpen"
-      :editing="editingTarget"
+      v-if="editorOpen"
+      :editing="selected"
       :actor-id="admin.actor.value"
       @close="editorOpen = false"
-      @saved="onSaved"
+      @saved="saved"
     />
   </section>
 </template>

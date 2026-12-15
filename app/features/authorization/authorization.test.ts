@@ -19,7 +19,18 @@ const member: EffectivePermissions = {
     "audit.membership.read",
   ],
 };
-const admin: EffectivePermissions = {
+const activity: EffectivePermissions = {
+  user_id: firstId,
+  roles: [{ role: "activity_admin", scope: global }],
+  permissions: [
+    "activity.manage",
+    "activity.publish",
+    "activity.registration.manage",
+    "activity.attendance.manage",
+    "activity.audit.read",
+  ],
+};
+const access: EffectivePermissions = {
   user_id: secondId,
   roles: [{ role: "access_admin", scope: global }],
   permissions: [
@@ -31,6 +42,12 @@ const admin: EffectivePermissions = {
   ],
 };
 
+const admin: EffectivePermissions = {
+  user_id: secondId,
+  roles: [...member.roles, ...activity.roles, ...access.roles],
+  permissions: [...member.permissions, ...activity.permissions, ...access.permissions],
+};
+
 function session(id: string | null) {
   return Response.json({ identity: id ? { user_id: id, user: "member", label: "Member" } : null });
 }
@@ -39,10 +56,21 @@ describe("permissions responses", () => {
   test("accepts only an identified subject and the exact union of its global roles", () => {
     const union = {
       user_id: firstId,
-      roles: [...member.roles, ...admin.roles],
-      permissions: [...member.permissions, ...admin.permissions],
+      roles: [...member.roles, ...activity.roles],
+      permissions: [...member.permissions, ...activity.permissions],
     };
     expect(parsePermissions(union)).toEqual(union);
+    expect(parsePermissions(admin)).toEqual(admin);
+    expect(parsePermissions(access)).toBeUndefined();
+    for (const partial of [member, activity]) {
+      expect(
+        parsePermissions({
+          user_id: secondId,
+          roles: [...access.roles, ...partial.roles],
+          permissions: [...access.permissions, ...partial.permissions],
+        }),
+      ).toBeUndefined();
+    }
     const empty = { user_id: firstId, roles: [], permissions: [] };
     expect(parsePermissions(empty)).toEqual(empty);
     for (const user_id of [undefined, null, "member", "not-a-uuid"]) {
@@ -126,7 +154,8 @@ test("concurrent refreshes share verification and cancellation fences old reads 
   await controller.refresh();
   stale.resolve({ status: "ready", value: member });
   await first;
-  expect(controller.can("membership.read", global)).toBe(false);
+  expect(controller.state.value).toEqual({ status: "ready", value: admin });
+  expect(controller.can("membership.read", global)).toBe(true);
   expect(controller.can("rbac.assignment.grant", global)).toBe(true);
 
   const pending = Promise.withResolvers<PermissionResult>();

@@ -1,5 +1,6 @@
 /* XCA layout and semantic structure; Neoverse-UI owns colors, materials, geometry and motion.
    XCA 负责布局与语义结构，颜色、材质、几何与动效归 Neoverse-UI 所有。 */
+@import "./overlays.css";
 :root {
   font-family: var(--neoverse-font-family-sans);
   background: var(--neoverse-color-surface-canvas);

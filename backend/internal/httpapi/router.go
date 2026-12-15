@@ -47,7 +47,7 @@ func NewAuthHandler(pool *pgxpool.Pool, service *emailcode.Service, cfg config.C
 		activities: activityhttp.New(activities, passkeys, cookies, &cfg),
 		gallery:    galleryhttp.New(gallery.New(pool), sessions, cookies, cfg),
 		rbac:       rbachttp.New(authz, passkeys, cookies, &cfg),
-		accounts:   accounthttp.New(account.New(pool), cookies, cfg.PublicOrigin, cfg.MaxBodyBytes),
+		accounts:   accounthttp.New(account.NewWithProfileCodes(pool, service), cookies, &cfg),
 		auth:       authhttp.New(service, sessions, passkeys.ManagementEnabled(), &cfg, cookies),
 		passkeys:   passkeyhttp.New(passkeys, &cfg, cookies, sessions),
 		probes:     NewHandler(pool.Ping, cfg.DependencyTimeout, cfg.MaxBodyBytes),
@@ -68,7 +68,7 @@ func (h *router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
-	case accounthttp.MePath, accounthttp.ProfilePath, accounthttp.MembershipPath, accounthttp.DepartmentsPath:
+	case accounthttp.MePath, accounthttp.ProfilePath, accounthttp.ProfileCodePath, accounthttp.MembershipPath, accounthttp.DepartmentsPath:
 		h.accounts.ServeHTTP(w, r)
 	case galleryhttp.Projects, galleryhttp.Mine, galleryhttp.Reviews:
 		h.gallery.ServeHTTP(w, r)

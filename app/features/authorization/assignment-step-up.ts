@@ -5,8 +5,9 @@ import { type AssignmentRequest, record } from "./assignment-records";
 
 type Schema = components["schemas"];
 export type StepUpMethod = Schema["RBACStepUpRequest"]["method"];
-type BoundIntent =
+export type BoundIntent =
   | { purpose: "rbac_grant"; target: Schema["RBACGrantTarget"] }
+  | { purpose: "rbac_bundle"; target: Schema["RBACBundleGrantTarget"] }
   | { purpose: "rbac_revoke"; target: Schema["RBACRevokeTarget"] };
 export type AssignmentCode =
   | PasskeyBrowserFailure
@@ -18,6 +19,7 @@ export type AssignmentCode =
   | "invalid_request"
   | "invalid_or_expired_step_up"
   | "recent_otp_required"
+  | "passkey_required"
   | "permission_denied"
   | "assignment_not_found"
   | "assignment_conflict"
@@ -45,6 +47,7 @@ export function rejection(reply: HttpResponse): AssignmentFailure | undefined {
       if (
         code === "permission_denied" ||
         code === "recent_otp_required" ||
+        code === "passkey_required" ||
         code === "invalid_request"
       )
         return new AssignmentFailure(code);
@@ -65,6 +68,11 @@ export function rejection(reply: HttpResponse): AssignmentFailure | undefined {
 }
 
 export function boundIntent(input: AssignmentRequest): BoundIntent {
+  if (input.bundle)
+    return {
+      purpose: "rbac_bundle",
+      target: { user_id: input.userId, bundle: input.bundle, scope: "global" },
+    };
   return input.action === "grant"
     ? {
         purpose: "rbac_grant",
@@ -87,6 +95,12 @@ export async function assignmentOptions(
   method: StepUpMethod,
   signal: AbortSignal,
 ) {
+  if (
+    intent.purpose === "rbac_bundle" &&
+    intent.target.bundle === "full_admin" &&
+    method !== "passkey"
+  )
+    throw new AssignmentFailure("invalid_request");
   const reply = await send(
     fetcher,
     "/api/v1/rbac/step-up/options",

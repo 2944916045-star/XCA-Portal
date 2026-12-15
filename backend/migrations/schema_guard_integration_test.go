@@ -14,6 +14,7 @@ import (
 func TestLegacyGalleryVersionsUpgradeWithoutLosingData(t *testing.T) {
 	t.Run("version 3", func(t *testing.T) { testLegacyGalleryUpgrade(t, 2, 3) })
 	t.Run("version 6", func(t *testing.T) { testLegacyGalleryUpgrade(t, 4, 6) })
+	t.Run("version 11", func(t *testing.T) { testLegacyGalleryUpgrade(t, 10, 11) })
 }
 
 func testLegacyGalleryUpgrade(t *testing.T, sharedVersion uint, legacyVersion int) {
@@ -24,7 +25,7 @@ func testLegacyGalleryUpgrade(t *testing.T, sharedVersion uint, legacyVersion in
 	}
 	conn := connect(t, dsn)
 	assertMigrationVersion(t, conn, int(sharedVersion))
-	gallerySQL, err := os.ReadFile("000011_gallery.up.sql")
+	gallerySQL, err := os.ReadFile("000014_gallery.up.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,29 +33,55 @@ func testLegacyGalleryUpgrade(t *testing.T, sharedVersion uint, legacyVersion in
 	if _, err := conn.Exec(ctx, string(gallerySQL)); err != nil {
 		t.Fatal(err)
 	}
-	const projectID = "23635e82-ca69-4bb2-bad4-d31650c82b59"
-	if _, err := conn.Exec(ctx, `WITH author AS (
-		INSERT INTO users (email, login_name, display_name)
-		VALUES ('legacy-gallery@example.test', 'legacy-gallery', 'Legacy Gallery') RETURNING id
-	)
-	INSERT INTO gallery.projects (id, author_id, request_id, content)
-	SELECT $1, id, gen_random_uuid(), '{}'::jsonb FROM author`, projectID); err != nil {
-		t.Fatal(err)
+	execPreset(t, conn, `INSERT INTO users (email, login_name, display_name) VALUES
+		('legacy-gallery@example.test', 'legacy-gallery', 'Legacy Gallery'),
+		('reviewer@example.test', 'reviewer', 'Reviewer');
+		INSERT INTO gallery.access (user_id, is_member, can_review)
+			SELECT id, login_name='legacy-gallery', login_name='reviewer' FROM users;
+		INSERT INTO gallery.projects (author_id, request_id, content, status)
+			SELECT id, gen_random_uuid(), jsonb_build_object('title', 'Original', 'state', state), state
+			FROM users CROSS JOIN (VALUES ('pending'),('rejected')) AS states(state) WHERE login_name='legacy-gallery';
+		INSERT INTO gallery.reviews (project_id, reviewer_id, decision, reason)
+			SELECT p.id, u.id, 'rejected', 'Missing link' FROM gallery.projects p CROSS JOIN users u
+			WHERE p.status='rejected' AND u.login_name='reviewer'`)
+	snapshot := func() string {
+		t.Helper()
+		var rows string
+		err := conn.QueryRow(ctx, `SELECT jsonb_build_array(
+			(SELECT jsonb_agg(a ORDER BY user_id) FROM gallery.access a),
+			(SELECT jsonb_agg(p ORDER BY id) FROM gallery.projects p),
+			(SELECT jsonb_agg(r ORDER BY project_id, decision) FROM gallery.reviews r))::text`).Scan(&rows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
 	}
+	before := snapshot()
 	if _, err := conn.Exec(ctx, "UPDATE schema_migrations SET version = $1", legacyVersion); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrations.Down(dsn); err == nil || !strings.Contains(err.Error(), "legacy gallery migration") {
-		t.Fatalf("expected rollback to reject legacy version 3: %v", err)
+		t.Fatalf("expected rollback to reject legacy version %d: %v", legacyVersion, err)
 	}
-	if err := migrations.Up(dsn); err != nil {
-		t.Fatal(err)
+	assertMigrationVersion(t, conn, legacyVersion)
+	if legacyVersion == 11 {
+		// Resume after official v11 with the old gallery still present.
+		// 正式 v11 迁移完成后，旧版创意大厅表仍在，后续升级应能继续。
+		if err := migrations.MigrateTo(dsn, 11); err != nil {
+			t.Fatal(err)
+		}
+		requirePreset(t, conn, "missing official invitation preset", `SELECT EXISTS (SELECT FROM information_schema.columns
+			WHERE table_schema=current_schema() AND table_name='invitations' AND column_name='account_type')`)
 	}
-	assertMigrationVersion(t, conn, latestMigration)
-	assertAuthTables(t, conn, 6, 4)
-	var status string
-	if err := conn.QueryRow(ctx, "SELECT status FROM gallery.projects WHERE id = $1", projectID).Scan(&status); err != nil || status != "pending" {
-		t.Fatalf("legacy gallery project status=%q: %v", status, err)
+	for range 2 {
+		if err := migrations.Up(dsn); err != nil {
+			t.Fatal(err)
+		}
+		assertMigrationVersion(t, conn, latestMigration)
+		assertAuthTables(t, conn, 6, 4)
+		if snapshot() != before {
+			t.Fatal("upgrade changed gallery access, projects or reviews")
+		}
 	}
 }
 
@@ -114,8 +141,43 @@ func TestSquashedAccountMigrationRejectsIncompatibleRecordedSchemas(t *testing.T
 		{"missing activity audit rls", "ALTER TABLE activity_audit_events DISABLE ROW LEVEL SECURITY", "without the expected D6 activity schema", 10, 10, true},
 		{"disabled activity lifecycle trigger", "ALTER TABLE activities DISABLE TRIGGER activities_enforce_lifecycle", "without the expected D6 activity schema", 10, 10, true},
 		{"missing projection token expires_at", "ALTER TABLE activity_projection_tokens DROP COLUMN expires_at", "without the expected D6 activity schema", 10, 10, true},
-		{"mislabelled 000011", "UPDATE schema_migrations SET version = 11", "without the expected gallery tables", 10, 11, true},
-		{"future 000012", "UPDATE schema_migrations SET version = 12", "no migration found for version 12", 11, 12, true},
+		{"partial invitation preset", "ALTER TABLE invitations ADD COLUMN account_type text", "without the expected D6 activity schema", 10, 10, true},
+		{"mislabelled 000011", "UPDATE schema_migrations SET version = 11", "without the expected D4.1 invitation preset schema", 10, 11, true},
+		{"downgraded preset number only", "UPDATE schema_migrations SET version = 10", "without the expected D6 activity schema", 11, 10, true},
+		{"unsafe invitation default", "ALTER TABLE invitations ALTER COLUMN account_type SET DEFAULT 'member'", "without the expected D4.1 invitation preset schema", 11, 11, true},
+		{"nullable department list", "ALTER TABLE invitations ALTER COLUMN department_slugs DROP NOT NULL", "without the expected D4.1 invitation preset schema", 11, 11, true},
+		{"missing approval reference", "ALTER TABLE invitations DROP CONSTRAINT invitations_approval_assignment_id_fkey", "without the expected D4.1 invitation preset schema", 11, 11, true},
+		{"unvalidated preset", "ALTER TABLE invitations DROP CONSTRAINT invitations_preset_check, ADD CONSTRAINT invitations_preset_check CHECK (true)", "without the expected D4.1 invitation preset schema", 11, 11, true},
+		{"disabled preset trigger", "ALTER TABLE invitations DISABLE TRIGGER invitation_guard_preset", "without the expected D4.1 invitation preset schema", 11, 11, true},
+		{"unprotected activation check", "ALTER FUNCTION invitation_require_membership() RESET search_path", "without the expected D4.1 invitation preset schema", 11, 11, true},
+		{"missing activation check", "DROP TRIGGER invitation_require_membership ON invitations", "without the expected D4.1 invitation preset schema", 11, 11, true},
+		{"writable invitation identity", "GRANT UPDATE(email) ON invitations TO PUBLIC", "without the expected D4.1 invitation preset schema", 11, 11, true},
+		{"mislabelled 000012", "UPDATE schema_migrations SET version = 12", "without the expected D4.2 role approval schema", 11, 12, true},
+		{"partially added roles", "ALTER TABLE invitations ADD COLUMN roles text[]", "without the expected D4.1 invitation preset schema", 11, 11, true},
+		{"downgraded role number only", "UPDATE schema_migrations SET version = 11", "without the expected D4.1 invitation preset schema", 12, 11, true},
+		{"unsafe role default", "ALTER TABLE invitations ALTER COLUMN roles SET DEFAULT '{activity_admin}'", "without the expected D4.2 role approval schema", 12, 12, true},
+		{"missing access approval", "ALTER TABLE invitations DROP CONSTRAINT invitations_approval_access_id_fkey", "without the expected D4.2 role approval schema", 12, 12, true},
+		{"disabled role activation", "ALTER TABLE invitations DISABLE TRIGGER invitation_require_roles", "without the expected D4.2 role approval schema", 12, 12, true},
+		{"missing last administrator guard", "DROP TRIGGER rbac_guard_last_full ON memberships", "without the expected D4.2 role approval schema", 12, 12, true},
+		{"unprotected loss of access", "ALTER FUNCTION rbac_end_access() RESET search_path", "without the expected D4.2 role approval schema", 12, 12, true},
+		{"writable grant", "GRANT UPDATE(granted_by) ON role_assignments TO PUBLIC", "without the expected D4.2 role approval schema", 12, 12, true},
+		{"mislabelled 000013", "UPDATE schema_migrations SET version = 13", "without the expected activity rotation and account profile schema", 12, 13, true},
+		{"downgraded version only", "UPDATE schema_migrations SET version = 12", "without the expected D4.2 role approval schema", 13, 12, true},
+		{"partial profile upgrade", "ALTER TABLE account_profiles ADD COLUMN college text", "without the expected D4.2 role approval schema", 12, 12, true},
+		{"partial profile code upgrade", "ALTER TABLE email_challenges ADD COLUMN profile_request bytea", "without the expected D4.2 role approval schema", 12, 12, true},
+		{"rotation-only 000013", "ALTER TABLE account_profiles DROP COLUMN college, DROP COLUMN major, DROP COLUMN class_name; ALTER TABLE email_challenges DROP COLUMN profile_request", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"missing checkpoint rotation limit", "ALTER TABLE activity_checkpoints DROP CONSTRAINT activity_checkpoints_rotation_seconds_check", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"wrong checkpoint rotation default", "ALTER TABLE activity_checkpoints ALTER COLUMN rotation_seconds SET DEFAULT 15", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"stale session rotation limit", "ALTER TABLE activity_checkin_sessions ADD CHECK (rotation_seconds BETWEEN 15 AND 120)", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"nonunique login email", "ALTER TABLE users DROP CONSTRAINT users_email_key", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"nullable profile major", "ALTER TABLE account_profiles ALTER COLUMN major DROP NOT NULL", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"unsafe class default", "ALTER TABLE account_profiles ALTER COLUMN class_name SET DEFAULT 'unknown'", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"missing profile education check", "ALTER TABLE account_profiles DROP CONSTRAINT account_profiles_education_check", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"mixed profile code purpose", "ALTER TABLE email_challenges DROP CONSTRAINT email_challenges_profile_purpose, ADD CONSTRAINT email_challenges_profile_purpose CHECK (profile_request IS NULL OR octet_length(profile_request) = 32)", "without the expected activity rotation and account profile schema", 13, 13, true},
+		{"mislabelled 000014", "UPDATE schema_migrations SET version = 14", "without the expected gallery tables", 13, 14, true},
+		{"incomplete gallery", "ALTER TABLE gallery.reviews DROP COLUMN reason", "without the expected gallery tables", 14, 14, true},
+		{"partial legacy gallery", "CREATE SCHEMA gallery; CREATE TABLE gallery.access(user_id uuid); UPDATE schema_migrations SET version=11", "without the expected gallery tables", 10, 11, true},
+		{"future 000015", "UPDATE schema_migrations SET version = 15", "no migration found for version 15", 14, 15, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

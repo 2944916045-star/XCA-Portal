@@ -8,6 +8,8 @@ import (
 )
 
 type InvitationRecipient struct {
+	invitation.Preset
+	RolePreset                               InvitationRolePreset
 	Email, LoginName, DisplayName, RequestID string
 }
 
@@ -18,7 +20,6 @@ type InvitationBatch struct {
 }
 
 func (InvitationBatch) Permission() Permission { return InvitationCreate }
-func (InvitationBatch) Purpose() string        { return InvitationCreatePurpose }
 
 // Bind the ordered, normalized decisions separately from a single invitation, even for a batch of one.
 // 按名单顺序绑定规范化后的每项决定，只有一人的批次也不能复用单条邀请证明。
@@ -26,11 +27,12 @@ func (batch InvitationBatch) prepare() (invitationDecision, error) {
 	if len(batch.Recipients) == 0 || len(batch.Recipients) > invitation.MaxBatchSize {
 		return invitationDecision{}, ErrInvalid
 	}
-	var result invitationDecision
-	fields := []string{batch.Purpose(), "batch"}
+	result := invitationDecision{purpose: InvitationCreatePurpose}
+	fields := []string{InvitationCreatePurpose, "batch"}
 	emails, logins, ids := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, r := range batch.Recipients {
-		draft := InvitationDraft{Email: r.Email, LoginName: r.LoginName, DisplayName: r.DisplayName, RequestID: r.RequestID, TTLUS: batch.TTLUS, Reason: batch.Reason}
+		draft := InvitationDraft{Preset: r.Preset, RolePreset: r.RolePreset, Email: r.Email, LoginName: r.LoginName, DisplayName: r.DisplayName,
+			RequestID: r.RequestID, TTLUS: batch.TTLUS, Reason: batch.Reason}
 		row, err := draft.prepare()
 		if err != nil || emails[row.input.Email] || logins[row.input.LoginName] || ids[row.id] {
 			return invitationDecision{}, ErrInvalid
@@ -38,6 +40,9 @@ func (batch InvitationBatch) prepare() (invitationDecision, error) {
 		emails[row.input.Email], logins[row.input.LoginName], ids[row.id] = true, true, true
 		result.batch = append(result.batch, invitation.BatchEntry{Input: row.input, RequestID: row.id})
 		result.reason = row.reason
+		if row.purpose == invitationFullAdminPurpose {
+			result.purpose = row.purpose
+		}
 		fields = append(fields, row.binding)
 	}
 	result.binding = invitationDigest(fields...)

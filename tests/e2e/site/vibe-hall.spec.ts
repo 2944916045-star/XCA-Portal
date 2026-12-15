@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
-import { useBriefEntry } from "../support/entry";
+import { acknowledgePreview, useBriefEntry } from "../support/entry";
 
+test.beforeEach(acknowledgePreview);
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
 });
@@ -252,7 +253,7 @@ test("navigation, keyboard filtering and language share the portal shell", async
 test("a local submission retains its primary category, tags and thumbnail after reload", async ({
   page,
 }) => {
-  await page.clock.setFixedTime(new Date(2026, 11, 3, 12));
+  await page.clock.install({ time: new Date(2026, 11, 3, 12) });
   await page.goto("/showcase");
   await waitForPortal(page);
   await page.getByRole("link", { name: "提交作品" }).click();

@@ -1,6 +1,7 @@
 import type { components } from "../../../backend/api/openapi.generated";
 import { isUUID } from "../../utils/uuid";
 import { record } from "../authorization/assignment-records";
+import { rolePresetFor, validPreset } from "./invitation-preset";
 
 type Schema = components["schemas"];
 export type Invitation = Schema["AdminInvitation"];
@@ -19,11 +20,13 @@ function timestamp(value: unknown) {
 }
 
 function invitation(value: unknown): value is Invitation {
-  if (!record(value) || Object.keys(value).length !== 12) return false;
+  if (!record(value) || Object.keys(value).length !== 15) return false;
   const {
     id,
     masked_email,
     login_name,
+    account_type,
+    department_slugs,
     status,
     created_at,
     expires_at,
@@ -40,6 +43,8 @@ function invitation(value: unknown): value is Invitation {
     /^[^@\s]?…@[^@\s]+$/u.test(masked_email) &&
     typeof login_name === "string" &&
     /^[a-z0-9][a-z0-9_-]{0,127}$/.test(login_name) &&
+    validPreset(account_type, department_slugs, rolePresetFor(value.roles)) &&
+    department_slugs.every((slug, i) => i === 0 || (department_slugs[i - 1] ?? "") < slug) &&
     invitationStatuses.some((item) => item === status) &&
     timestamp(created_at) &&
     timestamp(expires_at) &&
@@ -124,6 +129,10 @@ export function confirmedCreation(
     !invitation(item) ||
     item.creator_id !== actor ||
     item.login_name !== target.login_name ||
+    item.account_type !== (target.account_type ?? "portal") ||
+    rolePresetFor(item.roles) !== (target.role_preset ?? "none") ||
+    item.department_slugs.length !== (target.department_slugs?.length ?? 0) ||
+    item.department_slugs.some((slug, i) => slug !== target.department_slugs?.[i]) ||
     item.reason !== target.reason ||
     (item.status !== "active" && item.status !== "expired") ||
     typeof token !== "string" ||

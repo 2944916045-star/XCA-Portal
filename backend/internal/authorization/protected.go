@@ -46,6 +46,11 @@ func WithAuthorizedWrite[T any](ctx context.Context, s *Service, token string, p
 		if err != nil {
 			return err
 		}
+		if permission == MembershipManage {
+			if err := lockDirectory(ctx, tx); err != nil {
+				return err
+			}
+		}
 		if err := lockWriteActor(ctx, tx, actor, digest, ids); err != nil {
 			if err == ErrNotFound {
 				return account.ErrAccountNotFound

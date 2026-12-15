@@ -193,8 +193,8 @@ func (h *handler) serveAdminSubresource(w http.ResponseWriter, r *http.Request, 
 			transport.WriteError(w, http.StatusMethodNotAllowed, "invalid_request")
 			return
 		}
-		var in activity.CheckpointInput
-		if !decodeJSON(w, r, h.maxBody, &in) {
+		in, ok := decodeCheckpointInput(w, r, h.maxBody)
+		if !ok {
 			return
 		}
 		cp, err := h.service.UpsertCheckpoint(r.Context(), token, activityID, "", in)
@@ -264,8 +264,8 @@ func (h *handler) serveAdminItemSubresource(w http.ResponseWriter, r *http.Reque
 			transport.WriteError(w, http.StatusMethodNotAllowed, "invalid_request")
 			return
 		}
-		var in activity.CheckpointInput
-		if !decodeJSON(w, r, h.maxBody, &in) {
+		in, ok := decodeCheckpointInput(w, r, h.maxBody)
+		if !ok {
 			return
 		}
 		cp, err := h.service.UpsertCheckpoint(r.Context(), token, activityID, itemID, in)

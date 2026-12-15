@@ -116,7 +116,7 @@ func TestRBACProofRequiresItsIssuingAccountPurposeAndCurrentAuthority(t *testing
 	other, secondToken := f.account(t)
 	target, memberToken := f.account(t)
 	existing, _ := f.account(t)
-	f.exec(t, `INSERT INTO memberships(user_id,status,joined_at) VALUES($1,'active',now()),($2,'active',now())`, target, existing)
+	f.exec(t, `INSERT INTO memberships(user_id,status,joined_at) VALUES($1,'active',now()),($2,'active',now()),($3,'active',now())`, target, existing, other)
 	roles := authorization.New(f.pool)
 	operate := func(op authorization.Operation) authorization.Assignment {
 		t.Helper()
@@ -126,7 +126,9 @@ func TestRBACProofRequiresItsIssuingAccountPurposeAndCurrentAuthority(t *testing
 		return entry
 	}
 	admin := operate(authorization.Operation{Action: "bootstrap", UserID: actor})
-	operate(authorization.Operation{Action: "grant", UserID: other, Role: authorization.AccessAdmin})
+	_, err := roles.GrantBundle(f.ctx, authorization.Operation{Action: "grant-bundle", UserID: other,
+		Bundle: "full_admin", Operator: "local test operator", Reason: "independent administrator"})
+	passkeyError(t, err, nil)
 	member := operate(authorization.Operation{Action: "grant", UserID: existing, Role: authorization.MembershipAdmin})
 	grant := authorization.Intent{Purpose: "rbac_grant", UserID: target, Role: authorization.MembershipAdmin, Scope: authorization.Global()}
 	revoke := authorization.Intent{Purpose: "rbac_revoke", AssignmentID: member.ID}
@@ -142,6 +144,11 @@ func TestRBACProofRequiresItsIssuingAccountPurposeAndCurrentAuthority(t *testing
 	passkeyError(t, change(token, revoke), ErrPasskeyInvalidStepUp)
 	operate(authorization.Operation{Action: "revoke", AssignmentID: admin.ID})
 	passkeyError(t, change(token, grant), authorization.ErrForbidden)
+	actorState, err := roles.MyPermissions(f.ctx, token)
+	passkeyError(t, err, nil)
+	if len(actorState.Roles) != 2 {
+		t.Fatal("loss of role administration must preserve the actor's other two roles")
+	}
 	state, err := roles.MyPermissions(f.ctx, memberToken)
 	passkeyError(t, err, nil)
 	if len(state.Roles) != 0 {

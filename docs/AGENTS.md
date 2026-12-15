@@ -15,8 +15,9 @@ docs/
     backend.md                  Go 后端配置、健康检查、接口定义与本地依赖
     backend-deployment.md       生产部署步骤、环境注入、发布与回滚
     accounts.md                 用户资料、成员关系、部门与个人中心
-    authorization.md            全局角色、管理接口、操作审计、授权事务与运维
-    admin.md                    管理模块、操作审计读取边界与私人界面
+    authorization.md            全局角色、角色组、授权事务与受控运维
+    admin.md                    管理模块、邀请预设、操作审计与私人界面
+    activities.md               活动中心、负责人权限与 XCA Pulse
     oidc.md                     身份提供方协议、客户端接入与退出
     oidc-operations.md          客户端、密钥、迁移和退出投递运维
     engineering-quality.md      环境与依赖维护、门禁分级、代码与文档规模阈值、CI 决策
@@ -32,10 +33,12 @@ docs/
       transitions.md            视图过渡、快照、页面层级、背景与玻璃
       about.md                  关于学社正文、MDC 容器、横幅与加载骨架
       legal.md                  隐私政策与服务条款正文、生效状态与发布核对
-  adr/                          采用的独立架构决策，现行实现细节仍归 architecture/
+  adr/                          独立架构决策与被替代的决策依据，现行实现细节归 architecture/
     0001-three-intro-rendering.md  首页使用 Three.js，保留 DOM、WAAPI 与唯一终端
     0002-unified-identity.md      统一身份与应用会话边界
     0003-oidc-provider.md         身份提供方选型、环境隔离与信任边界
+    0004-membership-approval.md   首位成员初始化与邀请预设（历史决策）
+    0005-global-admin.md          全局管理员、角色组与邀请审批依据
 ```
 
 过程材料（审计快照、实施计划）归 `.agents/notes/`，不进 `docs/`。新增专题文档先在本节登记条目和职责，再写作。
@@ -49,6 +52,9 @@ docs/
 | 环境准备、共享依赖、门禁分级、规模阈值、CI 决策 | `docs/architecture/engineering-quality.md` |
 | Go 后端配置、健康检查与本地依赖 | `docs/architecture/backend.md` |
 | 用户资料、成员关系和个人中心的接口与隐私 | `docs/architecture/accounts.md` |
+| 角色组、角色分配与授权事务 | `docs/architecture/authorization.md` |
+| 邀请预设、管理操作与审计查询 | `docs/architecture/admin.md` |
+| 正式环境升级、全局管理员初始化与恢复命令 | `deploy/RUNBOOK-D4.2.md` |
 | 生产部署步骤、环境注入、发布与回滚 | `docs/architecture/backend-deployment.md` |
 | 测试层级、注册表与执行计划 | `docs/testing/README.md` |
 | 浏览器回归观测、运行要求与结果记录 | `docs/testing/browser-regression.md` |

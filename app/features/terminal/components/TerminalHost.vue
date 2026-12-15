@@ -3,6 +3,7 @@ const { t } = useSiteLocale();
 
 import {
   UiButton,
+  UiSpinner,
   UiTerminalLine,
   UiTerminalSurface,
   UiTerminalTranscript,
@@ -426,13 +427,11 @@ defineExpose({
               @compositionend="composing = false"
               @keydown="keydown"
             />
-            <UiTerminalLine
+            <UiSpinner
               v-if="running"
               class="xca-terminal-prompt__busy"
-              kind="status"
-              tone="muted"
-              text="···"
-              :aria-label="t('terminal.runningLabel')"
+              size="sm"
+              aria-hidden="true"
             />
           </form>
         </div>

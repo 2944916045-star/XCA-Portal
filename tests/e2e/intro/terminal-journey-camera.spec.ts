@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { AUDITORIUM } from "../../../app/features/intro/core/intro-auditorium";
+import { acknowledgePreview } from "../support/entry";
 import {
   advanceToScreen,
   approachPositions,
@@ -11,6 +12,8 @@ import {
 } from "../support/journey";
 import { setThemePreference } from "../support/preferences";
 import { recordTerminal, SCENE_TIMEOUT, terminalRecords } from "../support/timing";
+
+test.beforeEach(acknowledgePreview);
 
 function observeSceneErrors(page: Page) {
   const errors: string[] = [];

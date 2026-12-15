@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import type { AssignmentRequest } from "../../../app/features/authorization/assignments";
+import { seedGlobal } from "./admin-session";
 import type * as BrowserFixture from "./rbac-workflow";
 import {
   account,
@@ -64,13 +65,12 @@ test("@live-passkey account role delegation verifies a browser Passkey through N
   expect(id).toMatch(/^[0-9a-f-]{36}$/);
   dbExec(`INSERT INTO users(id,email,login_name,display_name)
     VALUES ('${id}','rbac-browser@example.invalid','rbac-browser-member','Fixture');
-    INSERT INTO memberships(user_id,status,joined_at) VALUES ('${id}','active',now());
-    INSERT INTO role_assignments(user_id,role_id,scope,grant_source,grant_operator,grant_reason)
-    VALUES ('${me.account.id}','access_admin','global','cli_bootstrap','browser fixture','initial setup');`);
+    INSERT INTO memberships(user_id,status,joined_at) VALUES ('${id}','active',now());`);
+  seedGlobal(me.account.id);
 
   await page.goto("/account");
   await expect(page.getByTestId("account-permissions")).toContainText(
-    /权限管理员|Access administrator/,
+    /角色管理员|Role administrator/,
   );
   await expect(page.getByTestId("account-permissions")).toContainText(
     /权限审计记录|access audit records/,

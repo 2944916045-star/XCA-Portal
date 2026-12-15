@@ -6,6 +6,7 @@ import InvitationReadState from "~/components/admin/InvitationReadState.vue";
 import { useAuditDisplay } from "~/features/admin/audit-display";
 import { useAdmin } from "~/features/admin/context";
 import { type InvitationResult, invitationMessage } from "~/features/admin/invitation-change";
+import { describePreset } from "~/features/admin/invitation-preset";
 import { invitationDetail, invitationsPath } from "~/features/admin/invitation-records";
 import { useAdminQuery } from "~/features/admin/query";
 import type { MessageKey } from "~/i18n";
@@ -24,7 +25,12 @@ const {
 const heading = useTemplateRef<HTMLHeadingElement>("heading");
 const editing = ref(false);
 const notice = ref<MessageKey>();
-const canRevoke = computed(() => row.value?.status === "active" && admin.can("invitation.revoke"));
+const canRevoke = computed(
+  () =>
+    row.value?.status === "active" &&
+    admin.can("invitation.revoke") &&
+    (!row.value.roles.length || admin.can("rbac.assignment.grant")),
+);
 watch(
   [() => props.id, admin.actor],
   () => {
@@ -75,6 +81,10 @@ function finish(result?: InvitationResult) {
         <div>
           <dt>{{ t("adminInvitations.email") }}</dt>
           <dd>{{ row.masked_email }}</dd>
+        </div>
+        <div>
+          <dt>{{ t("adminInvitations.preset") }}</dt>
+          <dd data-testid="invitation-detail-preset">{{ describePreset(t, row) }}</dd>
         </div>
         <div>
           <dt>{{ t("adminInvitations.status") }}</dt>

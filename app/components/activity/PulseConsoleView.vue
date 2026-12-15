@@ -3,6 +3,7 @@ import {
   UiAction,
   UiButton,
   UiCard,
+  UiField,
   UiNotice,
   UiProgress,
   UiSelect,
@@ -23,377 +24,373 @@ import {
   formatDateTime,
   type PulseConsoleState,
 } from "~/features/activity/types";
-import { getAuthClient } from "~/features/auth/session/client";
+import { useActivityViewer } from "~/features/activity/viewer";
+import type { MessageKey } from "~/i18n";
 import PulseAttendancePanel from "./PulseAttendancePanel.vue";
 import PulseCountdownRing from "./PulseCountdownRing.vue";
 import PulseQRCode from "./PulseQRCode.vue";
+import PulseRotationSetting from "./PulseRotationSetting.vue";
 import "./activity.css";
 
 const props = defineProps<{ slug: string }>();
 const { locale, t } = useSiteLocale();
-const auth = getAuthClient();
-
-const activityId = ref("");
 const checkpointId = ref("");
-const consoleState = ref<PulseConsoleState>();
+const state = ref<PulseConsoleState>();
 const loading = ref(true);
 const offline = ref(false);
-const errorText = ref("");
+const error = ref<MessageKey>();
 const busy = ref(false);
 const projectionLink = ref("");
 const copied = ref(false);
-
-let pollTimer: ReturnType<typeof setTimeout> | undefined;
+let activityId = "";
+let timer: number | undefined;
 let activeAbort: AbortController | undefined;
-let unmounted = false;
-let stopAuthSub: (() => void) | undefined;
-let backoffMs = 4000;
-
-const actorId = ref<string | undefined>(undefined);
-function syncActor() {
-  const snap = auth.getSnapshot();
-  actorId.value = snap.status === "authenticated" ? snap.identity?.user_id : undefined;
-}
-
-const checkpointOptions = computed(
-  () =>
-    consoleState.value?.checkpoints.map((cp) => ({
-      value: cp.id,
-      label: `${cp.title} (${t(`activity.checkpoint.${cp.kind}`)})`,
-    })) ?? [],
+let generation = 0;
+let delay = 4000;
+const actorId = useActivityViewer(initialize);
+const published = computed(() => state.value?.activity_status === "published");
+const checkpoint = computed(() =>
+  state.value?.checkpoints.find((cp) => cp.id === checkpointId.value),
 );
+const checkpointOptions = computed(
+  () => state.value?.checkpoints.map((cp) => ({ value: cp.id, label: cp.title })) ?? [],
+);
+const projectionPath = computed(() => {
+  const path = `/activities/${props.slug}/pulse`;
+  return checkpointOptions.value.length > 1 ? `${path}?checkpoint=${checkpointId.value}` : path;
+});
+const stats = computed(() => {
+  const counts = state.value?.stats;
+  if (!counts) return [];
+  const values = [
+    ["statRegistered", counts.registered_count],
+    ["statEligible", counts.eligible_count],
+    ["statCheckedIn", counts.checked_in_count],
+    ["statRate", counts.attendance_rate],
+    ["statPending", counts.pending_count],
+    ["statLate", counts.late_count],
+    ["statAbsent", counts.absent_count],
+    ["statRevoked", counts.revoked_count],
+  ] as const;
+  return values.map(([label, count]) => ({
+    label: t(`activity.console.${label}`),
+    value:
+      count === null
+        ? t("activity.console.statUnavailable")
+        : `${count}${label === "statRate" ? "%" : ""}`,
+  }));
+});
 
-function schedulePoll() {
-  if (unmounted) return;
-  if (pollTimer) clearTimeout(pollTimer);
-  const hidden = typeof document !== "undefined" && document.hidden;
-  const delay = hidden ? Math.max(backoffMs, 15000) : backoffMs;
-  pollTimer = setTimeout(() => {
-    void refreshConsole(false);
-  }, delay);
+function stopPolling() {
+  window.clearTimeout(timer);
+  activeAbort?.abort();
 }
 
-async function refreshConsole(showSpinner = false) {
-  if (!activityId.value || unmounted) return;
-  activeAbort?.abort();
+async function initialize() {
+  const current = ++generation;
+  stopPolling();
+  loading.value = true;
+  state.value = undefined;
+  activityId = "";
+  checkpointId.value = "";
+  projectionLink.value = "";
+  error.value = undefined;
+  busy.value = false;
+  offline.value = false;
+  const detail = await getPublicActivity(props.slug);
+  if (current !== generation) return;
+  if (!detail.ok) {
+    loading.value = false;
+    error.value = activityErrorKey(detail.code);
+    return;
+  }
+  activityId = detail.data.id;
+  await refresh();
+}
+
+async function refresh() {
+  if (!activityId || busy.value) return;
+  stopPolling();
   const ctrl = new AbortController();
   activeAbort = ctrl;
-  const owner = actorId.value;
-  if (showSpinner) loading.value = true;
   const res = await getPulseConsole(
-    activityId.value,
+    activityId,
     checkpointId.value || undefined,
-    owner,
+    actorId.value,
     ctrl.signal,
   );
-  if (unmounted || ctrl.signal.aborted || owner !== actorId.value) return;
+  if (ctrl.signal.aborted) return;
   loading.value = false;
-  if (!res.ok) {
-    if (res.status === 0 || res.status >= 500) {
-      offline.value = true;
-      backoffMs = Math.min(20000, backoffMs * 2);
-      schedulePoll();
-    } else {
-      errorText.value = t(activityErrorKey(res.code));
-    }
-    return;
-  }
-  offline.value = false;
-  errorText.value = "";
-  backoffMs = 4000;
-  consoleState.value = res.data;
-  if (!checkpointId.value && res.data.active_checkpoint_id) {
+  if (res.ok) {
+    offline.value = false;
+    delay = 4000;
+    state.value = res.data;
     checkpointId.value = res.data.active_checkpoint_id;
-  }
-  schedulePoll();
-}
-
-async function sessionAction(action: "open" | "pause" | "resume" | "close") {
-  if (!activityId.value || !checkpointId.value || busy.value) return;
-  busy.value = true;
-  errorText.value = "";
-  const res = await controlPulseSession(
-    activityId.value,
-    checkpointId.value,
-    action,
-    actorId.value,
-  );
-  busy.value = false;
-  if (!res.ok) {
-    errorText.value = t(activityErrorKey(res.code));
+    if (!res.data.has_projection_token || !published.value) projectionLink.value = "";
+  } else if (res.status === 0 || res.status >= 500) {
+    offline.value = true;
+    delay = Math.min(20000, delay * 2);
+  } else {
+    state.value = undefined;
+    projectionLink.value = "";
+    offline.value = false;
+    error.value = activityErrorKey(res.code);
     return;
   }
-  await refreshConsole(false);
+  if (published.value || offline.value)
+    timer = window.setTimeout(refresh, document.hidden ? Math.max(delay, 15000) : delay);
 }
 
-async function rotateProjection() {
-  if (!activityId.value || busy.value) return;
-  busy.value = true;
-  const res = await rotatePulseProjectionToken(activityId.value, actorId.value);
-  busy.value = false;
-  if (!res.ok) {
-    errorText.value = t(activityErrorKey(res.code));
-    return;
-  }
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  projectionLink.value = `${origin}/activities/${props.slug}/pulse#display=${res.data.display_token}`;
-  copied.value = false;
-  await refreshConsole(false);
-}
-
-async function revokeProjection() {
-  if (!activityId.value || busy.value) return;
-  busy.value = true;
-  const res = await revokePulseProjectionToken(activityId.value, actorId.value);
-  busy.value = false;
-  if (!res.ok) {
-    errorText.value = t(activityErrorKey(res.code));
-    return;
-  }
+function changeCheckpoint(value: string | number) {
+  checkpointId.value = String(value);
+  state.value = undefined;
   projectionLink.value = "";
-  await refreshConsole(false);
+  error.value = undefined;
+  loading.value = true;
+  void refresh();
+}
+
+async function run(action: "open" | "pause" | "resume" | "close" | "rotate" | "revoke") {
+  if (busy.value || !published.value || !state.value) return;
+  const current = generation;
+  stopPolling();
+  busy.value = true;
+  error.value = undefined;
+  const res =
+    action === "rotate"
+      ? await rotatePulseProjectionToken(activityId, actorId.value)
+      : action === "revoke"
+        ? await revokePulseProjectionToken(activityId, actorId.value)
+        : await controlPulseSession(activityId, checkpointId.value, action, actorId.value);
+  if (current !== generation) return;
+  busy.value = false;
+  if (!res.ok) {
+    error.value = activityErrorKey(
+      res.code,
+      action === "rotate" || action === "revoke" ? "projection" : action,
+    );
+  } else if (res.data && "display_token" in res.data) {
+    projectionLink.value = `${window.location.origin}${projectionPath.value}#display=${res.data.display_token}`;
+    copied.value = false;
+  } else if (action === "revoke") {
+    projectionLink.value = "";
+  }
+  await refresh();
 }
 
 async function copyProjectionLink() {
-  if (!projectionLink.value) return;
-  await navigator.clipboard.writeText(projectionLink.value).catch(() => {});
-  copied.value = true;
+  error.value = undefined;
+  try {
+    await navigator.clipboard.writeText(projectionLink.value);
+    copied.value = true;
+  } catch {
+    copied.value = false;
+    error.value = "activity.console.copyFailed";
+  }
 }
 
 function handleVisibility() {
-  if (!document.hidden) void refreshConsole(false);
+  if (!document.hidden && state.value) void refresh();
 }
-
-onMounted(async () => {
-  await auth.getSession().catch(() => {});
-  syncActor();
-  stopAuthSub = auth.subscribe(() => {
-    const prev = actorId.value;
-    syncActor();
-    if (prev !== actorId.value) {
-      activeAbort?.abort();
-      consoleState.value = undefined;
-      projectionLink.value = "";
-      if (actorId.value) void refreshConsole(true);
-    }
-  });
-  const detail = await getPublicActivity(props.slug);
-  if (unmounted) return;
-  if (!detail.ok) {
-    loading.value = false;
-    errorText.value = t(activityErrorKey(detail.code));
-    return;
-  }
-  activityId.value = detail.data.id;
-  await refreshConsole(true);
-  document.addEventListener("visibilitychange", handleVisibility);
-});
-
+onMounted(() => document.addEventListener("visibilitychange", handleVisibility));
 onBeforeUnmount(() => {
-  unmounted = true;
-  activeAbort?.abort();
-  stopAuthSub?.();
-  if (pollTimer) clearTimeout(pollTimer);
+  generation++;
+  stopPolling();
   document.removeEventListener("visibilitychange", handleVisibility);
 });
 </script>
 
 <template>
-  <main class="activity-page" data-testid="pulse-console">
+  <div class="activity-page" data-testid="pulse-console">
     <div class="activity-toolbar">
-      <UiAction :as="NuxtLink" :to="`/activities/${slug}`" variant="ghost" size="sm">
-        {{ t("activity.backToCenter") }}
-      </UiAction>
-      <div v-if="consoleState" class="activity-inline-actions">
-        <UiAction
-          :as="NuxtLink"
-          :to="`/activities/${slug}/pulse`"
-          variant="secondary"
-          size="sm"
-          target="_blank"
-        >
-          {{ t("activity.console.launchProjection") }}
-        </UiAction>
-        <UiButton size="sm" variant="secondary" @click="rotateProjection">
-          {{ t("activity.console.rotateProjection") }}
-        </UiButton>
-        <UiButton
-          v-if="consoleState.has_projection_token"
-          size="sm"
-          variant="ghost"
-          @click="revokeProjection"
-        >
-          {{ t("activity.console.revokeProjection") }}
-        </UiButton>
-      </div>
+      <UiAction :as="NuxtLink" :to="`/activities/${slug}`" variant="ghost" size="sm">{{
+        t("activity.backToDetail")
+      }}</UiAction>
+      <UiButton
+        variant="secondary"
+        size="sm"
+        :disabled="busy || loading"
+        @click="state ? refresh() : initialize()"
+        >{{
+          t("activity.refreshStatus")
+        }}</UiButton
+      >
     </div>
-
     <UiSpinner v-if="loading" :label="t('activity.loading')" />
-    <UiNotice v-if="offline" variant="warning" role="status">
-      {{ t("activity.console.offline") }}
-    </UiNotice>
-    <UiNotice v-if="errorText" variant="warning" role="status">{{ errorText }}</UiNotice>
-
-    <UiCard v-if="projectionLink" class="activity-panel" surface="auto">
-      <UiNotice variant="info">
-        {{ t("activity.console.projectionOnce") }}
-        <span v-if="consoleState?.projection_expires_at">
-          ({{
-            t("activity.console.projectionExpires", {
-              time: formatDateTime(consoleState.projection_expires_at, locale),
-            })
-          }})
-        </span>
-      </UiNotice>
-      <div class="activity-toolbar">
-        <code data-testid="projection-share-link">{{ projectionLink }}</code>
-        <UiButton size="sm" variant="secondary" @click="copyProjectionLink">
-          {{ copied ? t("activity.console.copied") : t("activity.console.copyLink") }}
-        </UiButton>
-      </div>
-    </UiCard>
-
-    <template v-if="consoleState">
+    <UiNotice v-if="offline" variant="warning" role="status">{{
+      t("activity.console.offline")
+    }}</UiNotice>
+    <UiNotice v-if="error" variant="warning" role="alert">{{ t(error) }}</UiNotice>
+    <template v-if="state">
       <header class="activity-hero">
-        <h1>{{ t("activity.console.title") }} · {{ consoleState.activity_title }}</h1>
+        <div class="activity-meta">
+          <strong class="activity-accent">{{ t("activity.console.title") }}</strong
+          ><span>{{ t(`activity.status.${state.activity_status}`) }}</span>
+        </div>
+        <h1>{{ state.activity_title }}</h1>
       </header>
-
       <UiCard class="activity-panel" surface="auto">
-        <div class="activity-toolbar">
-          <UiSelect
-            :model-value="checkpointId"
-            :options="checkpointOptions"
-            @update:model-value="
-              checkpointId = String($event ?? '');
-              refreshConsole(false);
-            "
-          />
-          <div class="activity-inline-actions">
-            <UiButton
-              v-if="!consoleState.session || consoleState.session.status === 'closed'"
-              variant="primary"
-              :loading="busy"
-              data-testid="pulse-open-btn"
-              @click="sessionAction('open')"
-            >
-              {{ t("activity.console.open") }}
-            </UiButton>
-            <UiButton
-              v-if="consoleState.session?.status === 'open'"
-              variant="secondary"
-              :loading="busy"
-              data-testid="pulse-pause-btn"
-              @click="sessionAction('pause')"
-            >
-              {{ t("activity.console.pause") }}
-            </UiButton>
-            <UiButton
-              v-if="consoleState.session?.status === 'paused'"
-              variant="primary"
-              :loading="busy"
-              data-testid="pulse-resume-btn"
-              @click="sessionAction('resume')"
-            >
-              {{ t("activity.console.resume") }}
-            </UiButton>
-            <UiButton
-              v-if="consoleState.session && consoleState.session.status !== 'closed'"
-              variant="danger"
-              :loading="busy"
-              data-testid="pulse-close-btn"
-              @click="sessionAction('close')"
-            >
-              {{ t("activity.console.close") }}
-            </UiButton>
-          </div>
-        </div>
-
-        <div class="activity-stats-row">
-          <UiStatCard
-            :label="t('activity.console.statRegistered')"
-            :value="String(consoleState.stats.registered_count)"
-          />
-          <UiStatCard
-            :label="t('activity.console.statEligible')"
-            :value="
-              consoleState.stats.eligible_count === null
-                ? t('activity.console.statUnavailable')
-                : String(consoleState.stats.eligible_count)
-            "
-          />
-          <UiStatCard
-            :label="t('activity.console.statCheckedIn')"
-            :value="String(consoleState.stats.checked_in_count)"
-          />
-          <UiStatCard
-            :label="t('activity.console.statRate')"
-            :value="
-              consoleState.stats.attendance_rate === null
-                ? t('activity.console.statUnavailable')
-                : `${consoleState.stats.attendance_rate}%`
-            "
-          />
-          <UiStatCard
-            :label="t('activity.console.statPending')"
-            :value="
-              consoleState.stats.pending_count === null
-                ? t('activity.console.statUnavailable')
-                : String(consoleState.stats.pending_count)
-            "
-          />
-          <UiStatCard
-            :label="t('activity.console.statLate')"
-            :value="String(consoleState.stats.late_count)"
-          />
-          <UiStatCard
-            :label="t('activity.console.statAbsent')"
-            :value="
-              consoleState.stats.absent_count === null
-                ? t('activity.console.statUnavailable')
-                : String(consoleState.stats.absent_count)
-            "
-          />
-          <UiStatCard
-            :label="t('activity.console.statRevoked')"
-            :value="String(consoleState.stats.revoked_count)"
-          />
-        </div>
-
-        <UiProgress
-          v-if="consoleState.stats.attendance_rate !== null"
-          :value="consoleState.stats.attendance_rate"
-          :max="100"
-        />
-
-        <div
-          v-if="consoleState.challenge && consoleState.session?.status === 'open'"
-          class="activity-toolbar"
-        >
-          <PulseQRCode :value="consoleState.challenge.qr_url" />
-          <div class="activity-stack">
-            <p class="pulse-code-display" data-testid="console-manual-code">
-              {{ consoleState.challenge.manual_code }}
-            </p>
-            <PulseCountdownRing
-              :expires-at="consoleState.challenge.expires_at"
-              :server-now="consoleState.server_now"
-              :rotation-seconds="consoleState.challenge.rotation_seconds"
-              @rotated="refreshConsole(false)"
+        <p v-if="state.activity_status !== 'published'" class="activity-muted">
+          {{ t(`activity.admin.lifecycle.${state.activity_status}`) }}
+        </p>
+        <div class="activity-control-row">
+          <UiField
+            v-slot="{ controlAttrs }"
+            control-id="pulse-checkpoint"
+            :label="t('activity.admin.manageCheckpoints')"
+          >
+            <UiSelect
+              v-bind="controlAttrs"
+              :disabled="busy"
+              :aria-label="t('activity.admin.manageCheckpoints')"
+              :model-value="checkpointId"
+              :options="checkpointOptions"
+              @update:model-value="changeCheckpoint"
             />
+          </UiField>
+          <div v-if="published && checkpoint" class="activity-inline-actions">
+            <UiButton
+              v-if="!state.session || state.session.status === 'closed'"
+              :disabled="offline || busy"
+              data-testid="pulse-open-btn"
+              @click="run('open')"
+              >{{
+                t("activity.console.open")
+              }}</UiButton
+            >
+            <UiButton
+              v-if="state.session?.status === 'open'"
+              variant="secondary"
+              :disabled="offline || busy"
+              data-testid="pulse-pause-btn"
+              @click="run('pause')"
+              >{{
+                t("activity.console.pause")
+              }}</UiButton
+            >
+            <UiButton
+              v-if="state.session?.status === 'paused'"
+              :disabled="offline || busy"
+              data-testid="pulse-resume-btn"
+              @click="run('resume')"
+              >{{
+                t("activity.console.resume")
+              }}</UiButton
+            >
+            <UiButton
+              v-if="state.session && state.session.status !== 'closed'"
+              variant="danger"
+              :disabled="offline || busy"
+              data-testid="pulse-close-btn"
+              @click="run('close')"
+              >{{
+                t("activity.console.close")
+              }}</UiButton
+            >
           </div>
         </div>
-        <UiNotice v-else variant="info">
-          {{ t(`activity.console.session.${consoleState.session?.status ?? "closed"}`) }}
-        </UiNotice>
+        <PulseRotationSetting
+          v-if="published && checkpoint && actorId"
+          :key="checkpoint.id"
+          :checkpoint="checkpoint"
+          :session="state.session"
+          :actor-id="actorId"
+          :disabled="offline || busy"
+          @refresh="refresh"
+        />
+        <template v-if="published && !offline">
+          <div v-if="state.session?.status === 'open' && state.challenge" class="pulse-live">
+            <PulseQRCode v-if="checkpoint?.allow_qr" :value="state.challenge.qr_url" />
+            <div class="activity-heading">
+              <strong>{{ t("activity.console.session.open") }}</strong>
+              <p
+                v-if="checkpoint?.allow_code"
+                class="pulse-code-display"
+                data-testid="console-manual-code"
+              >
+                {{ state.challenge.manual_code }}
+              </p>
+              <PulseCountdownRing
+                :expires-at="state.challenge.expires_at"
+                :server-now="state.server_now"
+                :rotation-seconds="state.challenge.rotation_seconds"
+                @rotated="refresh"
+              />
+            </div>
+          </div>
+          <p v-else class="activity-muted">
+            {{
+              t(
+                state.session?.status === "paused"
+                  ? "activity.projection.paused"
+                  : "activity.projection.closed",
+              )
+            }}
+          </p>
+          <div class="activity-inline-actions">
+            <UiAction
+              :as="NuxtLink"
+              :to="projectionPath"
+              variant="secondary"
+              size="sm"
+              target="_blank"
+              >{{
+                t("activity.console.launchProjection")
+              }}</UiAction
+            >
+            <UiButton size="sm" variant="secondary" :disabled="busy" @click="run('rotate')">{{
+              t("activity.console.rotateProjection")
+            }}</UiButton>
+            <UiButton
+              v-if="state.has_projection_token"
+              size="sm"
+              variant="ghost"
+              :disabled="busy"
+              @click="run('revoke')"
+              >{{
+                t("activity.console.revokeProjection")
+              }}</UiButton
+            >
+          </div>
+        </template>
+        <div v-if="projectionLink" class="activity-section">
+          <p>
+            {{ t("activity.console.projectionOnce") }}
+            <span v-if="state.projection_expires_at">{{
+              t("activity.console.projectionExpires", {
+                time: formatDateTime(state.projection_expires_at, locale),
+              })
+            }}</span>
+          </p>
+          <div class="activity-toolbar">
+            <code data-testid="projection-share-link">{{ projectionLink }}</code>
+            <UiButton size="sm" variant="secondary" @click="copyProjectionLink">{{
+              copied ? t("activity.console.copied") : t("activity.console.copyLink")
+            }}</UiButton>
+          </div>
+        </div>
       </UiCard>
-
+      <div class="activity-stats-row">
+        <UiStatCard
+          v-for="stat in stats"
+          :key="stat.label"
+          :label="stat.label"
+          :value="stat.value"
+        />
+      </div>
+      <UiProgress
+        v-if="state.stats.attendance_rate !== null"
+        :value="state.stats.attendance_rate"
+        :max="100"
+      />
       <PulseAttendancePanel
-        :activity-id="consoleState.activity_id"
+        :key="checkpointId"
+        :activity-id="state.activity_id"
         :checkpoint-id="checkpointId"
         :actor-id="actorId"
-        :attendance="consoleState.attendance"
-        @refresh="refreshConsole(false)"
+        :attendance="state.attendance"
+        @refresh="refresh"
       />
     </template>
-  </main>
+  </div>
 </template>

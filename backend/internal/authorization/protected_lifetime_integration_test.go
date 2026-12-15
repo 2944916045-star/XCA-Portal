@@ -143,7 +143,7 @@ func TestSessionExpiryFencesProtectedWork(t *testing.T) {
 	}
 }
 
-func TestDirectoryLockIsReservedForEligibleRoleChanges(t *testing.T) {
+func TestDirectoryLockCoversMembershipButNotDepartmentChanges(t *testing.T) {
 	f := setupMemberWrites(t)
 	admin, adminToken := f.user(t, "access", false)
 	_, err := f.op("bootstrap", admin, "", "")
@@ -153,7 +153,7 @@ func TestDirectoryLockIsReservedForEligibleRoleChanges(t *testing.T) {
 	other, _ := f.user(t, "not-member", false)
 	missing, _, err := session.NewToken()
 	check(t, err, nil)
-	f.barrier(t, `SELECT id FROM roles WHERE id='access_admin' FOR UPDATE`)
+	barrier := f.barrier(t, `SELECT id FROM roles WHERE id='access_admin' FOR UPDATE`)
 	ctx, cancel := context.WithTimeout(f.ctx, 3*time.Second)
 	defer cancel()
 	proof := func(context.Context, pgx.Tx, []byte, string, string, string) (time.Time, error) {
@@ -170,23 +170,27 @@ func TestDirectoryLockIsReservedForEligibleRoleChanges(t *testing.T) {
 		_, err := f.service.WebChange(ctx, row.token, intent, missing, "isolated preflight", proof)
 		check(t, err, row.want)
 	}
-	_, err = az.WithAuthorizedWrite(ctx, f.service, token, az.MembershipManage, az.Global(), []string{target}, func(tx az.WriteTx) (bool, error) {
-		return true, changeStatus(tx, target, 2, "suspended")
+	blocked := async(func() error { return f.suspend(token, target, nil) })
+	f.waitForLockWaiters(t, 1)
+	_, err = az.WithAuthorizedWrite(ctx, f.service, token, az.DepartmentManage, az.Global(), []string{target}, func(tx az.WriteTx) (bool, error) {
+		return true, tx.ChangeDepartments(target, az.DepartmentChange{Version: 2, Departments: []string{"ai"}, Reason: "reviewed"})
 	})
 	check(t, err, nil)
-	if f.status(t, token, target) != "suspended" {
-		t.Fatal("ordinary business write depended on the global directory lock")
+	check(t, barrier.Commit(f.ctx), nil)
+	check(t, <-blocked, az.ErrMemberConflict)
+	if f.status(t, token, target) != "active" {
+		t.Fatal("a stale status write overwrote the department change")
 	}
 }
 
 func TestWebChangeRechecksAuthorityAfterDirectoryWait(t *testing.T) {
 	f := setup(t)
 	admin, token := f.user(t, "original", false)
-	backup, _ := f.user(t, "backup", false)
+	backup, _ := f.user(t, "backup", true)
 	target, targetToken := f.user(t, "target", true)
 	role, err := f.op("bootstrap", admin, "", "")
 	check(t, err, nil)
-	_, err = f.op("grant", backup, "", az.AccessAdmin)
+	_, err = f.bundle(backup, "full_admin")
 	check(t, err, nil)
 	proof, _, err := session.NewToken()
 	check(t, err, nil)

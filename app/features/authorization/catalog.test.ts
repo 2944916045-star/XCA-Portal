@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import type { components } from "../../../backend/api/openapi.generated";
-import rolesEn from "../../i18n/admin/roles.en.json";
-import rolesZh from "../../i18n/admin/roles.zh-CN.json";
 import en from "../../i18n/locales/en.json";
 import zh from "../../i18n/locales/zh-CN.json";
+import { parseRoleCatalog } from "../admin/role-records";
 import { parsePermissions } from "./client";
+import { roleBundles } from "./role-presets";
 
 type Catalog = components["schemas"]["RBACCatalog"];
 type CatalogMedia = { examples: { global: { value: Catalog } } };
@@ -17,6 +17,7 @@ type CatalogContract = {
   components: {
     schemas: {
       RBACRole: { enum: string[] };
+      RBACBundle: { enum: string[] };
       RBACPermission: { enum: string[] };
       RBACScope: { properties: { type: { const: string } }; additionalProperties: boolean };
     };
@@ -29,25 +30,37 @@ test("the published PostgreSQL catalog is accepted by the portal and names every
   const { global } =
     paths["/api/v1/rbac/roles"].get.responses["200"].content["application/json"].examples;
   const { roles } = global.value;
-  const { RBACPermission, RBACRole, RBACScope } = components.schemas;
+  const { RBACPermission, RBACRole, RBACBundle, RBACScope } = components.schemas;
+  expect(parseRoleCatalog(global.value)).toEqual(global.value);
+  expect(RBACBundle.enum.toSorted()).toEqual(["full_admin", "operations_admin"]);
+  expect(roleBundles.full_admin).toEqual(["access_admin", "activity_admin", "membership_admin"]);
+  expect(roleBundles.operations_admin).toEqual(["activity_admin", "membership_admin"]);
+  for (const messages of [zh, en]) {
+    expect(messages["accountPermissions.full_admin"].trim()).not.toBe("");
+    expect(messages["accountPermissions.operations_admin"].trim()).not.toBe("");
+  }
   expect(RBACRole.enum.toSorted()).toEqual(roles.map((row) => row.role).sort());
   const union = new Set(roles.flatMap((row) => row.permissions));
   expect(RBACPermission.enum.toSorted()).toEqual([...union].sort());
-  for (const permission of union) {
-    for (const messages of [rolesZh, rolesEn]) {
-      expect(messages[`adminRoles.permission.${permission}`].trim()).not.toBe("");
-    }
-  }
+  const full = {
+    user_id: "11111111-1111-4111-8111-111111111111",
+    roles: roles.map(({ role, scope }) => ({ role, scope })),
+    permissions: [...union],
+  };
+  expect(parsePermissions(full)).toEqual(full);
   expect(RBACScope.additionalProperties).toBe(false);
   expect(RBACScope.properties.type.const).toBe("global");
 
-  for (const { role, scope, permissions } of roles) {
-    const snapshot = {
-      user_id: "11111111-1111-4111-8111-111111111111",
-      roles: [{ role, scope }],
-      permissions,
-    };
-    expect(parsePermissions(snapshot)).toEqual(snapshot);
+  for (const { role, scope, permissions, requires_active_member, web_delegable } of roles) {
+    expect(requires_active_member).toBe(true);
+    expect(web_delegable).toBe(role !== "access_admin");
+    const snapshot = { user_id: full.user_id, roles: [{ role, scope }], permissions };
+    if (role === "access_admin") expect(parsePermissions(snapshot)).toBeUndefined();
+    else expect(parsePermissions(snapshot)).toEqual(snapshot);
+    const stale = roles.map((row) =>
+      row.role === role ? { ...row, requires_active_member: false } : row,
+    );
+    expect(parseRoleCatalog({ roles: stale })).toBeUndefined();
     const invitationPermissions = [
       "invitation.read",
       "invitation.create",
@@ -66,12 +79,7 @@ test("the published PostgreSQL catalog is accepted by the portal and names every
     for (const permission of activityPermissions) {
       expect(permissions.includes(permission)).toBe(role === "activity_admin");
     }
-    const otherAudit =
-      role === "access_admin"
-        ? "audit.membership.read"
-        : role === "membership_admin"
-          ? "audit.rbac.read"
-          : "audit.rbac.read";
+    const otherAudit = role === "access_admin" ? "audit.membership.read" : "audit.rbac.read";
     const wrongDomain = permissions.map((id) =>
       id.startsWith("audit.") || id === "activity.audit.read" ? otherAudit : id,
     );

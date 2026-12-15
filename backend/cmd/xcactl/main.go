@@ -18,6 +18,25 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+const commandUsage = "usage: xcactl create|show|revoke|rbac|oidc [options]"
+
+func wantsHelp(args []string) bool {
+	return len(args) == 1 && (args[0] == "--help" || args[0] == "-h")
+}
+
+// A repeated target or confirmation must never silently replace the first value.
+// 禁止重复的目标或确认参数悄然覆盖首次输入。
+func once(target *string) func(string) error {
+	seen := false
+	return func(value string) error {
+		if seen || value == "" {
+			return errors.New("empty or repeated option")
+		}
+		*target, seen = value, true
+		return nil
+	}
+}
+
 type options struct {
 	action          string
 	input           invitation.CreateInput
@@ -30,7 +49,7 @@ type options struct {
 func parseArgs(args []string) (options, error) {
 	var opts options
 	if len(args) == 0 || (args[0] != "create" && args[0] != "show" && args[0] != "revoke") {
-		return opts, errors.New("usage: xcactl create|show|revoke|rbac|oidc [options]")
+		return opts, errors.New(commandUsage)
 	}
 	opts.action = args[0]
 	flags := flag.NewFlagSet(opts.action, flag.ContinueOnError)
@@ -81,6 +100,10 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, lookup func(string) (string, bool), out, diagnostics io.Writer) error {
+	if wantsHelp(args) {
+		_, err := fmt.Fprintln(out, commandUsage+"\n"+rbacHelp)
+		return err
+	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "rbac":
@@ -129,7 +152,7 @@ func run(ctx context.Context, args []string, lookup func(string) (string, bool),
 			return err
 		}
 		if opts.action == "revoke" {
-			return invitation.RevokeInTx(ctx, tx, opts.id)
+			return invitation.RevokeInTx(ctx, tx, opts.id, nil)
 		}
 		var err error
 		created, token, err = invitation.CreateInTx(ctx, tx, opts.input, nil)
@@ -152,7 +175,7 @@ func run(ctx context.Context, args []string, lookup func(string) (string, bool),
 func safeError(err error) error {
 	switch {
 	case errors.Is(err, invitation.ErrInvalidInput), errors.Is(err, invitation.ErrConflict),
-		errors.Is(err, invitation.ErrNotFound), errors.Is(err, invitation.ErrNotRevocable):
+		errors.Is(err, invitation.ErrNotFound), errors.Is(err, invitation.ErrNotRevocable), errors.Is(err, invitation.ErrRoleApprovalRequired):
 		return err
 	default:
 		return errors.New("database operation failed")

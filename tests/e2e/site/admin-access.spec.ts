@@ -1,4 +1,4 @@
-import { type BrowserContext, expect, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import {
   alternate,
   installAccountFixture,
@@ -7,6 +7,7 @@ import {
   sectionsButton,
 } from "../support/account-center";
 import { sampleRegionBrightness } from "../support/paint";
+import { setThemePreference } from "../support/preferences";
 
 const grants = [
   "membership.read",
@@ -84,6 +85,325 @@ async function installMemberAdmin(context: BrowserContext) {
   );
 }
 
+async function invitationEditor(page: Page, url: string, full = false) {
+  const context = page.context();
+  await installMemberAdmin(context);
+  if (full) {
+    await page.route("**/api/v1/account/permissions", (route) =>
+      route.fulfill({
+        json: {
+          user_id: member.account.id,
+          roles: ["membership_admin", "activity_admin", "access_admin"].map((role) => ({
+            role,
+            scope: { type: "global" },
+          })),
+          permissions: [
+            ...grants,
+            "rbac.catalog.read",
+            "rbac.assignment.read",
+            "rbac.assignment.grant",
+            "rbac.assignment.revoke",
+            "audit.rbac.read",
+            "activity.manage",
+            "activity.publish",
+            "activity.registration.manage",
+            "activity.attendance.manage",
+            "activity.audit.read",
+          ],
+        },
+      }),
+    );
+  }
+  await context.addCookies([{ url, name: "xca-locale", value: "en" }]);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await setThemePreference(page, "system");
+  await page.route("**/api/v1/admin/invitations**", (route) => {
+    expect(route.request().method()).toBe("GET");
+    return route.fulfill({ json: { invitations: [], next_cursor: null } });
+  });
+  await page.goto("/admin/invitations");
+  await page.getByTestId("invitation-batch-create").press("Enter");
+}
+
+test("editable invitations localize duplicate errors, isolate defaults and discard a cancelled review", async ({
+  page,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("Missing test origin");
+  await invitationEditor(page, baseURL);
+  const add = page.getByTestId("invitation-add");
+  const rows = page.getByTestId("invitation-editable-row");
+  const review = page.getByTestId("invitation-review");
+  const preset = page.getByTestId("invitation-preset");
+  await expect(preset.getByRole("radio")).toHaveCount(2);
+  await add.press("Enter");
+  await expect(page.getByTestId("invitation-row-1-email")).toBeFocused();
+  await page.getByTestId("invitation-row-1-email").fill("first@example.invalid");
+  await page.getByTestId("invitation-row-1-login").fill("first");
+  await page.getByTestId("invitation-row-1-display").fill("First");
+  await page.getByTestId("invitation-reason").fill("Welcome new members");
+  await expect(review).toBeEnabled();
+  await add.click();
+  await page.getByTestId("invitation-row-2-email").fill("FIRST@example.invalid");
+  await page.getByTestId("invitation-row-2-login").fill("First");
+  await page.getByTestId("invitation-row-2-display").fill("Second");
+  await expect(rows.nth(1)).toContainText("This email appears earlier");
+  await expect(rows.nth(1)).toContainText("This login name appears earlier");
+  await expect(review).toBeDisabled();
+  await page.getByTestId("invitation-row-2-email").fill("second@example.invalid");
+  await page.getByTestId("invitation-row-2-login").fill("second");
+  await preset.getByRole("radio", { name: "Society member" }).press("Space");
+  await preset.getByRole("checkbox", { name: "Events" }).press("Space");
+  const custom = rows.nth(1).getByRole("checkbox", { name: "Customize this recipient" });
+  await custom.press("Space");
+  await expect(rows.nth(1).getByRole("radio")).toHaveCount(2);
+  await rows.nth(1).getByRole("radio", { name: "Portal account" }).press("Space");
+  await page.getByRole("radio", { name: "Single", exact: true }).click();
+  await expect(preset.getByRole("radio", { name: "Portal account" })).toBeChecked();
+  await expect(page.getByTestId("invitation-reason")).toHaveValue("");
+  await preset.getByRole("radio", { name: "Society member" }).press("Space");
+  await preset.getByRole("checkbox", { name: "AI", exact: true }).press("Space");
+  await preset.getByRole("radio", { name: "Portal account" }).press("Space");
+  await expect(preset.getByRole("checkbox")).toHaveCount(0);
+  await preset.getByRole("radio", { name: "Society member" }).press("Space");
+  await expect(preset.getByRole("checkbox", { name: "AI", exact: true })).not.toBeChecked();
+  await page.getByRole("radio", { name: "Batch", exact: true }).click();
+  await expect(custom).toBeChecked();
+  await review.click();
+  const preview = page.getByTestId("invitation-preview");
+  await expect(preview.locator("tbody tr").first()).toContainText("Society member · Events");
+  await expect(preview.locator("tbody tr").last()).toContainText("Portal account");
+  await page.getByTestId("invitation-edit").press("Enter");
+  await custom.press("Space");
+  await rows.first().getByTestId("invitation-remove").press("Enter");
+  await expect(page.getByTestId("invitation-row-1-login")).toHaveValue("second");
+  await expect(rows).toHaveCount(1);
+  await review.click();
+  await expect(preview).not.toContainText("first@example.invalid");
+  await expect(preview).toContainText("Society member · Events");
+  await page.getByTestId("invitation-cancel").click();
+  await page.getByTestId("invitation-batch-create").click();
+  await expect(page.getByTestId("invitation-list")).toHaveValue("");
+  await expect(preset.getByRole("radio", { name: "Portal account" })).toBeChecked();
+});
+
+test("a full administrator can isolate roles per recipient and review the effective batch", async ({
+  page,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("Missing test origin");
+  await invitationEditor(page, baseURL, true);
+  const preset = page.getByTestId("invitation-preset");
+  const rows = page.getByTestId("invitation-editable-row");
+  await expect(preset.getByRole("radio")).toHaveCount(6);
+  await expect(preset.getByRole("radio", { name: "Role administrator" })).toHaveCount(0);
+  await preset.getByRole("radio", { name: "Global administrator" }).press("Space");
+  await preset.getByRole("checkbox", { name: "Events" }).press("Space");
+  await page
+    .getByTestId("invitation-list")
+    .fill("a@example.invalid,a,Alex\nb@example.invalid,b,Bo");
+  await page.getByTestId("invitation-convert").press("Enter");
+  await rows.last().getByRole("checkbox", { name: "Customize this recipient" }).press("Space");
+  await preset.getByRole("radio", { name: "Operations administrator" }).press("Space");
+  await expect(rows.last().getByRole("radio", { name: "Global administrator" })).toBeChecked();
+  await page.getByTestId("invitation-reason").fill("Approve volunteers");
+  await page.getByTestId("invitation-review").click();
+  const preview = page.getByTestId("invitation-preview").locator("tbody tr");
+  const ops = "Activity administrator, Content administrator";
+  await expect(preview.first()).toContainText(`Events · Operations administrator (${ops})`);
+  await expect(preview.last()).toContainText(`Global administrator (Role administrator, ${ops})`);
+  await expect(page.getByTestId("invitation-full-scope")).toContainText("granting global");
+  await expect(page.getByTestId("invitation-otp")).toHaveCount(0);
+  await page.getByTestId("invitation-edit").click();
+  await rows.last().getByRole("radio", { name: "Portal account" }).press("Space");
+  await page.getByTestId("invitation-review").click();
+  await expect(preview.last()).toContainText("Portal account");
+  await expect(preview.last()).not.toContainText("administrator");
+  await expect(page.getByTestId("invitation-full-scope")).toHaveCount(0);
+  await expect(page.getByTestId("invitation-otp")).toBeVisible();
+});
+
+test("a stored global invitation is readable but only revocable by a full administrator using Passkey", async ({
+  page,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("Missing test origin");
+  await invitationEditor(page, baseURL, true);
+  const id = alternate.account.id;
+  const json = {
+    id,
+    login_name: "volunteer",
+    masked_email: "v…@example.invalid",
+    account_type: "member",
+    department_slugs: ["ai"],
+    roles: ["access_admin", "activity_admin", "membership_admin"],
+    status: "active",
+    created_at: "2026-01-01T00:00:00Z",
+    expires_at: "2027-01-01T00:00:00Z",
+    creator_id: member.account.id,
+    reason: "Approved",
+    used_at: null,
+    revoked_at: null,
+    user_id: null,
+    operator: null,
+  };
+  await page.route(`**/api/v1/admin/invitations/${id}`, (route) => route.fulfill({ json }));
+  await page.goto(`/admin/invitations?id=${id}`);
+  const detail = page.getByTestId("invitation-detail-preset");
+  await expect(detail).toContainText("Global administrator");
+  await page.getByTestId("invitation-revoke").click();
+  await page.getByTestId("invitation-reason").fill("Composition changed");
+  await page.getByTestId("invitation-review").click();
+  await expect(page.getByTestId("invitation-preview-preset")).toContainText("Role administrator");
+  await expect(page.getByTestId("invitation-otp")).toHaveCount(0);
+  await expect(page.getByTestId("invitation-confirm")).toBeVisible();
+  await page.unroute("**/api/v1/account/permissions");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(detail).toContainText("Global administrator");
+  await expect(page.getByTestId("invitation-revoke")).toHaveCount(0);
+  await expect(page.getByTestId("invitation-confirm")).toHaveCount(0);
+});
+
+async function prepareLongBatch(page: Page) {
+  const list = page.getByTestId("invitation-list");
+  const convert = page.getByTestId("invitation-convert");
+  await list.fill("one@example.invalid,one,One,extra");
+  await expect(convert).toBeDisabled();
+  await list.fill(
+    Array.from({ length: 21 }, (_, i) => `p${i}@example.invalid,p${i},Name`).join("\n"),
+  );
+  await expect(convert).toBeDisabled();
+  await expect(page.getByTestId("invitation-errors")).toContainText("up to 20 recipients");
+  const long = "a".repeat(120);
+  await list.fill(`${long}@example.invalid\t${long}\tGuest, One\n\nmissing,guest,Two`);
+  await expect(page.getByTestId("invitation-errors")).toContainText("Line 3");
+  await convert.click();
+  const rows = page.getByTestId("invitation-editable-row");
+  await expect(rows.nth(1)).toContainText("Enter a valid email address");
+  await page.getByTestId("invitation-row-2-email").fill("two@example.invalid");
+  await expect(rows.nth(1)).toContainText("Reserved names are not allowed");
+  await page.getByTestId("invitation-row-2-login").fill("guest-two");
+  const preset = page.getByTestId("invitation-preset");
+  await preset.getByRole("radio", { name: "Global administrator" }).press("Space");
+  for (const name of ["Networks", "Hardware", "AI", "Events"])
+    await preset.getByRole("checkbox", { name, exact: true }).press("Space");
+  await page.getByTestId("invitation-reason").fill("Welcome new members");
+  return rows;
+}
+
+async function expectInvitationFit(page: Page) {
+  expect(
+    await page.evaluate(() => {
+      const root = document.documentElement;
+      return (
+        root.scrollWidth <= innerWidth &&
+        Array.from(
+          document.querySelectorAll('[data-testid="admin-invitations"] :is(input,button,td)'),
+        ).every((el) => {
+          const bounds = el.getBoundingClientRect();
+          return bounds.left >= -1 && bounds.right <= innerWidth + 1;
+        })
+      );
+    }),
+  ).toBe(true);
+}
+
+test("invitation editor and long previews fit mobile and desktop in both color schemes", async ({
+  page,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("Missing test origin");
+  await invitationEditor(page, baseURL, true);
+  const rows = await prepareLongBatch(page);
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 840 });
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await expectInvitationFit(page);
+      const heading = rows.first().getByRole("heading").first();
+      await heading.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      // Sample the blank space between the row label and its action, not anti-aliased glyphs.
+      // 取行号与操作按钮之间的空白，避开文字抗锯齿像素。
+      const clip = await rows
+        .first()
+        .locator("header")
+        .evaluate((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          return {
+            x: Math.floor(x + width / 2),
+            y: Math.floor(y + height / 2),
+            width: 8,
+            height: 4,
+          };
+        });
+      const painted = expect.poll(() => sampleRegionBrightness(page, clip));
+      if (colorScheme === "light") await painted.toBeGreaterThan(175);
+      else await painted.toBeLessThan(100);
+      await test.info().attach(`invitation-editor-${width}-${colorScheme}`, {
+        body: await page.screenshot({ animations: "disabled" }),
+        contentType: "image/png",
+      });
+      const review = page.getByTestId("invitation-review");
+      await expect(review).toBeEnabled();
+      await review.click();
+      const preview = page.getByTestId("invitation-preview");
+      await expect(preview).toContainText("Guest, One");
+      await expect(preview).toContainText("AI, Events, Hardware, Networks");
+      await expect(preview).toContainText("Global administrator");
+      await expect(page.getByTestId("invitation-otp")).toHaveCount(0);
+      await expectInvitationFit(page);
+      if (width === 1280) {
+        const line = preview.getByRole("columnheader", { name: "Line", exact: true });
+        expect(
+          await line.evaluate((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            return range.getClientRects().length;
+          }),
+        ).toBe(1);
+      }
+      await preview.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      await test.info().attach(`invitation-preview-${width}-${colorScheme}`, {
+        body: await page.screenshot({ animations: "disabled" }),
+        contentType: "image/png",
+      });
+      await page.getByTestId("invitation-edit").click();
+    }
+  }
+});
+
+test("an invitation batch at capacity cannot add a row and loses its private preview on permission loss", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("Missing test origin");
+  await invitationEditor(page, baseURL);
+  const recipients = Array.from(
+    { length: 20 },
+    (_, i) => `private${i}@example.invalid,p${i},Person ${i}`,
+  );
+  await page.getByTestId("invitation-list").fill(recipients.join("\n"));
+  await page.getByTestId("invitation-convert").click();
+  await expect(page.getByTestId("invitation-add")).toBeDisabled();
+  await page.getByTestId("invitation-reason").fill("Approve intake");
+  await page.getByTestId("invitation-review").click();
+  await expect(page.getByTestId("invitation-preview").locator("tbody tr")).toHaveCount(20);
+  await context.route("**/api/v1/account/permissions", (route) =>
+    route.fulfill({ json: { user_id: member.account.id, roles: [], permissions: [] } }),
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("main")).toContainText("Access denied");
+  await expect(page.getByTestId("admin-invitations")).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      JSON.stringify([location.href, history.state, localStorage, sessionStorage]).includes(
+        "private19@example.invalid",
+      ),
+    ),
+  ).toBe(false);
+});
+
 test("account security keeps passkey and role details clear over a changing backdrop", async ({
   page,
   context,
@@ -97,9 +417,9 @@ test("account security keeps passkey and role details clear over a changing back
 
   const status = page.getByTestId("account-passkey-status");
   await expect(status).toContainText(/本站未启用通行密钥管理|Passkey management is disabled/);
-  const badge = page.getByTestId("account-permissions").locator(".account-role-list__badge");
-  await expect(badge).toBeVisible();
-  await expect(badge).toHaveCSS("backdrop-filter", "none");
+  const role = page.getByTestId("account-permissions").getByRole("listitem");
+  await expect(role).toContainText(/内容管理员|Content administrator/);
+  await expect(role).toHaveCSS("backdrop-filter", "none");
   await status.scrollIntoViewIfNeeded();
   const gap = await status.evaluate((el) => {
     const { x, y } = el.getBoundingClientRect();
@@ -255,6 +575,11 @@ test("the portal keeps administration inside the account sidebar and guards a dr
   await expect(page.locator('a[href="/admin/roles"]')).toHaveCount(0);
   await profileLink(page).click();
   await expect(page.getByTestId("profile-bio")).toHaveValue(member.profile.bio);
+  await page.goto("/admin/roles");
+  await expect(page.getByRole("main")).toContainText(/访问被拒绝|Access denied/);
+  await expect(page.getByRole("region", { name: /可授予角色的成员|Eligible members/ })).toHaveCount(
+    0,
+  );
 });
 
 test("switching account and admin sections keeps the live sidebar outside page transitions", async ({

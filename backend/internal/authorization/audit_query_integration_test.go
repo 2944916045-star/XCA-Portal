@@ -28,7 +28,7 @@ func TestAuditQueryDomainIsolationAndVisibleParents(t *testing.T) {
 	check(t, err, nil)
 	_, memberToken, _ := f.memberAdmin(t, "audit-manager")
 	both, bothToken, _ := f.memberAdmin(t, "audit-both")
-	_, err = f.op("grant", both, "", az.AccessAdmin)
+	_, err = f.bundle(both, "full_admin")
 	check(t, err, nil)
 	target, revokedToken, role := f.memberAdmin(t, "audit-target")
 	members := account.New(f.db)
@@ -63,7 +63,7 @@ func TestAuditQueryDomainIsolationAndVisibleParents(t *testing.T) {
 		group   []string
 	}{
 		{memberToken, []audit.Domain{audit.Membership}, []string{parent.ID}, []string{parent.ID, department.ID}},
-		{accessToken, []audit.Domain{audit.RBAC}, nil, []string{revoked.ID}},
+		{accessToken, []audit.Domain{audit.Membership, audit.RBAC}, []string{parent.ID}, []string{parent.ID, department.ID, revoked.ID}},
 		{bothToken, []audit.Domain{audit.Membership, audit.RBAC}, []string{parent.ID}, []string{parent.ID, department.ID, revoked.ID}},
 	} {
 		page := f.auditPage(t, row.token, az.AuditFilter{TargetUserID: target, Limit: 50})
@@ -102,7 +102,7 @@ func TestAuditQueryDomainIsolationAndVisibleParents(t *testing.T) {
 		}
 	}
 	for _, row := range []struct{ token, hiddenDomain, hiddenID string }{
-		{accessToken, "membership", parent.ID}, {memberToken, "rbac", revoked.ID},
+		{memberToken, "rbac", revoked.ID},
 	} {
 		page := f.auditPage(t, row.token, az.AuditFilter{Domain: row.hiddenDomain, Limit: 1})
 		if len(page.Events) != 0 || page.NextCursor != nil {
@@ -113,6 +113,16 @@ func TestAuditQueryDomainIsolationAndVisibleParents(t *testing.T) {
 			check(t, err, az.ErrAuditNotFound)
 		}
 	}
+	// A missing catalog permission must still redact cross-domain linkage, even for a global administrator.
+	// 即使是全局管理员，目录权限缺失时仍须隐藏跨域关联。
+	_, err = f.db.Exec(f.ctx, `DELETE FROM role_permissions WHERE permission_id='audit.membership.read'`)
+	check(t, err, nil)
+	hidden := f.auditPage(t, accessToken, az.AuditFilter{CorrelationID: parent.CorrelationID, Limit: 50})
+	if len(hidden.Events) != 1 || hidden.Events[0].ID != revoked.ID || hidden.Events[0].Reason != nil || hidden.Events[0].UpstreamEventID != nil {
+		t.Fatalf("inaccessible membership decision leaked: %+v", hidden)
+	}
+	_, err = f.service.AuditEvent(f.ctx, accessToken, parent.ID)
+	check(t, err, az.ErrAuditNotFound)
 	_, err = f.service.Audit(f.ctx, revokedToken, az.AuditFilter{Limit: 1})
 	check(t, err, az.ErrForbidden)
 	_, err = f.service.AuditEvent(f.ctx, revokedToken, parent.ID)

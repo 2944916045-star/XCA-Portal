@@ -77,29 +77,38 @@ func (f fixture) op(action, user, id string, role authorization.Role) (authoriza
 		Role: role, Reason: "isolated integration test", Operator: "local test operator"})
 }
 
+func (f fixture) bundle(user, name string) ([]authorization.Assignment, error) {
+	return f.service.GrantBundle(f.ctx, authorization.Operation{Action: "grant-bundle", UserID: user, Bundle: name,
+		Reason: "isolated integration test", Operator: "local test operator"})
+}
+
 func TestRolesMatrixAndMembershipLifecycle(t *testing.T) {
 	f := setup(t)
 	admin, adminSession := f.user(t, "access", false)
 	member, memberSession := f.user(t, "member", true)
-	both, bothSession := f.user(t, "both", true)
+	activity, activitySession := f.user(t, "activity", true)
+	both, bothSession := f.user(t, "operations", true)
 	_, ordinarySession := f.user(t, "ordinary", true)
 	noMember, _ := f.user(t, "non-member", false)
 	_, err := f.op("bootstrap", admin, "", "")
 	check(t, err, nil)
 	_, err = f.op("grant", member, "", authorization.MembershipAdmin)
 	check(t, err, nil)
+	_, err = f.op("grant", activity, "", authorization.ActivityAdmin)
+	check(t, err, nil)
+	_, err = f.bundle(both, "operations_admin")
+	check(t, err, nil)
 	_, err = f.op("grant", both, "", authorization.AccessAdmin)
-	check(t, err, nil)
-	_, err = f.op("grant", both, "", authorization.MembershipAdmin)
-	check(t, err, nil)
+	check(t, err, authorization.ErrInvalid)
 	_, err = f.op("grant", noMember, "", authorization.MembershipAdmin)
 	check(t, err, authorization.ErrConflict)
 
 	matrix := []struct {
-		token          string
-		access, member bool
+		token                    string
+		access, member, activity bool
 	}{
-		{adminSession, true, false}, {memberSession, false, true}, {bothSession, true, true}, {ordinarySession, false, false},
+		{adminSession, true, true, true}, {memberSession, false, true, false}, {activitySession, false, false, true},
+		{bothSession, false, true, true}, {ordinarySession, false, false, false},
 	}
 	for _, row := range matrix {
 		for p, want := range map[authorization.Permission]bool{
@@ -110,6 +119,9 @@ func TestRolesMatrixAndMembershipLifecycle(t *testing.T) {
 			authorization.CatalogRead:      row.access, authorization.AssignmentRead: row.access,
 			authorization.AssignmentGrant: row.access, authorization.AssignmentRevoke: row.access,
 			authorization.AuditRBACRead: row.access, "unknown": false,
+			authorization.ActivityManage: row.activity, authorization.ActivityPublish: row.activity,
+			authorization.ActivityRegistrationManage: row.activity, authorization.ActivityAttendanceManage: row.activity,
+			authorization.ActivityAuditRead: row.activity,
 		} {
 			allowed, err := authorization.WithAuthorizedRead(f.ctx, f.service, row.token, p, authorization.Global(), func(authorization.ReadTx) (bool, error) {
 				return true, nil
@@ -149,7 +161,7 @@ func TestRolesMatrixAndMembershipLifecycle(t *testing.T) {
 	check(t, err, authorization.ErrUnauthenticated)
 }
 
-func TestConcurrentAdministratorChangesKeepOneAndAllowRecovery(t *testing.T) {
+func TestConcurrentAdministratorChangesKeepOne(t *testing.T) {
 	f := setup(t)
 	a, _ := f.user(t, "first", false)
 	b, _ := f.user(t, "second", false)
@@ -169,7 +181,10 @@ func TestConcurrentAdministratorChangesKeepOneAndAllowRecovery(t *testing.T) {
 	if owner == a {
 		other = b
 	}
-	_, err = f.op("grant", other, "", authorization.AccessAdmin)
+	members := account.New(f.db)
+	check(t, members.SetMembershipStatus(f.ctx, other, "pending"), nil)
+	check(t, members.SetMembershipStatus(f.ctx, other, "active"), nil)
+	_, err = f.bundle(other, "full_admin")
 	check(t, err, nil)
 	go func() { _, err := f.op("disable-account", other, "", ""); ch <- err }()
 	go func() { _, err := f.op("revoke", "", id, ""); ch <- err }()
@@ -179,16 +194,14 @@ func TestConcurrentAdministratorChangesKeepOneAndAllowRecovery(t *testing.T) {
 	}
 	_, err = f.op("recover", owner, "", "")
 	check(t, err, authorization.ErrConflict)
-	backup, _ := f.user(t, "recovery", false)
-	_, err = f.db.Exec(f.ctx, `UPDATE users SET status='disabled' WHERE id IN ($1,$2)`, a, b)
-	check(t, err, nil)
-	recovered, err := f.op("recover", backup, "", "")
-	check(t, err, nil)
-	if recovered.GrantSource != "cli_recover" || recovered.GrantOperator == nil {
-		t.Fatalf("missing recovery history: %+v", recovered)
+	var effective int
+	check(t, f.db.QueryRow(f.ctx, `SELECT count(*) FROM (
+		SELECT a.user_id FROM role_assignments a JOIN users u ON u.id=a.user_id JOIN memberships m ON m.user_id=a.user_id
+		WHERE u.status='active' AND m.status='active' AND a.revoked_at IS NULL GROUP BY a.user_id HAVING count(*)=3
+	) full_admins`).Scan(&effective), nil)
+	if effective != 1 {
+		t.Fatalf("expected one effective global administrator, got %d", effective)
 	}
-	_, err = f.op("revoke", "", recovered.ID, "")
-	check(t, err, authorization.ErrLastAdmin)
 }
 
 func TestGrantAndSuspensionSerializeWithoutRestoringOldRoles(t *testing.T) {

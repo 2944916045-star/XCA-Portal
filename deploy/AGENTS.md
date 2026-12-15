@@ -7,6 +7,8 @@ deploy/
   AGENTS.md                  本文件：目录结构、文件职责与维护约束
   README.md                  部署操作手册索引、初始化、PQC PKI、回滚与运维命令
   RUNBOOK-D1.md              D1 首次真实部署（Staging）11 步可执行手册
+  RUNBOOK-D4.1.md            v11 历史操作手册，不用于现行发布
+  RUNBOOK-D4.2.md            正式环境 v12 升级、全局管理员初始化与受控恢复
   compose.yaml               生产与预览共用的 Docker Compose 定义（api、migrate、xcactl、tls-probe）
   .env.staging.example       预览环境环境变量模板（xca_staging，不含真实凭据）
   .env.production.example    正式环境环境变量模板（portal.xcac.net，预留，不含真实凭据）
@@ -32,6 +34,7 @@ deploy/
 - `compose.yaml` 保持 `APP_ENV=production`，两个 Passkey 开关默认关闭，可按独立环境文件显式启用。只复用外部 PostgreSQL 网络，不创建数据库或 Mailpit 容器。
 - 宿主机端口映射固定绑定 `127.0.0.1`，不向公网网卡直接暴露 Go API；CA 私钥（`ca.key`）留在离线目录，严禁挂载至任何运行容器。
 - 迁移任务与运行服务分别注入 `MIGRATE_DATABASE_URL` 与 `API_DATABASE_URL`；`api` 依赖 `migrate` 成功退出后才启动。
+- [正式环境升级与全局管理员初始化](RUNBOOK-D4.2.md) 要求先停止旧版写入并备份。仅允许按手册用 v12 CLI 对停写的正式 v11 执行受控恢复，不混跑新旧服务。不得自动补权、清除审批记录或改写迁移版本。
 - 真实环境变量文件放在仓库外受控目录（例如 `/etc/xca/`）并限制权限为 `0600`。
 - OIDC 默认关闭。启用时独立保管加密密钥，仅在受控 `xcactl oidc` 操作中注入专用数据库凭据。初始化与恢复共用运行角色权限限制，详见 [OIDC 部署交接](README.md#6-oidc-部署交接)。
 - 新增部署脚本或模板须同步更新本目录树及 [Go 后端部署](../docs/architecture/backend-deployment.md)。

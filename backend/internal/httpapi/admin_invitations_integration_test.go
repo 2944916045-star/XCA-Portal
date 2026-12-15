@@ -55,7 +55,8 @@ func TestInvitationHTTPPrivacyRecoveryAndAuditIsolation(t *testing.T) {
 	created := f.postInvitation(t, inviteDraft)
 	item := created.Invitation
 	if item.Status != "active" || item.CreatorID == nil || *item.CreatorID != f.managerID || item.LoginName != "new-account" ||
-		item.Reason == nil || *item.Reason != "New project participant" || item.UserID != nil || item.Operator != nil {
+		item.Reason == nil || *item.Reason != "New project participant" || item.UserID != nil || item.Operator != nil ||
+		item.Roles == nil || len(item.Roles) != 0 {
 		t.Fatal("wrong creation attribution or business state")
 	}
 	var stored bool
@@ -89,11 +90,15 @@ func TestInvitationHTTPPrivacyRecoveryAndAuditIsolation(t *testing.T) {
 	}
 	event := page.Events[0]
 	get(rbachttp.AuditPath + "/" + event.ID)
-	f.request(t, f.access, "", "GET", rbachttp.AuditPath+"/"+event.ID, "", "", 404)
-	for _, path := range []string{query, rbachttp.AuditPath + "?correlation_id=" + event.CorrelationID, rbachttp.OverviewPath} {
-		body := f.request(t, f.access, "", "GET", path, "", "", 200)
+	activity := f.activityAdmin(t)
+	for _, path := range []string{rbachttp.AuditPath + "/" + event.ID, query, rbachttp.AuditPath + "?correlation_id=" + event.CorrelationID, rbachttp.OverviewPath} {
+		body := f.request(t, activity, "", "GET", path, "", "", 403)
 		if strings.Contains(body, item.ID) || strings.Contains(body, event.ID) || strings.Contains(body, "active_invitations") {
-			t.Fatal("access-only user learned invitation history")
+			t.Fatal("activity administrator learned invitation history")
+		}
+		body = f.request(t, f.access, f.accessID, "GET", path, "", "", 200)
+		if !strings.Contains(body, item.ID) || !strings.Contains(body, event.ID) || strings.Contains(body, created.Token) {
+			t.Fatal("global administrator must see the event without the invitation credential")
 		}
 	}
 	proof := f.inviteProof(t, fmt.Sprintf(`{"invitation_id":%q,"reason":"Withdraw offer"}`, item.ID))
@@ -126,12 +131,10 @@ func TestInvitationHTTPRejectsCrossRoleMassAssignmentAndUnsafeInputs(t *testing.
 		f.request(t, cookie, "", "POST", invitePath, inviteWrite(inviteDraft, validProof), adminOrigin, 403)
 		f.request(t, cookie, "", "DELETE", path, inviteWrite(`{"reason":"Denied"}`, validProof), adminOrigin, 403)
 	}
-	denied(f.access)
+	denied(f.activityAdmin(t))
 	denied(f.ordinary)
-	if _, err := f.pool.Exec(t.Context(), `INSERT INTO memberships(user_id,status,joined_at) VALUES($1,'active',now())`, f.ordinaryID); err != nil {
-		t.Fatal(err)
-	}
-	denied(f.ordinary)
+	member, _ := f.activeMember(t, "regular-member")
+	denied(member)
 	for _, input := range []string{strings.Replace(options, `"reason":`, `"actor_id":"other","reason":`, 1),
 		strings.Replace(options, `"email":`, `"email":"x","email":`, 1), strings.Replace(options, "3600000000", "0", 1),
 		strings.Replace(options, "3600000000", "31536000000001", 1), strings.Replace(options, "project", "admin@example.invalid", 1),
@@ -202,12 +205,6 @@ func TestInvitationHTTPPaginationAndOwnRequestRecovery(t *testing.T) {
 	last := get("limit=1&cursor="+url.QueryEscape(*page.NextCursor), f.manager)
 	if last.NextCursor != nil || len(last.Invitations) != 1 || last.Invitations[0].ID != first.Invitation.ID {
 		t.Fatal("incorrect invitation continuation")
-	}
-	if _, err := f.pool.Exec(t.Context(), `INSERT INTO memberships(user_id,status,joined_at) VALUES($1,'active',now())`, f.accessID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := az.New(f.pool).Operate(t.Context(), az.Operation{Action: "grant", UserID: f.accessID, Role: az.MembershipAdmin, Reason: "Joint duties", Operator: "test"}); err != nil {
-		t.Fatal(err)
 	}
 	if len(get("request_id="+inviteRequestID, f.access).Invitations) != 0 || len(get("creator_id="+f.managerID, f.access).Invitations) != 2 {
 		t.Fatal("request recovery crossed operators or combined role lacked read access")

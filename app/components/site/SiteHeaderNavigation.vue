@@ -21,6 +21,7 @@ const selectedPath = computed(() => {
     ? (dockIntent.value?.path ?? router.currentRoute.value.path)
     : route.path;
   if (path === SITE.routes.vibeSubmit) return SITE.routes.vibe;
+  if (path.startsWith(`${SITE.routes.activities}/`)) return SITE.routes.activities;
   return path === "/admin" || path.startsWith("/admin/") ? ACCOUNT_ROUTE : path;
 });
 const menu = useNavigationMenu();

@@ -21,44 +21,41 @@ func TestAdminHTTPScopesProtectStatisticsFiltersAndDetails(t *testing.T) {
 	f.request(t, f.ordinary, f.ordinaryID, "GET", overview, "", "", 403)
 	var membership, role string
 	ctx := t.Context()
-	if err := f.pool.QueryRow(ctx, `SELECT id::text FROM audit_events WHERE operation='membership.created'`).Scan(&membership); err != nil {
+	if err := f.pool.QueryRow(ctx, `SELECT id::text FROM audit_events WHERE operation='membership.created' AND target_user_id=$1`, f.accessID).Scan(&membership); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.pool.QueryRow(ctx, `SELECT id::text FROM audit_events WHERE operation='role.granted'`).Scan(&role); err != nil {
+	if err := f.pool.QueryRow(ctx, `SELECT id::text FROM audit_events WHERE operation='role.bootstrap' AND target_user_id=$1`, f.accessID).Scan(&role); err != nil {
 		t.Fatal(err)
 	}
-	for _, test := range []struct {
-		cookie                              *http.Cookie
-		actor, visible, hidden, otherDomain string
-	}{{f.manager, f.managerID, membership, role, "rbac"}, {f.access, f.accessID, role, membership, "membership"}} {
-		get := func(path string, want int) string {
-			return f.request(t, test.cookie, test.actor, "GET", path, "", "", want)
-		}
-		summary := get(overview, 200)
-		if !strings.Contains(summary, `"`+test.otherDomain+`":null`) || strings.Contains(summary, test.hidden) || !strings.Contains(summary, test.visible) {
-			t.Fatal("overview included unavailable data or omitted recent authorized events")
-		}
-		if unavailable, missing := get(audit+"/"+test.hidden, 404), get(audit+"/bc9f17de-3023-49bd-9306-1d1377848613", 404); unavailable != missing {
-			t.Fatal("detail differentiates unavailable events from nonexistent events")
-		}
-		get(audit+"/"+test.visible, 200)
-		for _, filter := range []string{"domain=" + test.otherDomain, "event_id=" + test.hidden} {
-			body := get(audit+"?"+filter, 200)
-			var page struct {
-				Events []json.RawMessage `json:"events"`
-				Cursor *string           `json:"next_cursor"`
-			}
-			if err := json.Unmarshal([]byte(body), &page); err != nil || page.Events == nil || len(page.Events) != 0 || page.Cursor != nil {
-				t.Fatalf("filtered invisible event: %s", body)
-			}
+	get := func(path string, want int) string {
+		t.Helper()
+		return f.request(t, f.manager, f.managerID, "GET", path, "", "", want)
+	}
+	summary := get(overview, 200)
+	if !strings.Contains(summary, `"rbac":null`) || strings.Contains(summary, role) || !strings.Contains(summary, membership) {
+		t.Fatal("membership overview included role history or omitted authorized events")
+	}
+	if unavailable, missing := get(audit+"/"+role, 404), get(audit+"/bc9f17de-3023-49bd-9306-1d1377848613", 404); unavailable != missing {
+		t.Fatal("detail differentiates unavailable events from nonexistent events")
+	}
+	get(audit+"/"+membership, 200)
+	for _, filter := range []string{"domain=rbac", "event_id=" + role} {
+		body := get(audit+"?"+filter, 200)
+		var page az.AuditPage
+		if err := json.Unmarshal([]byte(body), &page); err != nil || page.Events == nil || len(page.Events) != 0 || page.NextCursor != nil {
+			t.Fatalf("filtered invisible event: %s", body)
 		}
 	}
-	if _, err := az.New(f.pool).Operate(ctx, az.Operation{Action: "grant", UserID: f.managerID, Role: az.AccessAdmin, Operator: "test", Reason: "combined duties"}); err != nil {
-		t.Fatal(err)
+	body := f.request(t, f.access, f.accessID, "GET", overview, "", "", 200)
+	var combined az.Overview
+	if json.Unmarshal([]byte(body), &combined) != nil || combined.Membership == nil || combined.RBAC == nil ||
+		combined.Membership.Statuses.Active != 2 || combined.Membership.Statuses.None != 1 ||
+		combined.RBAC.Total != 4 || combined.RBAC.Effective != 4 || combined.RBAC.Revoked != 0 ||
+		!strings.Contains(body, membership) || !strings.Contains(body, role) {
+		t.Fatal("global overview did not include the bootstrap membership and all effective assignments")
 	}
-	body := f.request(t, f.manager, f.managerID, "GET", overview, "", "", 200)
-	if !strings.Contains(body, membership) || !strings.Contains(body, role) {
-		t.Fatal("combined overview omitted an authorized domain")
+	for _, event := range []string{membership, role} {
+		f.request(t, f.access, f.accessID, "GET", audit+"/"+event, "", "", 200)
 	}
 	f.request(t, f.manager, "", "GET", audit+"?limit=51", "", "", 400)
 	f.request(t, f.manager, "", "GET", audit+"?other=true", "", "", 400)
@@ -74,7 +71,7 @@ func TestAuditHTTPFiltersByOperatorAndAssignmentWithinVisibleDomains(t *testing.
 	operatorQuery := "operator=" + url.QueryEscape(operator)
 	f.request(t, f.ordinary, "", "GET", path+operatorQuery, "", "", 403)
 	role, err := az.New(f.pool).Operate(ctx, az.Operation{
-		Action: "grant", UserID: f.ordinaryID, Role: az.AccessAdmin, Operator: operator, Reason: "audit filter fixture",
+		Action: "grant", UserID: f.managerID, Role: az.ActivityAdmin, Operator: operator, Reason: "audit filter fixture",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +95,7 @@ func TestAuditHTTPFiltersByOperatorAndAssignmentWithinVisibleDomains(t *testing.
 	}{
 		{f.access, operatorQuery, roleEvent}, {f.manager, operatorQuery, ""},
 		{f.access, roleQuery, roleEvent}, {f.manager, roleQuery, ""},
-		{f.manager, deptQuery, departmentEvent}, {f.access, deptQuery, ""},
+		{f.manager, deptQuery, departmentEvent}, {f.access, deptQuery, departmentEvent},
 		{f.access, operatorQuery + "&" + roleQuery, roleEvent}, {f.access, "operator=test&" + roleQuery, ""},
 		{f.access, "operator=+test", ""}, {f.access, "operator=%25", ""},
 		{f.manager, "department_assignment_id=9223372036854775807", ""},

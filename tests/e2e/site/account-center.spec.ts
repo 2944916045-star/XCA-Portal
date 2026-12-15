@@ -412,8 +412,10 @@ test("server-rendered account HTML never includes client profile data and is pri
   const response = await context.request.get("/account");
   expect(response.ok()).toBe(true);
   expect(response.headers()["cache-control"]).toMatch(/private.*no-store/);
-  expect(await response.text()).not.toContain(member.profile.bio);
-  expect(await response.text()).not.toContain(loginName);
+  const html = await response.text();
+  expect(html).not.toContain(member.profile.bio);
+  expect(html).not.toContain(member.profile.email);
+  expect(html).not.toContain(loginName);
 });
 
 test("a stale backend response refreshes server data while preserving the draft", async ({

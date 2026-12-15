@@ -76,6 +76,69 @@ func TestValidationAndBindings(t *testing.T) {
 	}
 }
 
+func TestCheckpointRotationAndGrace(t *testing.T) {
+	for _, tc := range []struct {
+		rotation, grace, wantRotation int
+		wantErr                       error
+	}{
+		{0, 0, 30, nil},
+		{7, 0, 0, ErrInvalid},
+		{8, 0, 8, nil},
+		{8, 30, 8, nil},
+		{8, -1, 0, ErrInvalid},
+		{8, 31, 0, ErrInvalid},
+		{13, 17, 13, nil},
+		{15, 30, 15, nil},
+		{120, 30, 120, nil},
+		{121, 0, 0, ErrInvalid},
+	} {
+		in := CheckpointInput{
+			Kind: CheckpointCheckIn, Title: "Entrance", AllowQR: true, AllowCode: true,
+			RotationSeconds: tc.rotation, GraceSeconds: tc.grace,
+		}
+		err := ValidateCheckpointInput(&in)
+		if err != tc.wantErr || (err == nil && (in.RotationSeconds != tc.wantRotation || in.GraceSeconds != tc.grace)) {
+			t.Errorf("rotation=%d grace=%d: got (%d, %d, %v), want (%d, %d, %v)",
+				tc.rotation, tc.grace, in.RotationSeconds, in.GraceSeconds, err, tc.wantRotation, tc.grace, tc.wantErr)
+		}
+	}
+}
+
+func TestPulseFourSlotGraceWindow(t *testing.T) {
+	key := domain.DerivePulseKey([]byte("0123456789abcdef0123456789abcdef"))
+	start := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	sess := domain.PulseSessionCrypto{
+		ID: "33333333-3333-4333-8333-333333333333", ActivityID: "11111111-1111-4111-8111-111111111111",
+		CheckpointID: "22222222-2222-4222-8222-222222222222", Status: PulseOpen,
+		EpochSalt: []byte("0123456789abcdef0123456789abcdef"), ResumeGen: 1, ResumedAt: start,
+		RotationSeconds: 8, GraceSeconds: 30,
+	}
+	now := start.Add(38 * time.Second)
+	seq, issued, expires, until := domain.SlotForTime(start, sess.RotationSeconds, sess.GraceSeconds, now)
+	if seq != 5 || !issued.Equal(start.Add(32*time.Second)) || !expires.Equal(start.Add(40*time.Second)) || !until.Equal(start.Add(70*time.Second)) {
+		t.Fatalf("unexpected current slot at +38s: %d %v %v %v", seq, issued, expires, until)
+	}
+
+	// Slot 1 reaches its grace deadline inside slot 5, before the next rotation.
+	// 第 1 个时间片的容错期在第 5 个时间片内截止，早于下一次轮换。
+	for slot := int64(1); slot <= 5; slot++ {
+		ch := domain.DeriveChallenge(key, sess.ActivityID, sess.CheckpointID, sess.ID, sess.ResumeGen, slot, sess.EpochSalt)
+		for _, input := range []struct{ method, qr, code string }{
+			{"QR", ch.QRToken, ""},
+			{"code", "", ch.FormattedCode},
+		} {
+			got, _, _, _, ok := domain.MatchDerivedChallenge(key, sess, input.qr, input.code, now)
+			if !ok || got != slot {
+				t.Errorf("%s slot %d at +38s: got slot %d, valid=%v", input.method, slot, got, ok)
+			}
+			got, _, _, _, ok = domain.MatchDerivedChallenge(key, sess, input.qr, input.code, now.Add(time.Nanosecond))
+			if ok != (slot != 1) || (ok && got != slot) {
+				t.Errorf("%s slot %d after first grace deadline: got slot %d, valid=%v", input.method, slot, got, ok)
+			}
+		}
+	}
+}
+
 func TestUnifiedPolicyAndPulseStatsSemantics(t *testing.T) {
 	guest := domain.Viewer{}
 	normal := domain.Viewer{Authenticated: true}

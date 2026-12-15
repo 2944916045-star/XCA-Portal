@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { type APIRequestContext, type BrowserContext, expect, type Page } from "@playwright/test";
+import { acknowledgePreview } from "../support/entry";
 
 export const origin = "http://localhost:4112";
 const api = "/api/v1/auth/passkeys";
@@ -52,10 +53,12 @@ export function sessionDigest(token: string): string {
 }
 
 export async function installVirtualAuthenticator(context: BrowserContext): Promise<void> {
+  await acknowledgePreview({ context });
   await context.credentials.install();
 }
 
 export async function openQa(page: Page): Promise<void> {
+  await acknowledgePreview({ context: page.context() });
   await page.goto("/auth/passkey", { waitUntil: "domcontentloaded" });
   await expect(page.locator("#passkey-qa-title")).toBeVisible();
 }

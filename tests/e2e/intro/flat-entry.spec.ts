@@ -1,5 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
+import { acknowledgePreview } from "../support/entry";
 import { recordTerminal, terminalRecords } from "../support/timing";
+
+test.beforeEach(acknowledgePreview);
 
 type Graphics = "unavailable" | "blocked";
 

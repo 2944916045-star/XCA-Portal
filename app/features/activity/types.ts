@@ -65,6 +65,8 @@ export const ACTIVITY_ONLINE_POLICIES: readonly ActivityOnlineAccessPolicy[] = [
 ];
 
 export const ACTIVITY_ERROR_KEYS = {
+  activity_not_found: "activity.notFound",
+  invalid_request: "activity.error.invalid_request",
   not_eligible: "activity.error.not_eligible",
   registration_closed: "activity.error.registration_closed",
   activity_full: "activity.error.activity_full",
@@ -85,7 +87,38 @@ export const ACTIVITY_ERROR_KEYS = {
 
 export type ActivityErrorCode = keyof typeof ACTIVITY_ERROR_KEYS;
 
-export function activityErrorKey(code: string | undefined) {
+export type ConflictAction =
+  | "create"
+  | "edit"
+  | "publish"
+  | "complete"
+  | "cancel"
+  | "archive"
+  | "register"
+  | "withdraw"
+  | "roster"
+  | "checkpoint"
+  | "org_add"
+  | "org_revoke"
+  | "open"
+  | "pause"
+  | "resume"
+  | "close"
+  | "projection";
+
+export function activityErrorKey(code: string | undefined, action?: ConflictAction) {
+  if (code === "activity_conflict" && action) return `activity.conflict.${action}` as const;
+  if (code === "not_eligible" && action === "org_add") return "activity.admin.organizerIneligible";
+  if (code === "not_eligible" && action === "roster") return "activity.admin.participantIneligible";
+  if (code === "activity_not_found" && action === "org_add") return "activity.admin.userNotFound";
+  if (code === "activity_not_found" && action === "org_revoke")
+    return "activity.conflict.org_revoke";
+  if (
+    code === "activity_not_found" &&
+    (action === "close" || action === "pause" || action === "resume")
+  ) {
+    return "activity.conflict.close";
+  }
   if (code && Object.hasOwn(ACTIVITY_ERROR_KEYS, code)) {
     return ACTIVITY_ERROR_KEYS[code as ActivityErrorCode];
   }

@@ -9,7 +9,7 @@ import (
 const CandidatesPath = "/api/v1/rbac/candidates"
 
 func (h *handler) candidates(w http.ResponseWriter, r *http.Request, token string) {
-	v, err := queryValues(r.URL.RawQuery, "q", "role", "limit", "cursor")
+	v, err := queryValues(r.URL.RawQuery, "q", "role", "bundle", "limit", "cursor")
 	if err != nil {
 		respond(w, 0, nil, err)
 		return
@@ -22,6 +22,7 @@ func (h *handler) candidates(w http.ResponseWriter, r *http.Request, token strin
 	page, err := h.service.Candidates(r.Context(), token, authorization.CandidateFilter{
 		Q:      v.Get("q"),
 		Role:   authorization.Role(v.Get("role")),
+		Bundle: v.Get("bundle"),
 		Limit:  limit,
 		Cursor: v.Get("cursor"),
 	})

@@ -4,6 +4,7 @@ import { createAuthClient } from "../auth/session/client";
 import type { Fetcher } from "../auth/session/http";
 import { InvitationChange } from "./invitation-change";
 import { captureBatch, captureCreation, captureRevocation } from "./invitation-intent";
+import type { InvitationPreset } from "./invitation-preset";
 import { type Invitation, invitationsPath } from "./invitation-records";
 
 const actor = "93000000-0000-4000-8000-000000000001";
@@ -25,6 +26,9 @@ const invitation: Invitation = {
   id,
   login_name: "candidate",
   masked_email: "a…@example.invalid",
+  account_type: "member",
+  department_slugs: ["ai", "hardware"],
+  roles: [],
   status: "active",
   created_at: "2026-09-01T00:00:00Z",
   expires_at: "2026-09-08T00:00:00Z",
@@ -35,11 +39,12 @@ const invitation: Invitation = {
   operator: null,
   reason: "Approved",
 };
-function createIntent() {
+function createIntent(role_preset: InvitationPreset["role_preset"] = "none") {
   const intent = captureCreation(actor, {
     email: " A.B@example.invalid ",
     login: "Candidate",
     display: " Candidate ",
+    preset: { account_type: "member", department_slugs: ["hardware", "ai"], role_preset },
     ttl: "168",
     unit: "hours",
     reason: " Approved ",
@@ -80,6 +85,9 @@ test("Passkey binds the reviewed target through verification and a single creati
     email: "a.b@example.invalid",
     login_name: "candidate",
     display_name: "Candidate",
+    account_type: "member",
+    department_slugs: ["ai", "hardware"],
+    role_preset: "none",
     ttl_us: 604800000000,
     reason: "Approved",
     request_id: intent.target.request_id,
@@ -96,15 +104,117 @@ test("Passkey binds the reviewed target through verification and a single creati
   ]);
 });
 
-function batchIntent() {
+function batchIntent(role_preset: InvitationPreset["role_preset"] = "none") {
   const intent = captureBatch(
     actor,
-    { email: "", login: "", display: "", reason: "Approved", ttl: "7", unit: "days" },
-    "ab@example.invalid,candidate,First\n\nabc@example.invalid,second,Second",
+    {
+      email: "",
+      login: "",
+      display: "",
+      reason: "Approved",
+      ttl: "7",
+      unit: "days",
+      preset: { account_type: "member", department_slugs: ["hardware", "ai"], role_preset: "none" },
+    },
+    role_preset === "none"
+      ? "ab@example.invalid,candidate,First\n\nabc@example.invalid,second,Second"
+      : [
+          { email: "ab@example.invalid", login: "candidate", display: "First" },
+          {
+            email: "abc@example.invalid",
+            login: "second",
+            display: "Second",
+            preset: { account_type: "member", department_slugs: ["hardware", "ai"], role_preset },
+          },
+        ],
   );
   if (!intent) throw new Error("Expected a valid batch");
   return intent;
 }
+
+const full: Invitation = {
+  ...invitation,
+  roles: ["access_admin", "activity_admin", "membership_admin"],
+};
+
+test("a full invitation, mixed batch or revocation cannot request a recent OTP proof", async () => {
+  const { auth } = await session();
+  const revoke = captureRevocation(actor, full, "Replace");
+  if (!revoke) throw new Error("Expected a revocation");
+  const calls: string[] = [];
+  const request: Fetcher = async (url) => {
+    calls.push(url);
+    return Response.json({ step_up_id: proof });
+  };
+  for (const intent of [createIntent("full_admin"), batchIntent("full_admin"), revoke]) {
+    const op = new InvitationChange(intent, request, () => true, auth, browser);
+    expect(await op.submit("email_otp")).toBe("invalidChange");
+    expect(await op.submit()).toBe("alreadySubmitted");
+  }
+  expect(calls).toEqual([]);
+});
+
+test("missing Passkey prompts registration without falling back to email or attempting a write", async () => {
+  const { auth } = await session();
+  const calls: unknown[] = [];
+  const intent = createIntent("full_admin");
+  const op = new InvitationChange(
+    intent,
+    async (url, init) => {
+      calls.push([url, JSON.parse(String(init?.body))]);
+      return Response.json({ error: { code: "passkey_required" } }, { status: 403 });
+    },
+    () => true,
+    auth,
+    browser,
+  );
+  expect(await op.submit()).toBe("passkeyUnavailable");
+  expect(calls).toEqual([
+    [`${invitationsPath}/step-up/options`, { method: "passkey", target: intent.target }],
+  ]);
+});
+
+test("single and mixed Passkey invitations release links only for the exact approved roles", async () => {
+  const { auth } = await session();
+  for (const intent of [createIntent("full_admin"), batchIntent("full_admin")]) {
+    for (const exact of [true, false]) {
+      const calls: unknown[] = [];
+      const approved: Invitation = {
+        ...full,
+        roles: exact ? full.roles : ["activity_admin", "membership_admin"],
+      };
+      const data =
+        intent.kind === "create"
+          ? { invitation: approved, token }
+          : [
+              { invitation, token },
+              {
+                invitation: { ...approved, id: actor, login_name: "second" },
+                token: "E".repeat(43),
+              },
+            ];
+      const op = new InvitationChange(
+        intent,
+        async (url, init) => {
+          calls.push(JSON.parse(String(init?.body)));
+          if (url.endsWith("/options")) return Response.json({ flow_id: proof, publicKey });
+          if (url.endsWith("/verify")) return new Response(null, { status: 204 });
+          return Response.json(data, { status: 201 });
+        },
+        () => true,
+        auth,
+        browser,
+      );
+      const { target } = intent;
+      expect(await op.submit()).toEqual(exact ? data : "uncertain");
+      expect(calls).toEqual([
+        { method: "passkey", target },
+        { flow_id: proof, credential: assertion, target },
+        intent.kind === "create" ? { ...target, step_up_id: proof } : { target, step_up_id: proof },
+      ]);
+    }
+  }
+});
 
 test("one Passkey proof covers the entire batch and reports the original line on a conflict", async () => {
   const { auth } = await session();
@@ -150,6 +260,15 @@ test("batch creation releases only complete, ordered results with independent ID
     [second, first],
     [first, { ...second, token }],
     [first, { ...second, invitation: { ...second.invitation, id } }],
+    [first, { ...second, invitation: { ...second.invitation, department_slugs: ["ai"] } }],
+    [first, { ...second, invitation: { ...second.invitation, roles: ["membership_admin"] } }],
+    [
+      first,
+      {
+        ...second,
+        invitation: { ...second.invitation, account_type: "portal", department_slugs: [] },
+      },
+    ],
     null,
   ]) {
     let writes = 0;
@@ -227,7 +346,16 @@ for (const cause of ["selection", "session", "cancel"] as const) {
   });
 }
 
-for (const cause of ["lost", "wrongActor", "wrongAddress", "invalidToken", "stale"] as const) {
+for (const cause of [
+  "lost",
+  "wrongActor",
+  "wrongAddress",
+  "wrongType",
+  "wrongDepartments",
+  "wrongRoles",
+  "invalidToken",
+  "stale",
+] as const) {
   test(`${cause} creation response never releases a secret or replays a write`, async () => {
     const { auth } = await session();
     let selected = true;
@@ -242,6 +370,12 @@ for (const cause of ["lost", "wrongActor", "wrongAddress", "invalidToken", "stal
         const item = { ...invitation };
         if (cause === "wrongActor") item.creator_id = id;
         if (cause === "wrongAddress") item.masked_email = "b…@example.invalid";
+        if (cause === "wrongType") {
+          item.account_type = "portal";
+          item.department_slugs = [];
+        }
+        if (cause === "wrongDepartments") item.department_slugs = ["ai", "events"];
+        if (cause === "wrongRoles") item.roles = ["membership_admin"];
         return Response.json(
           { invitation: item, token: cause === "invalidToken" ? "bad" : token },
           { status: 201 },

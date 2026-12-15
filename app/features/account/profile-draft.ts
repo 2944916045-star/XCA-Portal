@@ -1,6 +1,14 @@
 import { computed, ref, shallowRef } from "vue";
 import type { AccountProfile } from "./client";
-import { type ProfileFields, profileFields, profilesMatch, validateProfile } from "./profile";
+import {
+  normalizedEmail,
+  type ProfileFields,
+  prepareProfile,
+  profileFields,
+  profilesMatch,
+  validateProfile,
+  verificationFor,
+} from "./profile";
 
 export type SaveAttempt = { prepared: ProfileFields; version: number };
 
@@ -15,6 +23,12 @@ export class ProfileDraft {
     const baseline = this.baseline.value;
     const draft = this.value.value;
     return Boolean(baseline && draft && !profilesMatch(baseline, draft));
+  });
+
+  readonly verification = computed(() => {
+    const baseline = this.baseline.value;
+    const draft = this.value.value;
+    return baseline && draft && verificationFor(baseline, draft);
   });
 
   conflictsWith(latest?: AccountProfile) {
@@ -46,6 +60,8 @@ export class ProfileDraft {
     const baseline = this.baseline.value;
     const draft = this.value.value;
     if (!baseline || !latest || !draft) return false;
+    const program =
+      draft.college === baseline.college && draft.major === baseline.major ? latest : draft;
     this.baseline.value = latest;
     this.value.value = {
       display_name:
@@ -53,6 +69,10 @@ export class ProfileDraft {
       bio: draft.bio === baseline.bio ? latest.bio : draft.bio,
       avatar_style:
         draft.avatar_style === baseline.avatar_style ? latest.avatar_style : draft.avatar_style,
+      college: program.college,
+      major: program.major,
+      class_name: draft.class_name === baseline.class_name ? latest.class_name : draft.class_name,
+      email: normalizedEmail(draft.email) === baseline.email ? latest.email : draft.email,
     };
     this.rejectedVersion.value = undefined;
     return true;
@@ -63,16 +83,13 @@ export class ProfileDraft {
     const baseline = this.baseline.value;
     if (!draft || !baseline) return undefined;
     this.validationShown.value = true;
-    const problems = validateProfile(draft);
-    if (problems.name || problems.bio) return undefined;
-    return {
-      prepared: { ...draft, display_name: draft.display_name.trim() },
-      version: baseline.version,
-    };
+    const problems = validateProfile(draft, baseline.class_name);
+    if (Object.values(problems).some(Boolean)) return undefined;
+    return { prepared: prepareProfile(draft), version: baseline.version };
   }
 
-  reject(attempt: SaveAttempt) {
-    this.rejectedVersion.value = attempt.version;
+  reject(version: number) {
+    this.rejectedVersion.value = version;
   }
 
   markUncertain(attempt: SaveAttempt) {
@@ -95,10 +112,7 @@ export class ProfileDraft {
     }
     this.uncertain = undefined;
     const draft = this.value.value;
-    if (
-      draft &&
-      profilesMatch({ ...draft, display_name: draft.display_name.trim() }, uncertain.prepared)
-    ) {
+    if (draft && profilesMatch(prepareProfile(draft), uncertain.prepared)) {
       this.reset(profile);
     }
     return true;

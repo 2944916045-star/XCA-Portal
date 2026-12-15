@@ -10,96 +10,89 @@ import {
   UiNotice,
   UiSegmentedControl,
   UiSelect,
-  UiTable,
 } from "@neoverse-ui/vue";
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { NuxtLink } from "#components";
 import {
   addActivityOrganizer,
-  adjustActivityRegistration,
   archiveAdminActivity,
   cancelAdminActivity,
   completeAdminActivity,
   createActivityCheckpoint,
-  listActivityAudit,
-  listActivityRegistrations,
   publishAdminActivity,
   revokeActivityOrganizer,
 } from "~/features/activity/api";
 import {
-  type ActivityAuditEvent,
   type ActivityDetail,
-  type AdminActivityRegistration,
   activityErrorKey,
   type CheckpointKind,
-  formatDateTime,
-  type RegistrationStatus,
-  registrationBadgeVariant,
+  type ConflictAction,
+  formatDateRange,
   statusBadgeVariant,
 } from "~/features/activity/types";
+import { useAdmin } from "~/features/admin/context";
+import type { MessageKey } from "~/i18n";
+import ActivityRecords from "./ActivityRecords.vue";
 import ActivityStepUpDialog from "./ActivityStepUpDialog.vue";
+import PulseRotationField from "./PulseRotationField.vue";
+import PulseRotationSetting from "./PulseRotationSetting.vue";
 
-const props = defineProps<{ detail: ActivityDetail; actorId?: string }>();
+const props = defineProps<{ detail: ActivityDetail; actorId: string; refreshing: boolean }>();
 const emit = defineEmits<{ refresh: []; edit: [] }>();
 const { locale, t } = useSiteLocale();
-
-const panel = ref<"registrations" | "checkpoints" | "organizers" | "audit">("registrations");
-const registrations = ref<AdminActivityRegistration[]>([]);
-const auditEvents = ref<ActivityAuditEvent[]>([]);
-const errorText = ref("");
+const admin = useAdmin();
+const panel = ref("registrations");
+const error = ref<MessageKey>();
 const busy = ref(false);
-
+const pending = computed(() => busy.value || props.refreshing);
+const published = computed(() => props.detail.status === "published");
+const editableCheckpoints = computed(
+  () => props.detail.status !== "cancelled" && props.detail.status !== "archived",
+);
 const newOrgUserId = ref("");
 const cpTitle = ref("");
 const cpKind = ref<CheckpointKind>("checkpoint");
 const cpPasskey = ref(false);
 const cpRequired = ref(true);
-
+const cpRotation = ref<number | null>(30);
 const stepUp = ref<
   | { kind: "cancel" }
   | { kind: "archive" }
   | { kind: "org_add"; userId: string }
   | { kind: "org_revoke"; userId: string }
 >();
-
-const panelOpts = computed(() => [
+const panels = computed(() => [
   { value: "registrations", label: t("activity.admin.manageRegistrations") },
   { value: "checkpoints", label: t("activity.admin.manageCheckpoints") },
   { value: "organizers", label: t("activity.admin.manageOrganizers") },
   { value: "audit", label: t("activity.admin.audit") },
 ]);
+const kinds = computed(() =>
+  (["check_in", "checkpoint", "check_out"] as const).map((value) => ({
+    value,
+    label: t(`activity.checkpoint.${value}`),
+  })),
+);
 
-const kindOpts = computed(() => [
-  { value: "check_in", label: t("activity.checkpoint.check_in") },
-  { value: "checkpoint", label: t("activity.checkpoint.checkpoint") },
-  { value: "check_out", label: t("activity.checkpoint.check_out") },
-]);
-
-async function loadSubdata() {
-  const [regs, aud] = await Promise.all([
-    listActivityRegistrations(props.detail.id, props.actorId),
-    listActivityAudit(props.detail.id, props.actorId),
-  ]);
-  if (regs.ok) registrations.value = regs.data;
-  if (aud.ok) auditEvents.value = aud.data;
-}
-
-async function runSimple(fn: () => Promise<{ ok: boolean; code?: string }>) {
-  if (busy.value) return;
+async function run(action: ConflictAction, fn: () => Promise<{ ok: boolean; code?: string }>) {
+  if (pending.value) return false;
   busy.value = true;
-  errorText.value = "";
+  error.value = undefined;
   const res = await fn();
   busy.value = false;
   if (!res.ok) {
-    errorText.value = t(activityErrorKey(res.code));
-    return;
+    error.value = activityErrorKey(res.code, action);
+    if (res.code === "activity_conflict" || res.code === "version_conflict") emit("refresh");
+    return false;
   }
   emit("refresh");
+  return true;
 }
 
 async function addCheckpoint() {
-  if (!cpTitle.value.trim()) return;
-  await runSimple(() =>
+  const rotation = cpRotation.value;
+  if (!cpTitle.value.trim() || rotation === null) return;
+  const saved = await run("checkpoint", () =>
     createActivityCheckpoint(
       props.detail.id,
       {
@@ -111,279 +104,231 @@ async function addCheckpoint() {
         allow_code: true,
         require_passkey: cpPasskey.value,
         require_registration: true,
-        rotation_seconds: 30,
+        rotation_seconds: rotation,
         grace_seconds: 15,
       },
       props.actorId,
     ),
   );
-  cpTitle.value = "";
+  if (saved) cpTitle.value = "";
 }
 
-async function adjustReg(userId: string, status: RegistrationStatus) {
-  await runSimple(() =>
-    adjustActivityRegistration(
-      props.detail.id,
-      userId,
-      status,
-      "Admin roster adjustment",
-      props.actorId,
-    ),
-  );
-  await loadSubdata();
-}
-
-async function onVerified(payload: { reason: string; stepUpId: string }) {
-  const op = stepUp.value;
-  stepUp.value = undefined;
-  if (!op) return;
-  if (op.kind === "cancel") {
-    await runSimple(() =>
-      cancelAdminActivity(
-        props.detail.id,
-        props.detail.version,
-        payload.reason,
-        payload.stepUpId,
-        props.actorId,
-      ),
-    );
-  } else if (op.kind === "archive") {
-    await runSimple(() =>
-      archiveAdminActivity(
-        props.detail.id,
-        props.detail.version,
-        payload.reason,
-        payload.stepUpId,
-        props.actorId,
-      ),
-    );
-  } else if (op.kind === "org_add") {
-    await runSimple(() =>
-      addActivityOrganizer(
-        props.detail.id,
-        op.userId,
-        payload.reason,
-        payload.stepUpId,
-        props.actorId,
-      ),
-    );
-    newOrgUserId.value = "";
-  } else if (op.kind === "org_revoke") {
-    await runSimple(() =>
-      revokeActivityOrganizer(
-        props.detail.id,
-        op.userId,
-        payload.reason,
-        payload.stepUpId,
-        props.actorId,
-      ),
-    );
+function addOrganizer() {
+  const userId = newOrgUserId.value.trim();
+  if (props.detail.organizers?.some((org) => org.user_id === userId)) {
+    error.value = "activity.conflict.org_add";
+    return;
   }
+  if (userId) stepUp.value = { kind: "org_add", userId };
 }
 
 const stepUpTarget = computed(() => {
   const op = stepUp.value;
-  if (!op) return undefined;
-  if (op.kind === "cancel" || op.kind === "archive") {
-    return { activity_id: props.detail.id, version: props.detail.version };
-  }
-  return {
-    activity_id: props.detail.id,
-    action: op.kind === "org_add" ? "add" : "revoke",
-    user_id: op.userId,
-  };
+  if (!op) return;
+  const { id: activity_id, version } = props.detail;
+  if (op.kind === "cancel" || op.kind === "archive") return { activity_id, version };
+  return { activity_id, action: op.kind === "org_add" ? "add" : "revoke", user_id: op.userId };
 });
 
-watch(() => props.detail.id, loadSubdata, { immediate: true });
+async function onVerified({ reason, stepUpId }: { reason: string; stepUpId: string }) {
+  const op = stepUp.value;
+  stepUp.value = undefined;
+  if (!op) return;
+  const { id, version } = props.detail;
+  if (op.kind === "cancel" || op.kind === "archive") {
+    const transition = op.kind === "cancel" ? cancelAdminActivity : archiveAdminActivity;
+    await run(op.kind, () => transition(id, version, reason, stepUpId, props.actorId));
+  } else {
+    const update = op.kind === "org_add" ? addActivityOrganizer : revokeActivityOrganizer;
+    const saved = await run(op.kind, () => update(id, op.userId, reason, stepUpId, props.actorId));
+    if (saved && op.kind === "org_add") newOrgUserId.value = "";
+  }
+}
 </script>
 
 <template>
-  <UiCard class="activity-panel" surface="auto" data-testid="admin-activity-detail">
-    <div class="activity-toolbar">
-      <div>
-        <div class="activity-badges">
-          <UiBadge :variant="statusBadgeVariant(detail.status)">
-            {{ t(`activity.status.${detail.status}`) }}
-          </UiBadge>
-          <UiBadge variant="neutral">v{{ detail.version }}</UiBadge>
+  <section class="admin-stack" data-testid="admin-activity-detail">
+    <UiCard class="activity-panel" surface="auto">
+      <div class="activity-toolbar">
+        <div class="activity-heading">
+          <div class="activity-inline-actions">
+            <h2>{{ detail.title }}</h2>
+            <UiBadge :variant="statusBadgeVariant(detail.status)">{{
+              t(`activity.status.${detail.status}`)
+            }}</UiBadge>
+          </div>
+          <div class="activity-meta">
+            <span>{{ formatDateRange(detail.starts_at, detail.ends_at, locale) }}</span>
+            <span>{{ t(`activity.format.${detail.format}`) }}</span>
+            <span v-if="detail.format !== 'online' && detail.location">{{ detail.location }}</span>
+          </div>
         </div>
-        <h2>{{ detail.title }}</h2>
-      </div>
-      <div class="activity-inline-actions">
-        <UiButton size="sm" variant="secondary" @click="emit('edit')">
-          {{ t("activity.admin.edit") }}
-        </UiButton>
-        <UiButton
-          v-if="detail.status === 'draft'"
-          size="sm"
-          variant="primary"
-          data-testid="admin-act-publish"
-          @click="runSimple(() => publishAdminActivity(detail.id, detail.version, actorId))"
-        >
-          {{ t("activity.admin.publish") }}
-        </UiButton>
-        <UiButton
-          v-if="detail.status === 'published'"
-          size="sm"
-          variant="secondary"
-          @click="runSimple(() => completeAdminActivity(detail.id, detail.version, actorId))"
-        >
-          {{ t("activity.admin.complete") }}
-        </UiButton>
-        <UiButton
-          v-if="detail.status === 'published'"
-          size="sm"
-          variant="danger"
-          @click="stepUp = { kind: 'cancel' }"
-        >
-          {{ t("activity.admin.cancel") }}
-        </UiButton>
-        <UiButton
-          v-if="detail.status === 'completed' || detail.status === 'cancelled'"
-          size="sm"
-          variant="secondary"
-          @click="stepUp = { kind: 'archive' }"
-        >
-          {{ t("activity.admin.archive") }}
-        </UiButton>
         <UiAction
           :as="NuxtLink"
           :to="`/activities/${detail.slug}/console`"
-          size="sm"
-          variant="primary"
+          :variant="published ? 'primary' : 'secondary'"
+          >{{
+            t(published ? "activity.openConsole" : "activity.admin.records")
+          }}</UiAction
         >
-          {{ t("activity.openConsole") }}
-        </UiAction>
       </div>
+      <p v-if="detail.status !== 'published'" class="activity-muted">
+        {{ t(`activity.admin.lifecycle.${detail.status}`) }}
+      </p>
+      <div v-if="detail.status !== 'archived'" class="activity-inline-actions">
+        <UiButton variant="secondary" :disabled="pending" @click="emit('edit')">{{
+          t("activity.admin.edit")
+        }}</UiButton>
+        <UiButton
+          v-if="detail.status === 'draft'"
+          :disabled="pending"
+          data-testid="admin-act-publish"
+          @click="run('publish', () => publishAdminActivity(detail.id, detail.version, actorId))"
+          >{{
+            t("activity.admin.publish")
+          }}</UiButton
+        >
+        <template v-else-if="published">
+          <UiButton
+            variant="secondary"
+            :disabled="pending"
+            @click="
+              run('complete', () => completeAdminActivity(detail.id, detail.version, actorId))
+            "
+            >{{
+              t("activity.admin.complete")
+            }}</UiButton
+          >
+          <UiButton variant="danger" :disabled="pending" @click="stepUp = { kind: 'cancel' }">{{
+            t("activity.admin.cancel")
+          }}</UiButton>
+        </template>
+        <UiButton
+          v-else-if="admin.can('activity.manage')"
+          :disabled="pending"
+          variant="secondary"
+          @click="stepUp = { kind: 'archive' }"
+          >{{
+            t("activity.admin.archive")
+          }}</UiButton
+        >
+      </div>
+      <UiNotice v-if="error" variant="warning" role="alert">{{ t(error) }}</UiNotice>
+    </UiCard>
+    <div class="activity-tabs">
+      <UiSegmentedControl
+        v-model="panel"
+        :disabled="pending"
+        :options="panels"
+        :aria-label="t('activity.admin.heading')"
+        @update:model-value="error = undefined"
+      />
     </div>
-
-    <UiNotice v-if="errorText" variant="warning" role="status">{{ errorText }}</UiNotice>
-
-    <UiSegmentedControl
-      :model-value="panel"
-      :options="panelOpts"
-      @update:model-value="panel = $event as typeof panel"
+    <ActivityRecords
+      v-if="panel === 'registrations' || panel === 'audit'"
+      :detail="detail"
+      :actor-id="actorId"
+      :audit="panel === 'audit'"
+      @refresh="emit('refresh')"
     />
-
-    <template v-if="panel === 'registrations'">
-      <UiTable v-if="registrations.length">
-        <thead>
-          <tr>
-            <th>{{ t("activity.pass.participant") }}</th>
-            <th>{{ t("adminRoles.state") }}</th>
-            <th>{{ t("adminRoles.action") }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="r in registrations" :key="r.id">
-            <td>{{ r.display_name }} · {{ r.login_name }}</td>
-            <td>
-              <UiBadge :variant="registrationBadgeVariant(r.status)">
-                {{ t(`activity.reg.${r.status}`) }}
-              </UiBadge>
-            </td>
-            <td class="activity-inline-actions">
-              <UiButton
-                v-if="r.status !== 'registered'"
-                size="sm"
-                variant="secondary"
-                @click="adjustReg(r.user_id, 'registered')"
-              >
-                {{ t("activity.reg.registered") }}
-              </UiButton>
-              <UiButton
-                v-if="r.status === 'registered'"
-                size="sm"
-                variant="ghost"
-                @click="adjustReg(r.user_id, 'cancelled')"
-              >
-                {{ t("activity.reg.cancelled") }}
-              </UiButton>
-            </td>
-          </tr>
-        </tbody>
-      </UiTable>
-      <p v-else class="activity-meta">{{ t("activity.empty") }}</p>
-    </template>
-
-    <template v-else-if="panel === 'checkpoints'">
-      <form class="activity-filters" @submit.prevent="addCheckpoint">
-        <UiField control-id="cp-title" :label="t('activity.admin.title')">
-          <template #default="{ controlAttrs }">
-            <UiInput v-bind="controlAttrs" id="cp-title" v-model="cpTitle" />
-          </template>
-        </UiField>
-        <UiSelect
-          :model-value="cpKind"
-          :options="kindOpts"
-          @update:model-value="cpKind = $event as CheckpointKind"
-        />
-        <UiCheckbox v-model="cpPasskey" :label="t('activity.checkpoint.passkey')" />
-        <UiCheckbox v-model="cpRequired" :label="t('activity.checkpoint.required')" />
-        <UiButton type="submit" size="sm" variant="secondary">
-          {{ t("activity.admin.addCheckpoint") }}
-        </UiButton>
-      </form>
-      <div v-for="cp in detail.checkpoints" :key="cp.id" class="activity-toolbar">
-        <strong>{{ cp.title }}</strong>
-        <div class="activity-badges">
-          <UiBadge variant="neutral">{{ t(`activity.checkpoint.${cp.kind}`) }}</UiBadge>
-          <UiBadge v-if="cp.require_passkey" variant="warning">{{
-            t("activity.checkpoint.passkey")
-          }}</UiBadge>
+    <UiCard v-else-if="panel === 'checkpoints'" class="activity-panel" surface="auto">
+      <form v-if="editableCheckpoints" class="activity-section" @submit.prevent="addCheckpoint">
+        <div class="activity-form-grid checkpoint-fields">
+          <UiField
+            v-slot="{ controlAttrs }"
+            control-id="cp-title"
+            :label="t('activity.admin.checkpointTitle')"
+            required
+          >
+            <UiInput v-bind="controlAttrs" v-model="cpTitle" maxlength="120" />
+          </UiField>
+          <UiField
+            v-slot="{ controlAttrs }"
+            control-id="cp-kind"
+            :label="t('activity.admin.checkpointKind')"
+            required
+          >
+            <UiSelect
+              v-bind="controlAttrs"
+              v-model="cpKind"
+              :options="kinds"
+              :aria-label="t('activity.admin.checkpointKind')"
+            />
+          </UiField>
+          <PulseRotationField v-model="cpRotation" :disabled="pending" />
         </div>
-      </div>
-    </template>
-
-    <template v-else-if="panel === 'organizers'">
-      <form
-        class="activity-filters"
-        @submit.prevent="
-          newOrgUserId.trim() && (stepUp = { kind: 'org_add', userId: newOrgUserId.trim() })
-        "
-      >
-        <UiField control-id="org-uid" :label="t('activity.admin.userId')">
-          <template #default="{ controlAttrs }">
-            <UiInput v-bind="controlAttrs" id="org-uid" v-model="newOrgUserId" />
-          </template>
-        </UiField>
-        <UiButton type="submit" size="sm" variant="secondary">
-          {{ t("activity.admin.addOrganizer") }}
-        </UiButton>
+        <div class="activity-toolbar">
+          <div class="activity-inline-actions">
+            <UiCheckbox v-model="cpPasskey">{{ t("activity.checkpoint.passkey") }}</UiCheckbox>
+            <UiCheckbox v-model="cpRequired">{{ t("activity.checkpoint.required") }}</UiCheckbox>
+          </div>
+          <UiButton
+            type="submit"
+            variant="secondary"
+            :disabled="pending || !cpTitle.trim() || cpRotation === null"
+            >{{
+              t("activity.admin.addCheckpoint")
+            }}</UiButton
+          >
+        </div>
       </form>
-      <div v-for="org in detail.organizers ?? []" :key="org.id" class="activity-toolbar">
+      <p v-else class="activity-muted">{{ t("activity.conflict.checkpoint") }}</p>
+      <div v-for="cp in detail.checkpoints" :key="cp.id" class="activity-section">
+        <strong>{{ cp.title }}</strong>
+        <div class="activity-meta">
+          <span>{{ t(`activity.checkpoint.${cp.kind}`) }}</span>
+          <span>{{
+            t(
+              cp.required_for_completion
+                ? "activity.checkpoint.required"
+                : "activity.checkpoint.optional",
+            )
+          }}</span>
+          <span v-if="cp.require_passkey">{{ t("activity.checkpoint.passkey") }}</span>
+          <span>{{ t(`activity.console.session.${cp.session_status ?? "closed"}`) }}</span>
+        </div>
+        <PulseRotationSetting
+          v-if="editableCheckpoints"
+          :checkpoint="cp"
+          :actor-id="actorId"
+          :disabled="pending"
+          @refresh="emit('refresh')"
+        />
+      </div>
+    </UiCard>
+    <UiCard v-else class="activity-panel" surface="auto">
+      <form
+        v-if="admin.can('activity.manage')"
+        class="activity-control-row"
+        @submit.prevent="addOrganizer"
+      >
+        <UiField
+          v-slot="{ controlAttrs }"
+          control-id="org-uid"
+          :label="t('activity.admin.userId')"
+          required
+        >
+          <UiInput v-bind="controlAttrs" v-model="newOrgUserId" />
+        </UiField>
+        <UiButton type="submit" :disabled="pending || !newOrgUserId.trim()" variant="secondary">{{
+          t("activity.admin.addOrganizer")
+        }}</UiButton>
+      </form>
+      <p v-else class="activity-muted">{{ t("activity.admin.organizerPermission") }}</p>
+      <div v-for="org in detail.organizers" :key="org.id" class="activity-toolbar">
         <span>{{ org.display_name }} · {{ org.login_name }}</span>
         <UiButton
+          v-if="admin.can('activity.manage')"
+          :disabled="pending"
           size="sm"
           variant="ghost"
           @click="stepUp = { kind: 'org_revoke', userId: org.user_id }"
+          >{{
+            t("activity.admin.revokeOrganizer")
+          }}</UiButton
         >
-          {{ t("activity.admin.revokeOrganizer") }}
-        </UiButton>
       </div>
-    </template>
-
-    <template v-else>
-      <UiTable v-if="auditEvents.length">
-        <thead>
-          <tr>
-            <th>Time</th>
-            <th>Operation</th>
-            <th>State</th>
-            <th>Reason</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="e in auditEvents" :key="e.id">
-            <td>{{ formatDateTime(e.occurred_at, locale) }}</td>
-            <td>{{ e.operation }}</td>
-            <td>{{ e.before_state ? `${e.before_state} → ` : "" }}{{ e.after_state }}</td>
-            <td>{{ e.reason ?? "—" }}</td>
-          </tr>
-        </tbody>
-      </UiTable>
-    </template>
-
+    </UiCard>
     <ActivityStepUpDialog
       v-if="stepUp && stepUpTarget"
       open
@@ -399,5 +344,5 @@ watch(() => props.detail.id, loadSubdata, { immediate: true });
       @close="stepUp = undefined"
       @verified="onVerified"
     />
-  </UiCard>
+  </section>
 </template>

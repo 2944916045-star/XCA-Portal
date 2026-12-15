@@ -1,5 +1,8 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { acknowledgePreview } from "../support/entry";
 import { setThemePreference } from "../support/preferences";
+
+test.beforeEach(acknowledgePreview);
 
 async function expectTerminalScreenshot(
   terminal: Locator,

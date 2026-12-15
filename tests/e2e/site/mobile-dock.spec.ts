@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { installAccountFixture } from "../support/account-center";
-import { useBriefEntry } from "../support/entry";
+import { acknowledgePreview, useBriefEntry } from "../support/entry";
+
+test.beforeEach(acknowledgePreview);
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

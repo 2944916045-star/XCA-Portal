@@ -4,7 +4,62 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestAcademicProfileValidation(t *testing.T) {
+	valid := ProfileUpdate{Version: 1, DisplayName: "A", AvatarStyle: "default", ClassName: "2015级1班"}
+	for college, majors := range majorsByCollege {
+		for _, major := range majors {
+			input := valid
+			input.College, input.Major = college, major
+			if got, err := cleanProfile(input); err != nil || got.ClassName != valid.ClassName {
+				t.Errorf("rejected %s / %s: %v", college, major, err)
+			}
+		}
+	}
+	for _, pair := range [][2]string{
+		{"", "法学"}, {"法学院", ""}, {"信息学院", "法学"}, {"经济学院 ", "经济学"},
+		{"统计与数据科学学院", "数据科学与大数据技术"}, {"数学学院", "数据科学"},
+		{"信息学院", "计算机"}, {"其他学院", "其他专业"},
+	} {
+		input := valid
+		input.College, input.Major = pair[0], pair[1]
+		if _, err := cleanProfile(input); !errors.Is(err, ErrInvalidProfile) {
+			t.Errorf("accepted unlisted pair %q", pair)
+		}
+	}
+	for _, class := range []string{strings.Repeat("班", 65), "班\n级", "\x00", "\xff"} {
+		input := valid
+		input.ClassName = class
+		if _, err := cleanProfile(input); !errors.Is(err, ErrInvalidProfile) {
+			t.Errorf("accepted invalid class %q", class)
+		}
+	}
+}
+
+func TestProfileClassYearAndNumber(t *testing.T) {
+	open := time.Date(2026, time.September, 30, 16, 0, 0, 0, time.UTC)
+	before := open.Add(-time.Nanosecond)
+	for _, value := range []string{"", "2015级1班", "2015级2班", "2015级3班", "2015级4班", "2025级4班"} {
+		if !validClassName(value, before) {
+			t.Errorf("rejected allowed class %q", value)
+		}
+	}
+	for _, value := range []string{"2014级1班", "2027级1班", "2015级0班", "2015级5班", "2015级01班", "2015级", "1班", "甲班", " 2015级1班 "} {
+		if validClassName(value, open) {
+			t.Errorf("accepted invalid class %q", value)
+		}
+	}
+	for _, now := range []time.Time{open.AddDate(0, -8, 0), open.AddDate(0, 0, -30), before} {
+		if validClassName("2026级1班", now) {
+			t.Errorf("2026 cohort was available too early at %v", now)
+		}
+	}
+	if !validClassName("2026级1班", open) || !validClassName("2026级1班", open.AddDate(0, 4, 0)) {
+		t.Fatal("2026 cohort unavailable after September in Beijing")
+	}
+}
 
 func TestProfileValidation(t *testing.T) {
 	good := ProfileUpdate{Version: 1, DisplayName: " " + strings.Repeat("學", 64) + " ", Bio: strings.Repeat("網", 280), AvatarStyle: "ocean"}

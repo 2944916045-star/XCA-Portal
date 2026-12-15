@@ -43,8 +43,8 @@ const (
 	ActivityAuditRead          Permission = "activity.audit.read"
 )
 
-// IsWebDelegable reports whether access_admin may grant or revoke this role through the web workflow.
-// IsWebDelegable 返回权限管理员是否可通过网页工作流委派或撤销该角色。
+// IsWebDelegable reports whether a global administrator can delegate this role individually.
+// IsWebDelegable 判断全局管理员能否单独委派该角色。
 func IsWebDelegable(role Role) bool {
 	return role == MembershipAdmin || role == ActivityAdmin
 }
@@ -56,7 +56,7 @@ var (
 	ErrUnavailable     = errors.New("service_unavailable")
 	ErrConflict        = errors.New("assignment_conflict")
 	ErrNotFound        = errors.New("assignment_not_found")
-	ErrLastAdmin       = errors.New("last_access_admin")
+	ErrLastAdmin       = errors.New("last_full_admin")
 	ErrStepUp          = errors.New("invalid_or_expired_step_up")
 )
 
@@ -101,6 +101,7 @@ type Intent struct {
 	Purpose      string
 	UserID       string
 	Role         Role
+	Bundle       string
 	Scope        Scope
 	AssignmentID string
 }
@@ -110,13 +111,23 @@ func (i Intent) Binding() (string, error) {
 	switch i.Purpose {
 	case "rbac_grant":
 		id, ok := canonicalID(i.UserID)
-		if !ok || !IsWebDelegable(i.Role) || i.Scope != Global() || i.AssignmentID != "" {
+		if !ok || !IsWebDelegable(i.Role) || i.Bundle != "" || i.Scope != Global() || i.AssignmentID != "" {
 			return "", ErrInvalid
 		}
 		target = id + ":" + string(i.Role) + ":global"
+	case "rbac_bundle":
+		id, ok := canonicalID(i.UserID)
+		roles := bundleRoles(i.Bundle)
+		if !ok || len(roles) == 0 || i.Role != "" || i.Scope != Global() || i.AssignmentID != "" {
+			return "", ErrInvalid
+		}
+		target = id + ":" + i.Bundle + ":global"
+		for _, role := range roles {
+			target += ":" + string(role)
+		}
 	case "rbac_revoke":
 		id, ok := canonicalID(i.AssignmentID)
-		if !ok || i.UserID != "" || i.Role != "" || i.Scope.Type != "" {
+		if !ok || i.UserID != "" || i.Role != "" || i.Bundle != "" || i.Scope.Type != "" {
 			return "", ErrInvalid
 		}
 		target = id

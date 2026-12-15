@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { acknowledgePreview } from "../support/entry";
+
+test.beforeEach(acknowledgePreview);
 
 test("the terminal recalls login before and after refresh without restarting authentication", async ({
   page,

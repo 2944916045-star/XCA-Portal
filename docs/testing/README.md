@@ -22,9 +22,13 @@ Go 后端的单元测试、健康检查与认证响应对 OpenAPI 的校验由 `
 
 Passkey 服务端测试使用受控认证器数据，由正式 WebAuthn 库解析和验证。登录测试使用临时私钥生成真实断言签名。PostgreSQL 用例覆盖挑战与凭据事务、近期 OTP、签名计数、匿名限流和取消竞争；HTTP 用例按 OpenAPI 校验启用和关闭状态。`--live` 保持 1A 邮件认证链路，浏览器 Passkey 与硬件验收留在独立阶段，不加入普通浏览器分片。
 
-个人中心的状态、版本合并与客户端解析由 `app/features/account/` 的模块测试覆盖。浏览器用例集中在 `tests/e2e/site/account-center.spec.ts`，共享测试辅助位于 `tests/e2e/support/account-center.ts`；其中的资料接口替身只验证浏览器交互，版本并发、事务与迁移以独立 PostgreSQL 集成用例为准。
+个人中心的状态、版本合并与客户端解析由 `app/features/account/` 的模块测试覆盖。`tests/e2e/site/account-center.spec.ts` 覆盖个人中心交互，`tests/e2e/site/account-profile.spec.ts` 覆盖学院与专业联动、班级编辑、换绑邮箱、验证码重发与冲突恢复。共享测试辅助位于 `tests/e2e/support/account-center.ts`。资料接口替身只验证浏览器交互，版本并发、验证码用途与消费、登录邮箱切换和迁移以隔离的 PostgreSQL 与 Mailpit 集成用例为准。
 
 授权模块测试核对 [OpenAPI](../../backend/api/openapi.yaml) 中的全局目录示例、运行时权限解析及两种语言的角色名称。Go 集成测试从迁移后的 PostgreSQL 读取同一目录，验证实际角色、权限、作用域、成员资格和 Web 委派约束。事务测试使用数据库行锁或事务屏障确定先后顺序，覆盖撤销、成员状态、账户停用、会话时效和回滚。
+
+[角色组](../architecture/authorization.md#角色组) 验收须区分单项角色与完整授权。隔离数据库核对空库初始化、v11 旧分配与受控恢复、v12 迁移、逐项审计、并发撤销和最后一位全局管理员保护。成员状态恢复或重新授予普通角色后，不能恢复角色管理权限或原审批。
+
+[带角色的邀请](../architecture/admin.md#邀请和激活) 须验证越权、CLI 撤销和 OTP 降级均被拒绝，以及目标篡改、混合批量、原始分配撤销后重授、重复与并发激活以及任一步失败后的事务回滚。全局管理员邀请另一位全局管理员需走浏览器 Passkey 确认、受邀人激活和生效权限读取，不能只检查界面选项。
 
 管理后台的导航、成员与邀请确认、记录校验和审计筛选归入 `app/features/admin/*.test.ts`。首页链接清理归入会话和终端模块。`tests/e2e/site/admin-access.spec.ts` 覆盖私人页面、抽屉导航、权限变化和过期响应。`tests/e2e/passkey/admin-*.spec.ts` 通过真实认证验证角色委派、邀请创建与激活、成员确认、部门归属和分域审计。含一次性链接的用例关闭自动录屏、截图与 Trace，不保留明文凭据。Go 集成测试覆盖 v5 至 v7 的迁移与回退、运行角色限制、并发邀请消费、目标绑定和审计故障回滚。
 

@@ -8,10 +8,20 @@ import (
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/internal/transport"
 )
 
+func grantFields(intent *authorization.Intent) map[string]any {
+	fields := map[string]any{"user_id": &intent.UserID, "scope": &intent.Scope.Type}
+	if intent.Purpose == "rbac_bundle" {
+		fields["bundle"] = &intent.Bundle
+	} else {
+		fields["role"] = &intent.Role
+	}
+	return fields
+}
+
 func decodeIntent(raw []byte, intent *authorization.Intent) bool {
 	switch intent.Purpose {
-	case "rbac_grant":
-		return transport.ExactObject(raw, map[string]any{"user_id": &intent.UserID, "role": &intent.Role, "scope": &intent.Scope.Type})
+	case "rbac_grant", "rbac_bundle":
+		return transport.ExactObject(raw, grantFields(intent))
 	case "rbac_revoke":
 		return transport.ExactObject(raw, map[string]any{"assignment_id": &intent.AssignmentID})
 	}

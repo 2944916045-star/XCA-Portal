@@ -35,9 +35,9 @@ test("navigation and member deep links follow the current effective grants, not 
   const member = moduleAt("/admin/members/e4b45068-a587-416e-aa3d-51bf987d6761");
   expect(visible()).toEqual(["overview", "members", "invitations", "audit"]);
   expect(allowsModule(member, can)).toBe(true);
-  grants = access;
-  expect(visible()).toEqual(["overview", "roles", "audit"]);
-  expect(allowsModule(member, can)).toBe(false);
+  grants = [...members, ...activityGrants];
+  expect(visible()).toEqual(["overview", "members", "invitations", "activities", "audit"]);
+  expect(allowsModule(member, can)).toBe(true);
   grants = activityGrants;
   expect(visible()).toEqual(["activities"]);
   expect(allowsModule(member, can)).toBe(false);
