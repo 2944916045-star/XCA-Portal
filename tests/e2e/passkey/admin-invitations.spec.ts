@@ -401,3 +401,110 @@ for (const loss of ["permission revocation", "logout"] as const) {
     }
   });
 }
+
+test("@live-passkey batch review preserves the draft, pinpoints a conflict and copies only the committed links", async ({
+  page,
+  context,
+  request,
+}) => {
+  const session = await startAdmin(page, context, request, "membership_admin");
+  try {
+    await directory(page, true);
+    await page.getByTestId("invitation-batch-create").press("Enter");
+    const list = page.getByTestId("invitation-list");
+    const review = page.getByTestId("invitation-review");
+    const a = `a-${randomUUID().slice(0, 8)}`;
+    const b = `b-${randomUUID().slice(0, 8)}`;
+    const first = `${a}@example.invalid\t${a}\tFirst`;
+    const rows = `${first}\n\n${b}@example.invalid, ${b}, Second`;
+    await page.getByTestId("invitation-reason").fill(reason);
+    await list.fill(`${first}\n\n${first.toUpperCase()}`);
+    await expect(page.getByTestId("invitation-errors")).toContainText("第 3 行");
+    await expect(review).toBeDisabled();
+    await list.fill(rows.replace(`, ${b},`, `, ${session.login},`));
+    await review.press("Enter");
+    await expect(page.getByTestId("invitation-preview").locator("tbody tr")).toHaveCount(2);
+    await page.getByTestId("invitation-edit").press("Enter");
+    await expect(list).toHaveValue(new RegExp(session.login));
+    await review.press("Enter");
+    await page.getByTestId("invitation-otp").press("Enter");
+    await expect(page.getByTestId("invitation-failure")).toContainText("第 3 行");
+    await expect(page.getByTestId("invitation-secret")).toHaveCount(0);
+    await list.fill(rows);
+    await review.press("Enter");
+    const [reply] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith(`${api}/batch`)),
+      confirmCreation(page),
+    ]);
+    expect(reply.status()).toBe(201);
+    expect(reply.headers()["cache-control"]).toContain("no-store");
+    const result: Schema["InvitationBatchCreated"] = await reply.json();
+    expect(result.map((item) => item.invitation.login_name)).toEqual([a, b]);
+    await expect(page.getByTestId("invitation-delivery")).toHaveCount(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    const links = result.map(({ token }) => `${new URL(page.url()).origin}/#invite=${token}`);
+    await page.evaluate(
+      (links) => {
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: {
+            writeText: async (value: string) => {
+              if (value !== links.shift()) throw new Error("Unexpected recipient mapping");
+            },
+          },
+        });
+      },
+      [links[1], `${a}\t${links[0]}\n${b}\t${links[1]}`],
+    );
+    await page.getByTestId("invitation-copy").nth(1).press("Enter");
+    await expect(page.getByTestId("invitation-copy-feedback")).toContainText("已复制");
+    await page.getByTestId("invitation-copy-all").press("Enter");
+    await expect(page.getByTestId("invitation-copy-feedback")).toContainText("已复制 2");
+    await page.getByTestId("invitation-dismiss").press("Enter");
+    await expect(page.getByTestId("invitation-row").filter({ hasText: b })).toBeVisible();
+    for (const { token } of result) await expectSecretGone(page, token);
+  } finally {
+    session.finish();
+  }
+});
+
+test("@live-passkey a lost batch response triggers one private lookup with no replay", async ({
+  page,
+  context,
+  request,
+}) => {
+  const session = await startAdmin(page, context, request, "membership_admin");
+  try {
+    await directory(page);
+    const logins = [randomUUID(), randomUUID()];
+    const rows = logins.map((login) => `${login}@example.invalid,${login},New account`).join("\n");
+    let writes = 0;
+    let requestIds: string[] = [];
+    await page.route(`**${api}/batch`, async (route) => {
+      writes++;
+      const body: Schema["InvitationBatchRequest"] = route.request().postDataJSON();
+      requestIds = body.target.recipients.map((r) => r.request_id);
+      const response = await route.fetch();
+      expect(response.status()).toBe(201);
+      await route.abort("failed");
+    });
+    await page.getByTestId("invitation-batch-create").click();
+    await page.getByTestId("invitation-list").fill(rows);
+    await page.getByTestId("invitation-reason").fill(reason);
+    await page.getByTestId("invitation-review").click();
+    const [check] = await Promise.all([
+      page.waitForResponse((r) => new URL(r.url()).searchParams.has("request_ids")),
+      page.getByTestId("invitation-otp").click(),
+    ]);
+    expect(new URL(check.url()).searchParams.get("request_ids")).toBe(requestIds.join(","));
+    expect(check.request().headers()["x-xca-expected-user"]).toBe(session.actor);
+    for (const login of logins)
+      await expect(page.getByTestId("invitation-recovery")).toContainText(login);
+    await expect(page.getByTestId("invitation-secret")).toHaveCount(0);
+    expect(writes).toBe(1);
+  } finally {
+    session.finish();
+  }
+});

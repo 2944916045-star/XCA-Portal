@@ -72,13 +72,45 @@ export function invitationPage(raw: unknown): InvitationPage | undefined {
   return { invitations, next_cursor };
 }
 
-// A request UUID can identify at most one creation by the current actor, never a reusable secret.
-// 请求 UUID 最多能定位当前操作者的一条创建记录，不能恢复邀请凭据。
-export function recoveredInvitation(raw: unknown, actor: string): InvitationPage | undefined {
+// A batch commits as a unit, and reconciliation never restores its activation links.
+// 整批邀请在同一事务提交，核对记录时无法取回激活链接。
+export function recoveredInvitation(
+  raw: unknown,
+  actor: string,
+  count = 1,
+): InvitationPage | undefined {
   const page = invitationPage(raw);
-  if (!page || page.next_cursor || page.invitations.length > 1) return;
-  if (page.invitations.length && page.invitations[0]?.creator_id !== actor) return;
+  if (!page || page.next_cursor || (page.invitations.length && page.invitations.length !== count))
+    return;
+  if (
+    page.invitations.some((item) => item.creator_id !== actor) ||
+    new Set(page.invitations.map((item) => item.id)).size !== page.invitations.length
+  )
+    return;
   return page;
+}
+
+export function confirmedBatch(
+  raw: unknown,
+  actor: string,
+  target: Schema["InvitationBatchTarget"],
+): InvitationCreated[] | undefined {
+  if (!Array.isArray(raw) || raw.length !== target.recipients.length || !raw.length) return;
+  const items: InvitationCreated[] = [];
+  const ids = new Set<string>();
+  const tokens = new Set<string>();
+  for (const [i, recipient] of target.recipients.entries()) {
+    const item = confirmedCreation(raw[i], actor, {
+      ...recipient,
+      ttl_us: target.ttl_us,
+      reason: target.reason,
+    });
+    if (!item || ids.has(item.invitation.id) || tokens.has(item.token)) return;
+    ids.add(item.invitation.id);
+    tokens.add(item.token);
+    items.push(item);
+  }
+  return items;
 }
 
 export function confirmedCreation(

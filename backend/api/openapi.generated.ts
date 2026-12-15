@@ -160,6 +160,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/admin/invitations/batch": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Create invitations atomically with one proof for the ordered list
+     * @description Requires invitation.create. Each recipient needs a fresh request ID. Never log or automatically retry this request. Use request_ids to check a lost response.
+     */
+    post: operations["createAdminInvitationBatch"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/admin/invitations/{id}": {
     parameters: {
       query?: never;
@@ -1456,6 +1476,24 @@ export interface components {
       request_id: string;
       step_up_id: components["schemas"]["BoundProofID"];
     };
+    InvitationRecipient: {
+      /** Format: email */
+      email: string;
+      login_name: string;
+      display_name: string;
+      /** Format: uuid */
+      request_id: string;
+    };
+    InvitationBatchTarget: {
+      recipients: components["schemas"]["InvitationRecipient"][];
+      ttl_us: number;
+      reason: components["schemas"]["InvitationReason"];
+    };
+    InvitationBatchRequest: {
+      target: components["schemas"]["InvitationBatchTarget"];
+      step_up_id: components["schemas"]["BoundProofID"];
+    };
+    InvitationBatchCreated: components["schemas"]["InvitationCreated"][];
     InvitationRevokeTarget: {
       /** Format: uuid */
       invitation_id: string;
@@ -1467,6 +1505,7 @@ export interface components {
     };
     InvitationTarget:
       | components["schemas"]["InvitationCreateTarget"]
+      | components["schemas"]["InvitationBatchTarget"]
       | components["schemas"]["InvitationRevokeTarget"];
     InvitationStepUpRequest: {
       /** @enum {string} */
@@ -2854,6 +2893,8 @@ export interface components {
           error: {
             /** @constant */
             code: "invitation_conflict";
+            /** @description One-based recipient position for a batch conflict. No invitations in the batch were created. */
+            position?: number;
           };
         };
       };
@@ -3398,6 +3439,8 @@ export interface operations {
         creator_id?: string;
         /** @description Matches only invitations created by the caller. */
         request_id?: string;
+        /** @description Comma-separated request IDs for the caller's own invitations. Cannot be combined with request_id. */
+        request_ids?: string[];
         from?: components["schemas"]["AuditTimeBound"];
         to?: components["schemas"]["AuditTimeBound"];
         /** @description Opaque continuation returned by the previous page. */
@@ -3459,6 +3502,45 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["InvitationCreated"];
+        };
+      };
+      400: components["responses"]["RBACInvalid"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["RBACForbidden"];
+      405: components["responses"]["AdminMethodNotAllowed"];
+      409: components["responses"]["InvitationConflict"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["PasskeyUnsupportedMedia"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  createAdminInvitationBatch: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InvitationBatchRequest"];
+      };
+    };
+    responses: {
+      /** @description All invitations committed in input order. The tokens are available only in this response. */
+      201: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InvitationBatchCreated"];
         };
       };
       400: components["responses"]["RBACInvalid"];

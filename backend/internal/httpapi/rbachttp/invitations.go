@@ -2,12 +2,14 @@ package rbachttp
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/passkey"
 	az "github.com/XAUFE-CA/XCA-Portal/backend/internal/authorization"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/internal/transport"
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/invitation"
 )
 
 const InvitationsPath = "/api/v1/admin/invitations"
@@ -16,6 +18,8 @@ func invitationRoute(path string) (id, kind string) {
 	switch path {
 	case InvitationsPath:
 		return "", "invitations"
+	case InvitationsPath + "/batch":
+		return "", "batch"
 	case InvitationsPath + "/step-up/options":
 		return "", "options"
 	case InvitationsPath + "/step-up/verify":
@@ -33,6 +37,9 @@ func draftFields(d *az.InvitationDraft) map[string]any {
 }
 
 func invitationTarget(raw json.RawMessage) az.InvitationTarget {
+	if batch, ok := decodeBatch(raw); ok {
+		return batch
+	}
 	var draft az.InvitationDraft
 	if transport.ExactObject(raw, draftFields(&draft)) {
 		return draft
@@ -44,8 +51,56 @@ func invitationTarget(raw json.RawMessage) az.InvitationTarget {
 	return nil
 }
 
+func decodeBatch(raw json.RawMessage) (az.InvitationBatch, bool) {
+	var batch az.InvitationBatch
+	var rows []json.RawMessage
+	if !transport.ExactObject(raw, map[string]any{"recipients": &rows, "ttl_us": &batch.TTLUS, "reason": &batch.Reason}) ||
+		len(rows) == 0 || len(rows) > invitation.MaxBatchSize {
+		return az.InvitationBatch{}, false
+	}
+	for _, data := range rows {
+		var r az.InvitationRecipient
+		if !transport.ExactObject(data, map[string]any{"email": &r.Email, "login_name": &r.LoginName,
+			"display_name": &r.DisplayName, "request_id": &r.RequestID}) {
+			return az.InvitationBatch{}, false
+		}
+		batch.Recipients = append(batch.Recipients, r)
+	}
+	return batch, true
+}
+
+func (h *handler) invitationBatch(w http.ResponseWriter, r *http.Request, token string) {
+	var raw json.RawMessage
+	var proof string
+	if !transport.DecodeObject(w, r, h.maxBody, map[string]any{"target": &raw, "step_up_id": &proof}) {
+		return
+	}
+	batch, valid := decodeBatch(raw)
+	if !valid {
+		respond(w, 0, nil, az.ErrInvalid)
+		return
+	}
+	if !passkey.ValidStepUpID(proof) {
+		respond(w, 0, nil, az.ErrStepUp)
+		return
+	}
+	created, err := az.WithAuthorizedWrite(r.Context(), h.service, token, az.InvitationCreate, az.Global(), nil, func(tx az.WriteTx) ([]az.InvitationCreated, error) {
+		return tx.CreateInvitationBatch(batch, proof)
+	})
+	var conflict invitation.BatchConflict
+	if errors.As(err, &conflict) {
+		respond(w, http.StatusConflict, map[string]any{"error": map[string]any{"code": "invitation_conflict", "position": conflict.Position}}, nil)
+		return
+	}
+	respond(w, http.StatusCreated, created, err)
+}
+
 func (h *handler) invitation(w http.ResponseWriter, r *http.Request, token, id, kind string) {
 	ctx := r.Context()
+	if kind == "batch" {
+		h.invitationBatch(w, r, token)
+		return
+	}
 	if kind == "options" || kind == "verify" {
 		h.adminStepUp(w, r, token, kind == "verify", func(raw json.RawMessage) (string, string, error) {
 			target := invitationTarget(raw)
@@ -101,7 +156,7 @@ func (h *handler) invitation(w http.ResponseWriter, r *http.Request, token, id, 
 }
 
 func (h *handler) invitationList(w http.ResponseWriter, r *http.Request, token string) {
-	v, err := queryValues(r.URL.RawQuery, "status", "creator_id", "request_id", "from", "to", "cursor", "limit")
+	v, err := queryValues(r.URL.RawQuery, "status", "creator_id", "request_id", "request_ids", "from", "to", "cursor", "limit")
 	if err != nil {
 		respond(w, 0, nil, err)
 		return
@@ -113,6 +168,9 @@ func (h *handler) invitationList(w http.ResponseWriter, r *http.Request, token s
 	}
 	filter := az.InvitationFilter{Status: v.Get("status"), CreatorID: v.Get("creator_id"), RequestID: v.Get("request_id"),
 		From: v.Get("from"), To: v.Get("to"), Cursor: v.Get("cursor"), Limit: limit}
+	if v.Has("request_ids") {
+		filter.RequestIDs = strings.Split(v.Get("request_ids"), ",")
+	}
 	page, err := az.WithAuthorizedRead(r.Context(), h.service, token, az.InvitationRead, az.Global(), func(tx az.ReadTx) (az.InvitationPage, error) {
 		return tx.Invitations(filter)
 	})

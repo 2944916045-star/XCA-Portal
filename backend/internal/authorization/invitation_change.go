@@ -42,6 +42,7 @@ type InvitationTarget interface {
 
 type invitationDecision struct {
 	input               invitation.CreateInput
+	batch               []invitation.BatchEntry
 	id, reason, binding string
 }
 
@@ -114,8 +115,8 @@ func (d domainWrite) changeInvitation(target InvitationTarget, proof string, cha
 			return err
 		}
 		err = change(ctx, tx, decision)
-		switch err {
-		case nil, invitation.ErrConflict, invitation.ErrNotFound, invitation.ErrNotRevocable:
+		switch {
+		case err == nil, errors.Is(err, invitation.ErrConflict), err == invitation.ErrNotFound, err == invitation.ErrNotRevocable:
 			return err
 		default:
 			return ErrUnavailable

@@ -16,8 +16,10 @@ test("the mobile dock only adds the account tab for a member and keeps the share
   const dock = page.locator(".site-navigation--dock");
   const list = dock.getByRole("tablist");
   const tabs = list.getByRole("tab");
-  await expect(tabs).toHaveText(["门户首页", "关于学社"]);
+  const publicTabs = ["门户首页", "活动中心", "关于学社"];
+  await expect(tabs).toHaveText(publicTabs);
   const guestWidth = (await list.boundingBox())?.width ?? 0;
+  expect(guestWidth).toBeLessThanOrEqual(250);
 
   fixture.account = member;
   const resized = await list.evaluate(async (node) => {
@@ -42,15 +44,17 @@ test("the mobile dock only adds the account tab for a member and keeps the share
   });
   expect(resized).toBe(true);
   await expect(tabs.last()).toHaveClass(/nv-appear/);
-  await expect(tabs).toHaveText(["门户首页", "关于学社", "个人中心"]);
+  await expect(tabs).toHaveText([...publicTabs, "个人中心"]);
   await expect(list.locator(".ui-tabs__indicator")).toHaveAttribute("data-ready", "true");
   const geometry = await list.evaluate((node) => {
     const box = node.getBoundingClientRect();
-    const widths = [...node.querySelectorAll("[role=tab]")].map(
-      (button) => button.getBoundingClientRect().width,
+    const boxes = Array.from(node.querySelectorAll("[role=tab]"), (button) =>
+      button.getBoundingClientRect(),
     );
+    const widths = boxes.map((tab) => tab.width);
     return {
       width: box.width,
+      tabStep: boxes[1].left - boxes[0].left,
       height: box.height,
       centered: Math.abs(box.left + box.width / 2 - innerWidth / 2) <= 1,
       bottomGap: innerHeight - box.bottom,
@@ -59,7 +63,7 @@ test("the mobile dock only adds the account tab for a member and keeps the share
     };
   });
   expect(geometry.width).toBeGreaterThan(guestWidth);
-  expect(geometry.width).toBeLessThanOrEqual(250);
+  expect(geometry.width - guestWidth).toBeCloseTo(geometry.tabStep, 0);
   expect(geometry.height).toBeLessThanOrEqual(60);
   const iconSize = await tabs.first().evaluate((tab) => getComputedStyle(tab, "::after").width);
   expect(Number.parseFloat(iconSize)).toBeGreaterThanOrEqual(20);
@@ -67,6 +71,8 @@ test("the mobile dock only adds the account tab for a member and keeps the share
   expect(geometry.bottomGap).toBeGreaterThanOrEqual(20);
   expect(geometry.material).toContain("blur(");
 
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expect(list).toBeInViewport({ ratio: 1 });
   await tabs.last().click();
   await expect(page).toHaveURL(/\/account$/);
   await expect(tabs.last()).toHaveAttribute("aria-selected", "true");

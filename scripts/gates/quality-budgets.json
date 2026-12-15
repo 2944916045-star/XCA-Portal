@@ -7,8 +7,8 @@
   },
   "exceptions": {
     "backend/api/openapi.generated.ts": {
-      "ceiling": 5900,
-      "reason": "2026-12-14: The generated portal contract includes the gallery API alongside the upstream account, authorization, OIDC and activity APIs. The generator emits one file."
+      "ceiling": 5982,
+      "reason": "2026-12-15: OpenAPI emits one portal contract including batch invitation creation and reconciliation and the gallery submission and review API. The ceiling matches the generated file's exact length."
     },
     "app/features/intro/rendering/auditorium/intro-auditorium-pass.ts:createAuditoriumPass#1": {
       "ceiling": 106,

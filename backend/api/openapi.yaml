@@ -385,6 +385,15 @@ paths:
           in: query
           description: Matches only invitations created by the caller.
           schema: { type: string, format: uuid }
+        - name: request_ids
+          in: query
+          description: Comma-separated request IDs for the caller's own invitations. Cannot be combined with request_id.
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 20
+            items: { type: string, format: uuid }
         - name: from
           in: query
           schema: { $ref: "#/components/schemas/AuditTimeBound" }
@@ -443,6 +452,50 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InvitationCreated"
+        "400":
+          $ref: "#/components/responses/RBACInvalid"
+        "401":
+          $ref: "#/components/responses/AccountAuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/RBACForbidden"
+        "405":
+          $ref: "#/components/responses/AdminMethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/InvitationConflict"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/PasskeyUnsupportedMedia"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/admin/invitations/batch:
+    post:
+      operationId: createAdminInvitationBatch
+      summary: Create invitations atomically with one proof for the ordered list
+      description: Requires invitation.create. Each recipient needs a fresh request ID. Never log or automatically retry this request. Use request_ids to check a lost response.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationBatchRequest"
+      responses:
+        "201":
+          description: All invitations committed in input order. The tokens are available only in this response.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationBatchCreated"
         "400":
           $ref: "#/components/responses/RBACInvalid"
         "401":
@@ -3114,6 +3167,39 @@ components:
         reason: { $ref: "#/components/schemas/InvitationReason" }
         request_id: { type: string, format: uuid }
         step_up_id: { $ref: "#/components/schemas/BoundProofID" }
+    InvitationRecipient:
+      type: object
+      additionalProperties: false
+      required: [email, login_name, display_name, request_id]
+      properties:
+        email: { type: string, format: email, minLength: 3, maxLength: 254 }
+        login_name: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]*$" }
+        display_name: { type: string, minLength: 1, maxLength: 128 }
+        request_id: { type: string, format: uuid }
+    InvitationBatchTarget:
+      type: object
+      additionalProperties: false
+      required: [recipients, ttl_us, reason]
+      properties:
+        recipients:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { $ref: "#/components/schemas/InvitationRecipient" }
+        ttl_us: { type: integer, minimum: 1, maximum: 31536000000000 }
+        reason: { $ref: "#/components/schemas/InvitationReason" }
+    InvitationBatchRequest:
+      type: object
+      additionalProperties: false
+      required: [target, step_up_id]
+      properties:
+        target: { $ref: "#/components/schemas/InvitationBatchTarget" }
+        step_up_id: { $ref: "#/components/schemas/BoundProofID" }
+    InvitationBatchCreated:
+      type: array
+      minItems: 1
+      maxItems: 20
+      items: { $ref: "#/components/schemas/InvitationCreated" }
     InvitationRevokeTarget:
       type: object
       additionalProperties: false
@@ -3131,6 +3217,7 @@ components:
     InvitationTarget:
       oneOf:
         - $ref: "#/components/schemas/InvitationCreateTarget"
+        - $ref: "#/components/schemas/InvitationBatchTarget"
         - $ref: "#/components/schemas/InvitationRevokeTarget"
     InvitationStepUpRequest:
       type: object
@@ -5244,6 +5331,11 @@ components:
                 required: [code]
                 properties:
                   code: { type: string, const: invitation_conflict }
+                  position:
+                    description: One-based recipient position for a batch conflict. No invitations in the batch were created.
+                    type: integer
+                    minimum: 1
+                    maximum: 20
     MemberConflict:
       description: The shared member version is stale or the change is not allowed in the current membership state.
       headers:

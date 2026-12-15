@@ -14,6 +14,7 @@ import InvitationDetail from "~/components/admin/InvitationDetail.vue";
 import InvitationDirectory from "~/components/admin/InvitationDirectory.vue";
 import InvitationEditor from "~/components/admin/InvitationEditor.vue";
 import InvitationRecovery from "~/components/admin/InvitationRecovery.vue";
+import SiteIcon from "~/components/site/SiteIcon.vue";
 import { useSiteLocale } from "~/composables/useSiteLocale";
 import { useAdmin } from "~/features/admin/context";
 import { type InvitationResult, invitationMessage } from "~/features/admin/invitation-change";
@@ -24,7 +25,7 @@ import { isUUID } from "~/utils/uuid";
 const admin = useAdmin();
 const { t } = useSiteLocale();
 const { currentRoute } = useRouter();
-const heading = useTemplateRef<HTMLHeadingElement>("heading");
+const heading = useTemplateRef<HTMLElement>("heading");
 const visible = ref(false);
 const readable = computed(() => visible.value && admin.live.value && admin.can("invitation.read"));
 const id = computed(() => {
@@ -33,11 +34,11 @@ const id = computed(() => {
   return typeof value === "string" ? value.toLowerCase() : "";
 });
 const selection = shallowRef(initialSelection());
-const creating = ref(false);
-const recovery = ref<string>();
+const creating = ref<"single" | "batch">();
+const recovery = ref<string[]>();
 const notice = ref<MessageKey>();
 function clear() {
-  creating.value = false;
+  creating.value = undefined;
   recovery.value = undefined;
   notice.value = undefined;
 }
@@ -69,12 +70,13 @@ watch(
 // Compare values: putting the router's shallow ref in this group forces a reset on same-user reads.
 // 按值比较；混入路由的浅引用会让同一账户的会话复核也清空确认页。
 watch([() => currentRoute.value, () => admin.can("invitation.create")], clear, { flush: "sync" });
-function finish(result?: InvitationResult, requestId?: string) {
+function finish(result?: InvitationResult, requestIds?: string[]) {
   clear();
-  void nextTick(() => heading.value?.focus());
+  void nextTick().then(() => heading.value?.focus());
   if (!result) return;
-  if (result === "saved" || result === "expired" || requestId) selection.value = initialSelection();
-  recovery.value = requestId;
+  if (result === "saved" || result === "expired" || requestIds)
+    selection.value = initialSelection();
+  recovery.value = requestIds;
   notice.value = invitationMessage(result, "create");
   if (result === "denied" || result === "signIn") admin.changed();
 }
@@ -91,26 +93,53 @@ function finish(result?: InvitationResult, requestId?: string) {
         t("adminInvitations.notFound")
       }}</UiNotice>
     </template>
-    <InvitationEditor v-else-if="creating" @finish="finish" />
+    <InvitationEditor v-else-if="creating" :mode="creating" @finish="finish" />
     <template v-else>
-      <header class="admin-stack">
-        <div class="admin-actions">
-          <h2 ref="heading" tabindex="-1">{{ t("adminInvitations.directory") }}</h2>
+      <header ref="heading" class="invitation-header admin-actions" tabindex="-1">
+        <p class="invitation-intro">{{ t("adminInvitations.hint") }}</p>
+        <div v-if="admin.can('invitation.create')" class="admin-actions">
           <UiButton
-            v-if="admin.can('invitation.create')"
             type="button"
-            data-testid="invitation-create"
-            @click="creating = true"
-            >{{
-              t("adminInvitations.create")
-            }}</UiButton
+            variant="secondary"
+            data-testid="invitation-batch-create"
+            @click="creating = 'batch'"
+          >
+            <span class="invitation-action"
+              ><SiteIcon name="members" aria-hidden="true" />{{
+                t("adminInvitations.batchCreate")
+              }}</span
+            >
+          </UiButton>
+          <UiButton type="button" data-testid="invitation-create" @click="creating = 'single'"
+            ><span class="invitation-action"
+              ><SiteIcon name="invitations" aria-hidden="true" />{{
+                t("adminInvitations.create")
+              }}</span
+            ></UiButton
           >
         </div>
-        <p>{{ t("adminInvitations.hint") }}</p>
       </header>
       <UiNotice v-if="notice" role="status">{{ t(notice) }}</UiNotice>
-      <InvitationRecovery v-if="recovery" :request-id="recovery" @dismiss="clear" />
+      <InvitationRecovery v-if="recovery" :request-ids="recovery" @dismiss="clear" />
       <InvitationDirectory v-model:selection="selection" />
     </template>
   </section>
 </template>
+
+<style scoped>
+.invitation-header {
+  justify-content: space-between;
+}
+.invitation-intro {
+  flex: 1 1 20rem;
+}
+.invitation-action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--neoverse-space-2);
+}
+.invitation-action svg {
+  inline-size: var(--neoverse-space-4);
+  block-size: var(--neoverse-space-4);
+}
+</style>

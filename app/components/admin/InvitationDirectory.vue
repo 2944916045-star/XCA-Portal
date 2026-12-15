@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { UiButton, UiCard, UiTable } from "@neoverse-ui/vue";
+import { UiBadge, UiButton, UiCard, UiEmptyState, UiTable } from "@neoverse-ui/vue";
 import InvitationFilters from "~/components/admin/InvitationFilters.vue";
 import InvitationReadState from "~/components/admin/InvitationReadState.vue";
 import { useAuditDisplay } from "~/features/admin/audit-display";
@@ -10,6 +10,7 @@ import { useAdminQuery } from "~/features/admin/query";
 
 const selection = defineModel<InvitationSelection>("selection", { required: true });
 const admin = useAdmin();
+const tones = { active: "info", used: "success", expired: "neutral", revoked: "warning" } as const;
 const { t, time, unknown } = useAuditDisplay();
 const { data, state, refresh } = useAdminQuery(() => {
   if (!admin.can("invitation.read")) return;
@@ -32,10 +33,13 @@ function page(next: boolean) {
 </script>
 
 <template>
-  <InvitationFilters :applied="selection.filters" @apply="apply" />
   <UiCard as="section" class="admin-panel admin-stack" :aria-busy="state === 'loading'">
-    <div class="admin-actions">
+    <InvitationFilters :applied="selection.filters" @apply="apply" />
+    <div class="admin-actions invitation-records">
       <h2>{{ t("adminInvitations.results") }}</h2>
+      <UiBadge v-if="data" variant="neutral" size="sm">{{
+        t("adminInvitations.pageCount", { count: data.invitations.length })
+      }}</UiBadge>
       <UiButton
         v-if="data"
         type="button"
@@ -43,7 +47,7 @@ function page(next: boolean) {
         data-testid="invitation-refresh"
         @click="refresh()"
         >{{
-          t("adminMembers.retryRead")
+          t("adminInvitations.refresh")
         }}</UiButton
       >
     </div>
@@ -74,22 +78,33 @@ function page(next: boolean) {
                   row.login_name
                 }}</NuxtLink
               >
-              <div>{{ row.masked_email }}</div>
+              <div class="invitation-secondary">{{ row.masked_email }}</div>
             </td>
             <td :data-label="t('adminInvitations.status')">
-              {{ t(`adminInvitations.status.${row.status}`) }}
+              <UiBadge :variant="tones[row.status]" size="sm">{{
+                t(`adminInvitations.status.${row.status}`)
+              }}</UiBadge>
             </td>
-            <td :data-label="t('adminInvitations.creator')">
-              {{ row.creator_id ?? row.operator ?? unknown() }}
+            <td :data-label="t('adminInvitations.creator')" class="invitation-secondary">
+              <span v-if="row.creator_id" :title="row.creator_id">{{
+                row.creator_id === admin.actor.value
+                  ? t("adminInvitations.me")
+                  : `${row.creator_id.slice(0, 8)}…${row.creator_id.slice(-4)}`
+              }}</span>
+              <template v-else>{{ row.operator ?? unknown() }}</template>
             </td>
             <td :data-label="t('adminInvitations.createdAt')">{{ time(row.created_at) }}</td>
             <td :data-label="t('adminInvitations.expiresAt')">{{ time(row.expires_at) }}</td>
           </tr>
         </tbody>
       </UiTable>
-      <p v-else role="status">{{ t("adminInvitations.empty") }}</p>
+      <UiEmptyState v-else role="status" variant="compact" :title="t('adminInvitations.empty')" />
     </template>
-    <nav class="admin-actions" :aria-label="t('adminInvitations.pagination')">
+    <nav
+      v-if="selection.cursors.length || data?.next_cursor"
+      class="admin-actions invitation-pagination"
+      :aria-label="t('adminInvitations.pagination')"
+    >
       <UiButton variant="secondary" :disabled="!selection.cursors.length" @click="page(false)">{{
         t("adminMembers.previous")
       }}</UiButton>
@@ -102,3 +117,20 @@ function page(next: boolean) {
     </nav>
   </UiCard>
 </template>
+
+<style scoped>
+.invitation-records h2 {
+  margin-inline-end: auto;
+}
+.invitation-records {
+  padding-block-start: var(--neoverse-space-4);
+  border-block-start: var(--neoverse-border-width-thin) solid var(--neoverse-table-grid-line);
+}
+.invitation-secondary {
+  font-size: var(--neoverse-font-size-sm);
+  color: var(--neoverse-color-text-secondary);
+}
+.invitation-pagination {
+  justify-content: center;
+}
+</style>

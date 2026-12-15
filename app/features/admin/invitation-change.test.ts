@@ -3,7 +3,7 @@ import type { PasskeyAssertionCredential, PasskeyBrowser } from "../auth/passkey
 import { createAuthClient } from "../auth/session/client";
 import type { Fetcher } from "../auth/session/http";
 import { InvitationChange } from "./invitation-change";
-import { captureCreation, captureRevocation } from "./invitation-intent";
+import { captureBatch, captureCreation, captureRevocation } from "./invitation-intent";
 import { type Invitation, invitationsPath } from "./invitation-records";
 
 const actor = "93000000-0000-4000-8000-000000000001";
@@ -94,6 +94,81 @@ test("Passkey binds the reviewed target through verification and a single creati
     ],
     [invitationsPath, "POST", { ...target, step_up_id: proof }, "no-store"],
   ]);
+});
+
+function batchIntent() {
+  const intent = captureBatch(
+    actor,
+    { email: "", login: "", display: "", reason: "Approved", ttl: "7", unit: "days" },
+    "ab@example.invalid,candidate,First\n\nabc@example.invalid,second,Second",
+  );
+  if (!intent) throw new Error("Expected a valid batch");
+  return intent;
+}
+
+test("one Passkey proof covers the entire batch and reports the original line on a conflict", async () => {
+  const { auth } = await session();
+  const intent = batchIntent();
+  const calls: unknown[] = [];
+  const op = new InvitationChange(
+    intent,
+    async (path, init) => {
+      calls.push([path, JSON.parse(String(init?.body))]);
+      if (path.endsWith("/options")) return Response.json({ flow_id: proof, publicKey });
+      if (path.endsWith("/verify")) return new Response(null, { status: 204 });
+      return Response.json(
+        { error: { code: "invitation_conflict", position: 2 } },
+        { status: 409 },
+      );
+    },
+    () => true,
+    auth,
+    browser,
+  );
+  expect(await op.submit()).toBe("conflict");
+  expect(op.conflictLine).toBe(3);
+  expect(await op.submit()).toBe("alreadySubmitted");
+  const { target } = intent;
+  expect(calls).toEqual([
+    [`${invitationsPath}/step-up/options`, { method: "passkey", target }],
+    [`${invitationsPath}/step-up/verify`, { flow_id: proof, credential: assertion, target }],
+    [`${invitationsPath}/batch`, { target, step_up_id: proof }],
+  ]);
+});
+
+test("batch creation releases only complete, ordered results with independent IDs and tokens", async () => {
+  const { auth } = await session();
+  const first = { invitation, token };
+  const second = {
+    invitation: { ...invitation, id: actor, login_name: "second" },
+    token: "E".repeat(43),
+  };
+  const valid = [first, second];
+  for (const data of [
+    valid,
+    [first],
+    [second, first],
+    [first, { ...second, token }],
+    [first, { ...second, invitation: { ...second.invitation, id } }],
+    null,
+  ]) {
+    let writes = 0;
+    const op = new InvitationChange(
+      batchIntent(),
+      async (path) => {
+        if (path.endsWith("/options")) return Response.json({ step_up_id: proof });
+        writes++;
+        if (!data) throw new TypeError("lost batch response");
+        return Response.json(data, { status: 201 });
+      },
+      () => true,
+      auth,
+      browser,
+    );
+    expect(await op.submit("email_otp")).toEqual(data === valid ? valid : "uncertain");
+    expect(await op.submit()).toBe("alreadySubmitted");
+    expect(writes).toBe(1);
+  }
 });
 
 test("explicit recent OTP revocation binds the exact invitation and never retries conflicts", async () => {

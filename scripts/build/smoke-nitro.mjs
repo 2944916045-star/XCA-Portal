@@ -84,9 +84,11 @@ await withNitro({}, async (request) => {
       await legal.body?.cancel();
       continue;
     }
+    const english = entries.find((entry) => entry.locale === "en");
+    assert.ok(english, `Missing English content for ${path}`);
     const body = await legal.text();
     assert.match(body, new RegExp(`<h1\\b[^>]*>\\s*${heading}`));
-    assert.match(body, /role="note"/);
+    assert.equal(/role="note"/.test(body), english.status === "draft", `Draft notice on ${path}`);
     assert.match(body, /<h2\b/);
   }
   for (const path of [pagePath, probePath]) {
