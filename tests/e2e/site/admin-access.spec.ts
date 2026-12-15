@@ -485,7 +485,7 @@ test.describe("audit time filters", () => {
     if (!baseURL) throw new Error("Missing test origin");
     await installMemberAdmin(context);
     await context.addCookies([{ url: baseURL, name: "xca-locale", value: "zh-CN" }]);
-    await page.clock.setFixedTime(new Date("2026-04-05T12:00:00+08:00"));
+    await page.clock.install({ time: new Date("2026-04-05T12:00:00+08:00") });
     const audit = "**/api/v1/admin/audit*";
     await page.route(audit, (route) => route.fulfill({ json: { events: [], next_cursor: null } }));
     await page.goto("/admin/audit");
