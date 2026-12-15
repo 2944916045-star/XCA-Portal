@@ -6,6 +6,13 @@ test.beforeEach(acknowledgePreview);
 
 const auth = "/api/v1/auth";
 
+test.beforeEach(async ({ page }) => {
+  const preview = page.getByRole("dialog", { name: /^XCA Portal (上线说明|preview)$/i });
+  await page.addLocatorHandler(preview, () =>
+    preview.getByRole("button", { name: /^(OKK|Got it)$/i }).click(),
+  );
+});
+
 test("guest uses the terminal to choose Passkey or explicitly request an email", async ({
   page,
 }) => {
@@ -65,6 +72,47 @@ test("guest uses the terminal to choose Passkey or explicitly request an email",
   await expect.poll(() => emails).toBe(1);
   await expect(field).toBeVisible();
 });
+
+for (const width of [1440, 390]) {
+  test(`terminal login shows inline loading at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.route(`**${auth}/session`, (route) => route.fulfill({ json: { identity: null } }));
+    await page.route(`**${auth}/passkeys/capabilities`, (route) =>
+      route.fulfill({ json: { authentication: true, management: false } }),
+    );
+    const release = Promise.withResolvers<void>();
+    await page.route(`**${auth}/passkeys/authentication/options`, async (route) => {
+      await release.promise;
+      await route.fulfill({ status: 503, json: { error: { code: "service_unavailable" } } });
+    });
+    await page.goto("/#xca-terminal");
+    const command = page.locator("#xca-command-input");
+    await expect(command).toHaveValue("login");
+    await command.press("Enter");
+    await page.getByRole("menuitem", { name: /通行密钥|Passkey/ }).click();
+    const spinner = page.locator(".xca-terminal-prompt__busy");
+    const glyph = spinner.locator("svg");
+    try {
+      await expect(spinner).toBeVisible();
+      await expect(command).toHaveJSProperty("readOnly", true);
+      const inputBox = await command.boundingBox();
+      const spinnerBox = await glyph.boundingBox();
+      if (!inputBox || !spinnerBox) throw new Error("Missing terminal prompt layout");
+      expect(Math.abs(spinnerBox.x - inputBox.x)).toBeLessThan(4);
+      expect(
+        Math.abs(spinnerBox.y + spinnerBox.height / 2 - inputBox.y - inputBox.height / 2),
+      ).toBeLessThan(2);
+      await expect(glyph).toHaveCSS("animation-name", "none");
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await expect(glyph).toHaveCSS("animation-iteration-count", "infinite");
+    } finally {
+      release.resolve();
+    }
+    await expect(spinner).toHaveCount(0);
+    await expect(command).toHaveJSProperty("readOnly", false);
+  });
+}
 
 test("unsupported WebAuthn offers only email and invitation inside the terminal", async ({
   page,
