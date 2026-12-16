@@ -66,7 +66,10 @@ export default defineNuxtConfig({
         compilePortalDocuments(new URL("./content/pages/", import.meta.url)),
     },
   },
-  devServer: { port: 4100 },
+  devServer: {
+    host: "0.0.0.0",
+    port: 4100,
+  },
   // Neoverse-UI CSS is already prefixed; Nuxt Autoprefixer misparses its @supports clause.
   // Neoverse-UI 样式已带前缀；Nuxt 的 Autoprefixer 会误解析其 @supports 子句。
   postcss: { plugins: { autoprefixer: false } },
@@ -75,6 +78,9 @@ export default defineNuxtConfig({
   vite: {
     resolve: {
       dedupe: ["vue"],
+    },
+    server: {
+      ws: { host: "0.0.0.0" },
     },
   },
   // Nuxt 4.7.1 still sets the CSS sourcemap option Vite 8.4 deprecated; move it before Vite reads the config.
