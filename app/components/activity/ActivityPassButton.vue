@@ -33,6 +33,7 @@ async function show() {
   <UiDialog
     v-if="open"
     open
+    class="activity-pass-dialog"
     close-on-backdrop
     :title="t('activity.pass.dialog')"
     @update:open="open = $event"

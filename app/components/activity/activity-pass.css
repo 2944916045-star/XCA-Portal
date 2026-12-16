@@ -246,6 +246,15 @@
   border-block-start: 1px solid var(--neoverse-color-border-subtle);
 }
 
+@media (max-width: 40rem) {
+  .activity-pass-dialog {
+    --neoverse-dialog-padding: var(--neoverse-space-3);
+  }
+  body:has(.activity-pass-dialog[open]) > .xca-document-scrollbar {
+    visibility: hidden;
+  }
+}
+
 @container (max-width: 29rem) {
   .pass-wave {
     opacity: 0.32;
@@ -262,30 +271,43 @@
     inline-size: var(--neoverse-space-8);
     block-size: var(--neoverse-space-5);
   }
-  .pass-holder {
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: var(--neoverse-space-3) var(--neoverse-space-4);
+  .pass-cover h3 {
+    margin-block-start: var(--neoverse-space-5);
+    font-size: clamp(1.125rem, 6.5cqi, 1.375rem);
   }
-  .pass-holder > div {
+  .pass-event {
     display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-    align-items: baseline;
+    text-wrap: balance;
+    row-gap: var(--neoverse-space-2);
   }
-  .pass-holder dd,
-  .pass-evidence time {
-    margin: 0;
+  .pass-holder,
+  .pass-records {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: var(--neoverse-space-4);
+  }
+  .pass-holder {
+    gap: var(--neoverse-space-3);
   }
   .pass-progress,
   .pass-holder dd {
     font-size: var(--neoverse-font-size-sm);
   }
+  .pass-progress {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
   .pass-count {
-    flex: auto;
-    grid-template-columns: 1fr auto;
-    min-inline-size: 6rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .pass-heading {
+    flex-wrap: wrap;
+    row-gap: var(--neoverse-space-1);
+  }
+  .pass-evidence {
+    column-gap: var(--neoverse-space-3);
   }
   .pass-evidence time {
+    margin: 0;
     flex-basis: 100%;
   }
 }

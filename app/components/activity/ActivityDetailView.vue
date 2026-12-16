@@ -6,6 +6,7 @@ import {
   UiDivider,
   UiNotice,
   UiSegmentedControl,
+  UiSelect,
   UiSpinner,
 } from "@neoverse-ui/vue";
 import { computed, onBeforeUnmount, ref } from "vue";
@@ -135,6 +136,9 @@ onBeforeUnmount(() => {
               :options="tabs"
               :aria-label="t('activity.tabOverview')"
             />
+          </div>
+          <div class="activity-detail-picker">
+            <UiSelect v-model="activeTab" :options="tabs" :aria-label="t('activity.viewLabel')" />
           </div>
           <UiCard v-if="activeTab === 'overview'" class="activity-panel" surface="auto">
             <ActivityMarkdown v-if="detail.description_md" :content="detail.description_md" />

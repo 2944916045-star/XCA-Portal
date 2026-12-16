@@ -111,16 +111,14 @@ useActivityViewer(() => {
     </UiDialog>
 
     <UiCard class="activity-panel" surface="auto">
-      <div class="activity-toolbar">
-        <div class="activity-tabs">
-          <UiSegmentedControl
-            v-model="scope"
-            class="site-segmented-control"
-            size="sm"
-            :aria-label="t('activity.scopeLabel')"
-            :options="scopeOptions"
-          />
-        </div>
+      <div class="activity-toolbar activity-switches">
+        <UiSegmentedControl
+          v-model="scope"
+          class="site-segmented-control"
+          size="sm"
+          :aria-label="t('activity.scopeLabel')"
+          :options="scopeOptions"
+        />
         <UiSegmentedControl
           v-model="view"
           class="site-segmented-control"
@@ -134,7 +132,8 @@ useActivityViewer(() => {
           <UiSearchBox
             v-model="draft"
             :placeholder="t('activity.searchPlaceholder')"
-            :aria-label="t('activity.searchPlaceholder')"
+            :aria-label="t('activity.searchLabel')"
+            :title="t('activity.searchLabel')"
             :clear-label="t('adminMembers.clearSearch')"
             @update:model-value="invalidSearch = false"
             @clear="search = ''"

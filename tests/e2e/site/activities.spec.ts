@@ -377,6 +377,26 @@ test("in-person edits hide meeting controls, translate policy choices and drop s
   });
 });
 
+test("phone filters and calendar controls fit without scrolling sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/activities");
+  await expect(page.getByTestId("activity-list-row")).toBeVisible();
+  await expect(page.locator(".xca-document-scrollbar")).toBeHidden();
+  const past = page.getByRole("radio", { name: "历史活动" });
+  await expect(past).toBeInViewport({ ratio: 1 });
+  await past.click();
+  await expect(past).toBeChecked();
+  await page.getByRole("radio", { name: "日历" }).click();
+  const calendar = page.getByTestId("activity-calendar");
+  await calendar.scrollIntoViewIfNeeded();
+  await expect(calendar.getByRole("button", { name: "下个月" })).toBeInViewport({ ratio: 1 });
+  await fits(page);
+
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect(page.locator(".xca-document-scrollbar")).toHaveCSS("visibility", "visible");
+  await expect(past).toBeChecked();
+});
+
 test("a projected QR is decoded locally, verified and only then explicitly submitted", async ({
   page,
   baseURL,
@@ -519,7 +539,9 @@ test("an optional-only Activity Pass fits a narrow dark dialog without zero prog
     completed_count: 0,
     required_count: 0,
     first_checked_in_at: null,
-    checkpoints: [{ ...entry, title: "Welcome desk", status: "revoked", required: false }],
+    checkpoints: [
+      { ...entry, title: "Workshop orientation desk", status: "revoked", required: false },
+    ],
   };
   await page.route(`**/account/activities/${id}/pass`, (route) => route.fulfill({ json: record }));
   await page.goto(`/activities/${slug}`);
@@ -529,6 +551,14 @@ test("an optional-only Activity Pass fits a narrow dark dialog without zero prog
   await expect(card).toContainText("Revoked");
   await expect(card.getByRole("progressbar")).toHaveCount(0);
   await expect(card).not.toContainText("0 / 0");
+  for (const text of ["@member-with-a-long-login-name", "Workshop orientation desk"]) {
+    const lines = await card.getByText(text, { exact: true }).evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length;
+    });
+    expect(lines).toBe(1);
+  }
   await capturePass(card);
 });
 
@@ -639,6 +669,9 @@ test("activity detail explains closed registration and prevents an impossible ca
   await expect(page.getByTestId("activity-detail")).toContainText("活动已结束");
   await expect(page.getByTestId("activity-cancel-reg-btn")).toHaveCount(0);
   await expect(page.getByTestId("activity-enter-pulse")).toHaveCount(0);
+  await page.getByRole("combobox", { name: "展示方式" }).click();
+  await page.getByRole("option", { name: "活动议程" }).click();
+  await expect(page.getByText("暂未配置议程安排。")).toBeVisible();
   await fits(page);
   await page.getByRole("tab", { name: "活动中心", selected: true }).click();
   await expect(page.getByRole("link", { name: title })).toBeVisible();
