@@ -19,11 +19,13 @@ const { t } = useSiteLocale();
     <h2 id="passkey-qa-session">{{ t("passkeyQa.session") }}</h2>
     <AccountReveal
       class="passkey-qa__summary"
+      data-testid="qa-status"
+      :data-status="snapshot.status"
       :loading="snapshot.status === 'checking' || snapshot.status === 'unknown'"
       :label="t('passkeyQa.checking')"
       variant="line"
     >
-      <p class="passkey-qa__status" data-testid="qa-status" :data-status="snapshot.status">
+      <p class="passkey-qa__status">
         <template v-if="snapshot.status === 'authenticated' && snapshot.identity">
           <strong data-testid="qa-identity">{{ snapshot.identity.user }}</strong>
           <UiBadge variant="success">{{ t("passkeyQa.authenticated") }}</UiBadge>

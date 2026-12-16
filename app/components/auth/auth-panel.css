@@ -62,7 +62,7 @@
   border: 0;
   padding: 0;
 }
-.passkey-qa__status[data-status="authenticated"] {
+.passkey-qa__summary[data-status="authenticated"] .passkey-qa__status {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
