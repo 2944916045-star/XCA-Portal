@@ -188,10 +188,12 @@ for (const [locale, copy] of [
     if (baseURL === undefined) throw new Error("A base URL is required to set the locale cookie");
     await context.addCookies([{ name: "xca-locale", value: locale, url: baseURL }]);
     await useBriefEntry(page);
-    await page.clock.install();
+    await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await expect(page.locator(".xca-terminal-hero__subtitle")).not.toHaveClass(/--waiting/);
-    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 250);
+    // Jump once before sampling so a busy runner cannot overtake the pause target.
+    // 采样前一次跳到预设时刻，避免运行器繁忙时错过暂停时间。
+    await page.clock.pauseAt(new Date("2026-01-01T01:00:00Z"));
 
     const subtitle = page.locator(".xca-terminal-subtitle");
     const visible = subtitle.locator(".xca-typewriter__letter--visible");
