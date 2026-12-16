@@ -8,8 +8,9 @@ import {
   UiSpinner,
   UiTable,
 } from "@neoverse-ui/vue";
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { getAdminActivity, listAdminActivities } from "~/features/activity/api";
+import { useActivityCategories } from "~/features/activity/categories";
 import {
   type ActivityDetail,
   type ActivitySummary,
@@ -24,12 +25,17 @@ import ActivityManagePanel from "./ActivityManagePanel.vue";
 import "./activity.css";
 
 const { locale, t } = useSiteLocale();
+const { categoryNames } = useActivityCategories();
 const admin = useAdmin();
 const loading = ref(true);
 const error = ref<MessageKey>();
 const items = ref<ActivitySummary[]>([]);
 const selected = ref<ActivityDetail>();
-const editorOpen = ref(false);
+const editing = ref(false);
+const creation = useActivityCreation();
+const creating = computed(
+  () => creation.value?.owner === admin.actor.value && admin.can("activity.manage"),
+);
 let sequence = 0;
 
 async function loadList() {
@@ -55,13 +61,22 @@ async function selectActivity(id: string) {
   else error.value = activityErrorKey(res.code);
 }
 
+function createActivity() {
+  beginActivityCreation(creation, admin.actor.value);
+}
+
+function closeEditor() {
+  if (creating.value) creation.value = undefined;
+  editing.value = false;
+}
+
 function saved(detail: ActivityDetail) {
-  editorOpen.value = false;
+  editing.value = false;
   selected.value = detail;
 }
 
 watch(admin.actor, () => {
-  editorOpen.value = false;
+  editing.value = false;
   items.value = [];
   void loadList();
 });
@@ -88,7 +103,7 @@ onMounted(loadList);
           v-if="!selected && admin.can('activity.manage')"
           :disabled="loading"
           data-testid="admin-act-create"
-          @click="editorOpen = true"
+          @click="createActivity"
           >{{
             t("activity.admin.create")
           }}</UiButton
@@ -104,7 +119,7 @@ onMounted(loadList);
       :actor-id="admin.actor.value"
       :refreshing="loading"
       @refresh="selectActivity(selected.id)"
-      @edit="editorOpen = true"
+      @edit="editing = true"
     />
     <UiCard v-else-if="!loading && items.length" class="admin-panel" surface="auto">
       <UiTable class="admin-table">
@@ -121,6 +136,7 @@ onMounted(loadList);
             <td>
               <strong>{{ item.title }}</strong>
               <div class="activity-muted">{{ item.slug }}</div>
+              <div class="activity-muted">{{ categoryNames(item.categories) }}</div>
             </td>
             <td>
               <UiBadge :variant="statusBadgeVariant(item.status)">{{
@@ -148,10 +164,10 @@ onMounted(loadList);
     </UiCard>
     <UiEmptyState v-else-if="!loading && !error" :title="t('activity.empty')" />
     <ActivityFormDialog
-      v-if="editorOpen"
+      v-if="creating || editing"
       :editing="selected"
       :actor-id="admin.actor.value"
-      @close="editorOpen = false"
+      @close="closeEditor"
       @saved="saved"
     />
   </section>

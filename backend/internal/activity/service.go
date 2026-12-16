@@ -77,6 +77,28 @@ func (s *Service) admitPulse(ctx context.Context, token string, spec pulseAttemp
 	return rules, 0, nil
 }
 
+func (s *Service) ListCategories(ctx context.Context) ([]ActivityCategoryPreset, error) {
+	var items []ActivityCategoryPreset
+	err := s.authz.RunOptionalRead(ctx, "", func(tx authorization.ActivityPublicTx) error {
+		var err error
+		items, err = tx.ListCategories()
+		return err
+	})
+	return items, mapAuthzErr(err)
+}
+
+func (s *Service) SaveCategory(ctx context.Context, token, code string, in ActivityCategoryInput) (ActivityCategoryPreset, error) {
+	var preset ActivityCategoryPreset
+	err := s.authz.RunActivityWrite(ctx, token, authorization.ActivityWriteSpec{
+		Permission: authorization.ActivityManage,
+	}, func(tx authorization.ActivityAdminWriteTx) error {
+		var err error
+		preset, err = tx.SaveCategory(code, in)
+		return err
+	})
+	return preset, mapAuthzErr(err)
+}
+
 func (s *Service) ListPublic(ctx context.Context, token string, f PublicFilter) ([]ActivitySummary, error) {
 	if f.Limit <= 0 {
 		f.Limit = 50
@@ -327,6 +349,22 @@ func (s *Service) UpsertCheckpoint(ctx context.Context, token, activityID, check
 		return err
 	})
 	return cp, mapAuthzErr(err)
+}
+
+func (s *Service) DeleteCheckpoint(ctx context.Context, token, activityID, checkpointID string) error {
+	aid, ok := domain.CanonicalUUID(activityID)
+	cid, cok := domain.CanonicalUUID(checkpointID)
+	if !ok || !cok {
+		return ErrInvalid
+	}
+	err := s.authz.RunActivityWrite(ctx, token, authorization.ActivityWriteSpec{
+		Permission:     authorization.ActivityManage,
+		AllowOrganizer: true,
+		ActivityID:     aid,
+	}, func(tx authorization.ActivityAdminWriteTx) error {
+		return tx.DeleteCheckpoint(aid, cid)
+	})
+	return mapAuthzErr(err)
 }
 
 func (s *Service) Register(ctx context.Context, token, activityID string) (Registration, error) {

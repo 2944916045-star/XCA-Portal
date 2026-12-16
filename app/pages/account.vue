@@ -29,6 +29,7 @@ const section = computed(() =>
 const permissions = usePermissions(() =>
   status.value === "ready" ? (info.value?.account.id ?? "") : "",
 );
+guardActivityCreation(permissions);
 const can = (permission: Permission) => permissions.can(permission, { type: "global" });
 useSeoMeta({
   title: () =>

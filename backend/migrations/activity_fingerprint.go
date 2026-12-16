@@ -24,12 +24,60 @@ const activityStructureFingerprint = `WITH objects AS (
 ), recorder AS (
 	SELECT f.* FROM pg_catalog.pg_proc f JOIN pg_catalog.pg_namespace n ON n.oid = f.pronamespace
 	WHERE n.nspname = $1 AND f.proname = 'activity_audit_record_change' AND f.pronargs = 0
+), triggers AS (
+	SELECT o.relname, t.tgname, t.tgtype, t.tgfoid FROM objects o JOIN pg_catalog.pg_trigger t ON t.tgrelid = o.oid
+	WHERE NOT t.tgisinternal AND t.tgenabled IN ('O','A')
+), columns_found AS (
+	SELECT o.relname, a.attname, a.atttypid, a.attnotnull FROM objects o JOIN pg_catalog.pg_attribute a ON a.attrelid=o.oid
+	WHERE a.attnum > 0 AND NOT a.attisdropped AND o.relname IN ('activities','activity_categories','activity_audit_events')
 )
 SELECT CASE WHEN NOT $2 THEN
 	NOT EXISTS (SELECT FROM tables_found)
 	AND NOT EXISTS (SELECT FROM recorder)
 ELSE
 	(SELECT count(*) = 10 FROM tables_found)
+	AND EXISTS (SELECT FROM columns_found WHERE relname='activity_audit_events' AND attname='activity_id' AND attnotnull <> $4)
+	AND EXISTS (SELECT FROM checks WHERE relname='activity_audit_events' AND conname='activity_audit_events_operation_check'
+		AND (strpos(definition, 'activity.category.created') > 0) = $4
+		AND (strpos(definition, 'activity.category.updated') > 0) = $4
+		AND (strpos(definition, 'activity.checkpoint.deleted') > 0) = $5)
+	AND CASE WHEN NOT $4 THEN
+		NOT EXISTS (SELECT FROM objects WHERE relname='activity_categories')
+		AND NOT EXISTS (SELECT FROM columns_found WHERE relname='activities' AND attname='categories')
+		AND EXISTS (SELECT FROM columns_found WHERE relname='activities' AND attname='category' AND attnotnull)
+	ELSE
+		NOT EXISTS (SELECT FROM columns_found WHERE relname='activities' AND attname='category')
+		AND EXISTS (SELECT FROM columns_found WHERE relname='activities' AND attname='categories'
+			AND atttypid='pg_catalog.text[]'::regtype AND attnotnull)
+		AND (SELECT count(*)=3 FROM columns_found WHERE relname='activity_categories' AND attname IN ('code','name_zh','name_en')
+			AND atttypid='pg_catalog.text'::regtype AND attnotnull)
+		AND (SELECT count(*)=5 FROM checks WHERE (relname,conname) IN (
+			('activities','activities_categories_check'), ('activity_audit_events','activity_audit_events_category_check'),
+			('activity_categories','activity_categories_code_check'), ('activity_categories','activity_categories_name_zh_check'),
+			('activity_categories','activity_categories_name_en_check')))
+		AND (SELECT count(*)=2 FROM objects idx JOIN pg_catalog.pg_index i ON i.indexrelid=idx.oid
+			WHERE i.indisunique AND i.indisvalid AND i.indpred IS NULL
+			AND idx.relname IN ('activity_categories_name_zh_unique','activity_categories_name_en_unique'))
+		AND EXISTS (SELECT FROM objects idx JOIN pg_catalog.pg_index i ON i.indexrelid=idx.oid
+			WHERE idx.relname='activities_categories_gin' AND i.indisvalid)
+		AND (SELECT count(*)=4 FROM triggers WHERE (relname,tgname,tgtype) IN (
+			('activities','activities_validate_categories',23), ('activity_categories','activity_categories_no_truncate',34),
+			('activity_categories','activity_categories_preserve_identity',27), ('activity_categories','activity_categories_audit_change',21))
+			AND tgfoid=pg_catalog.to_regprocedure(format('%I.%I()', $1,
+				CASE WHEN tgname='activity_categories_no_truncate' THEN 'audit_reject_change' ELSE tgname END)))
+	END
+	AND CASE WHEN NOT $5 THEN
+		NOT EXISTS (SELECT FROM triggers WHERE tgname='audit_activity_checkpoint_delete')
+	ELSE
+		EXISTS (SELECT FROM triggers WHERE relname='activity_checkpoints' AND tgname='audit_activity_checkpoint_delete'
+			AND tgtype=9 AND tgfoid=pg_catalog.to_regprocedure(format('%I.activity_audit_checkpoint_delete()', $1)))
+	END
+	AND (SELECT count(*) = (CASE WHEN $5 THEN 2 WHEN $4 THEN 1 ELSE 0 END)
+		FROM pg_catalog.pg_proc f JOIN pg_catalog.pg_namespace n ON n.oid=f.pronamespace
+		WHERE n.nspname=$1 AND f.proname IN ('activity_categories_audit_change','activity_audit_checkpoint_delete')
+		AND f.pronargs=0 AND f.prosecdef AND format('search_path=%I, pg_temp', $1) = ANY(f.proconfig)
+		AND NOT EXISTS (SELECT FROM pg_catalog.aclexplode(coalesce(f.proacl, pg_catalog.acldefault('f', f.proowner))) a
+			WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))
 	AND (SELECT count(*) = 2 AND bool_and(k.convalidated
 			AND k.conname = concat(o.relname, '_rotation_seconds_check')
 			AND translate(pg_catalog.pg_get_expr(k.conbin, k.conrelid), '()', '') =
@@ -150,11 +198,11 @@ func CheckActivitySchema(ctx context.Context, pool *pgxpool.Pool) error {
 		return errors.New("cannot inspect current database schema for D6 activity verification")
 	}
 	var compatible bool
-	if err := pool.QueryRow(ctx, activityStructureFingerprint, schema, true, true).Scan(&compatible); err != nil {
+	if err := pool.QueryRow(ctx, activityStructureFingerprint, schema, true, true, true, true).Scan(&compatible); err != nil {
 		return errors.New("cannot verify D6 activity database schema; run migrate up before starting the API")
 	}
 	if !compatible {
-		return errors.New("database schema does not match activity migration 000013; back up the database and run migrate up before starting the API")
+		return errors.New("database schema does not match activity migration 000015; back up the database and run migrate up before starting the API")
 	}
 	return nil
 }

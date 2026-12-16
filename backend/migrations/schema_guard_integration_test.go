@@ -99,7 +99,10 @@ func TestSquashedAccountMigrationRejectsIncompatibleRecordedSchemas(t *testing.T
 		{"unsafe class default", "ALTER TABLE account_profiles ALTER COLUMN class_name SET DEFAULT 'unknown'", "without the expected activity rotation and account profile schema", 13, 13, true},
 		{"missing profile education check", "ALTER TABLE account_profiles DROP CONSTRAINT account_profiles_education_check", "without the expected activity rotation and account profile schema", 13, 13, true},
 		{"mixed profile code purpose", "ALTER TABLE email_challenges DROP CONSTRAINT email_challenges_profile_purpose, ADD CONSTRAINT email_challenges_profile_purpose CHECK (profile_request IS NULL OR octet_length(profile_request) = 32)", "without the expected activity rotation and account profile schema", 13, 13, true},
-		{"future 000014", "UPDATE schema_migrations SET version = 14", "no migration found for version 14", 13, 14, true},
+		{"mislabelled 000014", "UPDATE schema_migrations SET version = 14", "without the expected activity category schema", 13, 14, true},
+		{"missing category validation", "ALTER TABLE activities DISABLE TRIGGER activities_validate_categories", "without the expected activity category schema", 14, 14, true},
+		{"missing checkpoint deletion audit", "ALTER TABLE activity_checkpoints DISABLE TRIGGER audit_activity_checkpoint_delete", "without the expected checkpoint deletion schema", 15, 15, true},
+		{"future 000016", "UPDATE schema_migrations SET version = 16", "no migration found for version 16", 15, 16, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

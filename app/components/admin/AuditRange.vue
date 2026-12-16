@@ -5,6 +5,7 @@ import AuditClock from "~/components/admin/AuditClock.vue";
 import { useSiteLocale } from "~/composables/useSiteLocale";
 import { timeFields } from "~/features/admin/audit";
 
+const props = defineProps<{ labels?: { from: string; to: string }; required?: boolean }>();
 const from = defineModel<string>("from", { required: true });
 const to = defineModel<string>("to", { required: true });
 const models = { from, to };
@@ -15,7 +16,8 @@ const bounds = computed(() =>
     const date = models[field].value.slice(0, 10);
     const time = models[field].value.slice(11);
     const invalid = !!date && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time);
-    return { field, label: t(`adminAudit.${field}`), date, time, invalid };
+    const label = props.labels?.[field] ?? t(`adminAudit.${field}`);
+    return { field, label, date, time, invalid };
   }),
 );
 watch(
@@ -27,7 +29,12 @@ watch(
 
 <template>
   <div class="admin-toolbar audit-range">
-    <UiField v-for="{ field, label, date, time, invalid } in bounds" :key="field" :label="label">
+    <UiField
+      v-for="{ field, label, date, time, invalid } in bounds"
+      :key="field"
+      :label="label"
+      :required="required"
+    >
       <div class="audit-bound">
         <UiDatePicker
           :model-value="date || null"

@@ -1,5 +1,5 @@
 import type { MessageKey } from "~/i18n";
-import type { ActivityDetail, ActivityInput } from "./types";
+import { type ActivityDetail, type ActivityInput, MAX_ACTIVITY_CATEGORIES } from "./types";
 
 function localTime(date: Date) {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -11,7 +11,7 @@ export type ActivityDraft = Pick<
   | "slug"
   | "title"
   | "summary"
-  | "category"
+  | "categories"
   | "organizer_label"
   | "featured"
   | "starts_at"
@@ -32,7 +32,7 @@ export function activityDraft(edit?: ActivityDetail): ActivityDraft {
     slug: edit?.slug ?? "",
     title: edit?.title ?? "",
     summary: edit?.summary ?? "",
-    category: edit?.category ?? "tech_talk",
+    categories: edit?.categories.slice() ?? ["tech_talk"],
     organizer_label: edit?.organizer_label ?? "",
     featured: edit?.featured ?? false,
     starts_at: localTime(start),
@@ -67,9 +67,19 @@ export function activityPayload(
   }
   const title = form.title.trim();
   if (!title) return { error: "activity.editor.missingTitle" };
+  const { categories } = form;
+  if (
+    !categories.length ||
+    categories.length > MAX_ACTIVITY_CATEGORIES ||
+    new Set(categories).size !== categories.length
+  ) {
+    return { error: "activity.category.selection" };
+  }
   const start = new Date(form.starts_at);
   const end = new Date(form.ends_at);
-  if (!(end > start)) return { error: "activity.editor.invalidDates" };
+  if (!(end > start) || localTime(start) !== form.starts_at || localTime(end) !== form.ends_at) {
+    return { error: "activity.editor.invalidDates" };
+  }
   const capacity = form.capacity.trim() ? Number(form.capacity) : null;
   if (capacity !== null) {
     if (!Number.isInteger(capacity) || capacity < 1 || capacity > 10000) {

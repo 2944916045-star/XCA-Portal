@@ -2022,6 +2022,97 @@ paths:
           $ref: "#/components/responses/TooLarge"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /api/v1/activity-categories:
+    get:
+      operationId: listActivityCategories
+      summary: List bilingual activity category presets in display order
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/OptionalOrigin"
+      responses:
+        "200":
+          description: Public activity category directory.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [categories]
+                properties:
+                  categories:
+                    type: array
+                    items: { $ref: "#/components/schemas/ActivityCategoryPreset" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "403": { $ref: "#/components/responses/InvalidOrigin" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activity-categories:
+    post:
+      operationId: createActivityCategory
+      summary: Create a global category preset with a stable code (activity.manage)
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityCategoryInput" }
+      responses:
+        "201":
+          description: Created category preset.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityCategoryPreset" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "409": { $ref: "#/components/responses/ActivityError" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/InvalidRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/admin/activity-categories/{code}:
+    put:
+      operationId: updateActivityCategory
+      summary: Rename a global category without changing its code (activity.manage)
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - $ref: "#/components/parameters/Origin"
+        - name: code
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/ActivityCategory" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivityCategoryInput" }
+      responses:
+        "200":
+          description: Updated category preset.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ActivityCategoryPreset" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "409": { $ref: "#/components/responses/ActivityError" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/InvalidRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/activities:
     get:
       operationId: listPublicActivities
@@ -2035,6 +2126,7 @@ paths:
           schema: { type: string, enum: [upcoming, ongoing, past, all] }
         - name: category
           in: query
+          description: Match activities that include this category code at any position.
           schema: { $ref: "#/components/schemas/ActivityCategory" }
         - name: q
           in: query
@@ -2311,6 +2403,7 @@ paths:
           schema: { $ref: "#/components/schemas/ActivityStatus" }
         - name: category
           in: query
+          description: Match activities that include this category code at any position.
           schema: { $ref: "#/components/schemas/ActivityCategory" }
         - name: q
           in: query
@@ -2636,11 +2729,14 @@ paths:
         "400": { $ref: "#/components/responses/InvalidRequest" }
         "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
         "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "409": { $ref: "#/components/responses/ActivityError" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/admin/activities/{id}/checkpoints/{checkpointId}:
     put:
       operationId: updateActivityCheckpoint
       summary: Update a Pulse checkpoint configuration
+      description: Once any check-in session or attendance exists, only rotation_seconds can change.
       security:
         - sessionCookie: []
       parameters:
@@ -2669,6 +2765,33 @@ paths:
         "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
         "403": { $ref: "#/components/responses/AdminForbidden" }
         "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "409": { $ref: "#/components/responses/ActivityError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    delete:
+      operationId: deleteActivityCheckpoint
+      summary: Delete an unused checkpoint while keeping at least one checkpoint
+      description: An activity administrator or its organizer can delete a checkpoint unless the activity is cancelled or archived. Closed sessions and revoked attendance also prevent deletion.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/ExpectedUser"
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: checkpointId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Checkpoint deleted.
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/AccountAuthenticationRequired" }
+        "403": { $ref: "#/components/responses/AdminForbidden" }
+        "404": { $ref: "#/components/responses/ActivityNotFound" }
+        "409": { $ref: "#/components/responses/ActivityError" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /api/v1/admin/activities/{id}/registrations:
     get:
@@ -4408,7 +4531,31 @@ components:
               enum: [service_unavailable]
     ActivityCategory:
       type: string
-      enum: [tech_talk, workshop, competition, club_meeting, joint_event, other]
+      description: Stable code from the public activity category directory.
+      pattern: "^[a-z][a-z0-9_]{0,47}$"
+    ActivityCategories:
+      type: array
+      description: Category codes in the order selected for this activity.
+      minItems: 1
+      maxItems: 12
+      uniqueItems: true
+      items: { $ref: "#/components/schemas/ActivityCategory" }
+    ActivityCategoryInput:
+      type: object
+      additionalProperties: false
+      description: Both names are trimmed and must be unique within their language, ignoring case.
+      required: [name_zh, name_en]
+      properties:
+        name_zh: { type: string, minLength: 1, maxLength: 48 }
+        name_en: { type: string, minLength: 1, maxLength: 48 }
+    ActivityCategoryPreset:
+      type: object
+      additionalProperties: false
+      required: [code, name_zh, name_en]
+      properties:
+        code: { $ref: "#/components/schemas/ActivityCategory" }
+        name_zh: { type: string, minLength: 1, maxLength: 48 }
+        name_en: { type: string, minLength: 1, maxLength: 48 }
     ActivityFormat:
       type: string
       enum: [offline, online, hybrid]
@@ -4510,6 +4657,9 @@ components:
         closes_at: { type: [string, "null"], format: date-time }
         late_after: { type: [string, "null"], format: date-time }
         session_status: { type: [string, "null"], enum: [open, paused, closed, null] }
+        has_history:
+          type: boolean
+          description: Present when an admin detail includes a checkpoint with any session or attendance history.
     ActivityCheckpointInput:
       type: object
       additionalProperties: false
@@ -4593,8 +4743,11 @@ components:
         status: { $ref: "#/components/schemas/RegistrationStatus" }
         reason: { type: string, minLength: 1, maxLength: 240 }
     ActivitySummary:
+      allOf:
+        - $ref: "#/components/schemas/ActivitySummaryFields"
+      unevaluatedProperties: false
+    ActivitySummaryFields:
       type: object
-      additionalProperties: false
       required:
         [
           id,
@@ -4602,7 +4755,7 @@ components:
           title,
           summary,
           cover_url,
-          category,
+          categories,
           department_slug,
           organizer_label,
           format,
@@ -4632,7 +4785,7 @@ components:
         title: { type: string }
         summary: { type: string }
         cover_url: { type: [string, "null"] }
-        category: { $ref: "#/components/schemas/ActivityCategory" }
+        categories: { $ref: "#/components/schemas/ActivityCategories" }
         department_slug: { type: [string, "null"] }
         organizer_label: { type: string }
         format: { $ref: "#/components/schemas/ActivityFormat" }
@@ -4665,8 +4818,9 @@ components:
           type: array
           items: { $ref: "#/components/schemas/ActivitySummary" }
     ActivityDetail:
+      unevaluatedProperties: false
       allOf:
-        - $ref: "#/components/schemas/ActivitySummary"
+        - $ref: "#/components/schemas/ActivitySummaryFields"
         - type: object
           required:
             [
@@ -4719,16 +4873,19 @@ components:
                 - type: "null"
             my_checkpoints: { type: array, items: { $ref: "#/components/schemas/CheckpointMark" } }
     ActivityInput:
+      allOf:
+        - $ref: "#/components/schemas/ActivityInputFields"
+      unevaluatedProperties: false
+    ActivityInputFields:
       type: object
-      additionalProperties: false
-      required: [slug, title, category, format, starts_at, ends_at, visibility, eligibility]
+      required: [slug, title, categories, format, starts_at, ends_at, visibility, eligibility]
       properties:
         slug: { type: string }
         title: { type: string }
         summary: { type: string }
         description_md: { type: string }
         cover_url: { type: [string, "null"] }
-        category: { $ref: "#/components/schemas/ActivityCategory" }
+        categories: { $ref: "#/components/schemas/ActivityCategories" }
         department_slug: { type: [string, "null"] }
         organizer_label: { type: string }
         speakers: { type: array, items: { $ref: "#/components/schemas/ActivitySpeaker" } }
@@ -4749,8 +4906,9 @@ components:
         resources: { type: array, items: { $ref: "#/components/schemas/ActivityResourceLink" } }
         recap_md: { type: string }
     ActivityUpdateInput:
+      unevaluatedProperties: false
       allOf:
-        - $ref: "#/components/schemas/ActivityInput"
+        - $ref: "#/components/schemas/ActivityInputFields"
         - type: object
           required: [version]
           properties:
@@ -4942,7 +5100,7 @@ components:
           activity_slug,
           activity_title,
           activity_status,
-          category,
+          categories,
           location,
           starts_at,
           ends_at,
@@ -4959,7 +5117,7 @@ components:
         activity_slug: { type: string }
         activity_title: { type: string }
         activity_status: { $ref: "#/components/schemas/ActivityStatus" }
-        category: { $ref: "#/components/schemas/ActivityCategory" }
+        categories: { $ref: "#/components/schemas/ActivityCategories" }
         location: { type: string }
         starts_at: { type: string, format: date-time }
         ends_at: { type: string, format: date-time }
@@ -4999,7 +5157,7 @@ components:
           activity_slug,
           activity_title,
           activity_status,
-          category,
+          categories,
           location,
           starts_at,
           ends_at,
@@ -5026,7 +5184,7 @@ components:
         activity_slug: { type: string }
         activity_title: { type: string }
         activity_status: { $ref: "#/components/schemas/ActivityStatus" }
-        category: { $ref: "#/components/schemas/ActivityCategory" }
+        categories: { $ref: "#/components/schemas/ActivityCategories" }
         location: { type: string }
         starts_at: { type: string, format: date-time }
         ends_at: { type: string, format: date-time }
@@ -5115,7 +5273,7 @@ components:
           activity_id,
           activity_slug,
           activity_title,
-          category,
+          categories,
           location,
           starts_at,
           ends_at,
@@ -5134,7 +5292,7 @@ components:
         activity_id: { type: string, format: uuid }
         activity_slug: { type: string }
         activity_title: { type: string }
-        category: { $ref: "#/components/schemas/ActivityCategory" }
+        categories: { $ref: "#/components/schemas/ActivityCategories" }
         location: { type: string }
         starts_at: { type: string, format: date-time }
         ends_at: { type: string, format: date-time }
@@ -5156,7 +5314,7 @@ components:
           activity_id,
           activity_slug,
           activity_title,
-          category,
+          categories,
           location,
           format,
           starts_at,
@@ -5175,7 +5333,7 @@ components:
         activity_id: { type: string, format: uuid }
         activity_slug: { type: string }
         activity_title: { type: string }
-        category: { $ref: "#/components/schemas/ActivityCategory" }
+        categories: { $ref: "#/components/schemas/ActivityCategories" }
         location: { type: string }
         format: { $ref: "#/components/schemas/ActivityFormat" }
         starts_at: { type: string, format: date-time }
@@ -5227,7 +5385,7 @@ components:
         operation: { type: string }
         actor_source: { type: string, enum: [web, system] }
         actor_id: { type: [string, "null"], format: uuid }
-        activity_id: { type: string, format: uuid }
+        activity_id: { type: [string, "null"], format: uuid }
         target_type: { type: string }
         target_id: { type: [string, "null"], format: uuid }
         target_user_id: { type: [string, "null"], format: uuid }
@@ -5264,6 +5422,8 @@ components:
                   activity_full,
                   registration_closed,
                   already_checked_in,
+                  checkpoint_has_history,
+                  last_checkpoint,
                   activity_conflict,
                   invalid_or_expired_challenge,
                   passkey_required,

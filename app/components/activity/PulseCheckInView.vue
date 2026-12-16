@@ -17,6 +17,7 @@ import {
   runActivityStepUp,
   submitPulseCheckIn,
 } from "~/features/activity/api";
+import { useActivityCategories } from "~/features/activity/categories";
 import { checkInBlock, parsePulseQR } from "~/features/activity/participation";
 import {
   type ActivityPass,
@@ -33,6 +34,7 @@ import "./activity.css";
 type Challenge = { qr_token: string } | { code: string };
 const props = defineProps<{ slug: string; checkpoint?: string }>();
 const { locale, t } = useSiteLocale();
+const { categoryNames } = useActivityCategories();
 const loading = ref(true);
 const submitting = ref(false);
 const codeInput = ref("");
@@ -201,6 +203,7 @@ onBeforeUnmount(() => {
         </div>
         <h2>{{ context.activity_title }}</h2>
         <div class="activity-meta">
+          <span>{{ categoryNames(context.categories) }}</span>
           <span>{{ formatDateRange(context.starts_at, context.ends_at, locale) }}</span>
           <span v-if="context.location">{{ context.location }}</span>
         </div>

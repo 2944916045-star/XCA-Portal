@@ -12,6 +12,7 @@ import (
 // ActivityPublicTx exposes strictly read-only public and optional-auth activity queries.
 // ActivityPublicTx 仅暴露公开及可选登录态下的受限活动只读操作。
 type ActivityPublicTx interface {
+	ListCategories() ([]domain.ActivityCategoryPreset, error)
 	ListPublic(f domain.PublicFilter) ([]domain.ActivitySummary, error)
 	GetPublicBySlug(slug string) (domain.ActivityDetail, error)
 	ResolveScanContext(pulseKey []byte, slug, checkpointID, qrToken, code string) (domain.PulseScanContext, bool, error)
@@ -54,6 +55,7 @@ type ActivityAdminReadTx interface {
 // High-risk operations enforce target-bound step-up verification directly inside the handle boundary.
 // ActivityAdminWriteTx 暴露受本次核验权限、活动资源与目标账户约束的管理端写入操作，高风险操作在句柄边界内强制校验目标绑定二次认证。
 type ActivityAdminWriteTx interface {
+	SaveCategory(code string, in domain.ActivityCategoryInput) (domain.ActivityCategoryPreset, error)
 	CreateActivity(in domain.ActivityInput) (domain.ActivityDetail, error)
 	UpdateActivity(activityID string, expectedVersion int64, in domain.ActivityInput) (domain.ActivityDetail, error)
 	PublishActivity(activityID string, expectedVersion int64) (domain.ActivityDetail, error)
@@ -63,6 +65,7 @@ type ActivityAdminWriteTx interface {
 	AddOrganizer(activityID, targetUserID, reason, proof string) (domain.Organizer, error)
 	RevokeOrganizer(activityID, targetUserID, reason, proof string) error
 	UpsertCheckpoint(activityID, checkpointID string, in domain.CheckpointInput) (domain.Checkpoint, error)
+	DeleteCheckpoint(activityID, checkpointID string) error
 	AdjustRegistration(activityID, targetUserID, targetStatus, reason string) (domain.AdminRegistration, error)
 	OpenPulseSession(pulseKey []byte, publicOrigin, activityID, checkpointID string) (domain.PulseSession, error)
 	TransitionPulseSession(pulseKey []byte, publicOrigin, activityID, checkpointID, action string) (domain.PulseSession, error)
@@ -79,6 +82,16 @@ type activityMemberRead struct{ lease *activityLease }
 type activityMemberWrite struct{ lease *activityLease }
 type activityAdminRead struct{ lease *activityLease }
 type activityAdminWrite struct{ lease *activityLease }
+
+func (h activityPublicRead) ListCategories() ([]domain.ActivityCategoryPreset, error) {
+	var out []domain.ActivityCategoryPreset
+	err := h.lease.runPublic(func(ctx context.Context, tx pgx.Tx, _ domain.Viewer, _ *string) error {
+		var err error
+		out, err = activitysql.ListCategories(ctx, tx)
+		return err
+	})
+	return out, err
+}
 
 func (h activityPublicRead) ListPublic(f domain.PublicFilter) ([]domain.ActivitySummary, error) {
 	var out []domain.ActivitySummary
@@ -244,6 +257,22 @@ func (h activityAdminRead) ListAudit(activityID, operation string, limit int) (d
 	return out, err
 }
 
+func (h activityAdminWrite) SaveCategory(code string, in domain.ActivityCategoryInput) (domain.ActivityCategoryPreset, error) {
+	var out domain.ActivityCategoryPreset
+	err := h.lease.runAdmin(true, true, ActivityManage, "", "", func(ctx context.Context, tx pgx.Tx, _ ActivityPrincipal) error {
+		if code != "" && !domain.ValidCategory(code) {
+			return domain.ErrInvalid
+		}
+		if err := in.Validate(); err != nil {
+			return err
+		}
+		var err error
+		out, err = activitysql.SaveCategory(ctx, tx, code, in)
+		return err
+	})
+	return out, err
+}
+
 func (h activityAdminWrite) CreateActivity(in domain.ActivityInput) (domain.ActivityDetail, error) {
 	var out domain.ActivityDetail
 	err := h.lease.runAdmin(true, true, ActivityManage, "", "", func(ctx context.Context, tx pgx.Tx, p ActivityPrincipal) error {
@@ -357,6 +386,12 @@ func (h activityAdminWrite) UpsertCheckpoint(activityID, checkpointID string, in
 		return err
 	})
 	return out, err
+}
+
+func (h activityAdminWrite) DeleteCheckpoint(activityID, checkpointID string) error {
+	return h.lease.runAdmin(true, false, ActivityManage, activityID, "", func(ctx context.Context, tx pgx.Tx, _ ActivityPrincipal) error {
+		return activitysql.DeleteCheckpoint(ctx, tx, activityID, checkpointID)
+	})
 }
 
 func (h activityAdminWrite) AdjustRegistration(activityID, targetUserID, targetStatus, reason string) (domain.AdminRegistration, error) {

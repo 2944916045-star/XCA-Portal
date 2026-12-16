@@ -856,6 +856,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/activity-categories": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List bilingual activity category presets in display order */
+    get: operations["listActivityCategories"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activity-categories": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Create a global category preset with a stable code (activity.manage) */
+    post: operations["createActivityCategory"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activity-categories/{code}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Rename a global category without changing its code (activity.manage) */
+    put: operations["updateActivityCategory"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/activities": {
     parameters: {
       query?: never;
@@ -1207,10 +1258,17 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    /** Update a Pulse checkpoint configuration */
+    /**
+     * Update a Pulse checkpoint configuration
+     * @description Once any check-in session or attendance exists, only rotation_seconds can change.
+     */
     put: operations["updateActivityCheckpoint"];
     post?: never;
-    delete?: never;
+    /**
+     * Delete an unused checkpoint while keeping at least one checkpoint
+     * @description An activity administrator or its organizer can delete a checkpoint unless the activity is cancelled or archived. Closed sessions and revoked attendance also prevent deletion.
+     */
+    delete: operations["deleteActivityCheckpoint"];
     options?: never;
     head?: never;
     patch?: never;
@@ -2239,14 +2297,20 @@ export interface components {
         code: "service_unavailable";
       };
     };
-    /** @enum {string} */
-    ActivityCategory:
-      | "tech_talk"
-      | "workshop"
-      | "competition"
-      | "club_meeting"
-      | "joint_event"
-      | "other";
+    /** @description Stable code from the public activity category directory. */
+    ActivityCategory: string;
+    /** @description Category codes in the order selected for this activity. */
+    ActivityCategories: components["schemas"]["ActivityCategory"][];
+    /** @description Both names are trimmed and must be unique within their language, ignoring case. */
+    ActivityCategoryInput: {
+      name_zh: string;
+      name_en: string;
+    };
+    ActivityCategoryPreset: {
+      code: components["schemas"]["ActivityCategory"];
+      name_zh: string;
+      name_en: string;
+    };
     /** @enum {string} */
     ActivityFormat: "offline" | "online" | "hybrid";
     /** @enum {string} */
@@ -2314,6 +2378,8 @@ export interface components {
       late_after: string | null;
       /** @enum {string|null} */
       session_status: "open" | "paused" | "closed" | null;
+      /** @description Present when an admin detail includes a checkpoint with any session or attendance history. */
+      has_history?: boolean;
     };
     ActivityCheckpointInput: {
       kind: components["schemas"]["CheckpointKind"];
@@ -2376,14 +2442,15 @@ export interface components {
       status: components["schemas"]["RegistrationStatus"];
       reason: string;
     };
-    ActivitySummary: {
+    ActivitySummary: components["schemas"]["ActivitySummaryFields"];
+    ActivitySummaryFields: {
       /** Format: uuid */
       id: string;
       slug: string;
       title: string;
       summary: string;
       cover_url: string | null;
-      category: components["schemas"]["ActivityCategory"];
+      categories: components["schemas"]["ActivityCategories"];
       department_slug: string | null;
       organizer_label: string;
       format: components["schemas"]["ActivityFormat"];
@@ -2415,7 +2482,7 @@ export interface components {
     ActivitySummaryList: {
       activities: components["schemas"]["ActivitySummary"][];
     };
-    ActivityDetail: components["schemas"]["ActivitySummary"] & {
+    ActivityDetail: components["schemas"]["ActivitySummaryFields"] & {
       description_md: string;
       speakers: components["schemas"]["ActivitySpeaker"][];
       online_url: string | null;
@@ -2447,13 +2514,14 @@ export interface components {
       my_registration: components["schemas"]["ActivityRegistration"] | null;
       my_checkpoints: components["schemas"]["CheckpointMark"][];
     };
-    ActivityInput: {
+    ActivityInput: components["schemas"]["ActivityInputFields"];
+    ActivityInputFields: {
       slug: string;
       title: string;
       summary?: string;
       description_md?: string;
       cover_url?: string | null;
-      category: components["schemas"]["ActivityCategory"];
+      categories: components["schemas"]["ActivityCategories"];
       department_slug?: string | null;
       organizer_label?: string;
       speakers?: components["schemas"]["ActivitySpeaker"][];
@@ -2478,7 +2546,7 @@ export interface components {
       resources?: components["schemas"]["ActivityResourceLink"][];
       recap_md?: string;
     };
-    ActivityUpdateInput: components["schemas"]["ActivityInput"] & {
+    ActivityUpdateInput: components["schemas"]["ActivityInputFields"] & {
       version: number;
     };
     ActivityVersionRequest: {
@@ -2597,7 +2665,7 @@ export interface components {
       activity_slug: string;
       activity_title: string;
       activity_status: components["schemas"]["ActivityStatus"];
-      category: components["schemas"]["ActivityCategory"];
+      categories: components["schemas"]["ActivityCategories"];
       location: string;
       /** Format: date-time */
       starts_at: string;
@@ -2631,7 +2699,7 @@ export interface components {
       activity_slug: string;
       activity_title: string;
       activity_status: components["schemas"]["ActivityStatus"];
-      category: components["schemas"]["ActivityCategory"];
+      categories: components["schemas"]["ActivityCategories"];
       location: string;
       /** Format: date-time */
       starts_at: string;
@@ -2712,7 +2780,7 @@ export interface components {
       activity_id: string;
       activity_slug: string;
       activity_title: string;
-      category: components["schemas"]["ActivityCategory"];
+      categories: components["schemas"]["ActivityCategories"];
       location: string;
       /** Format: date-time */
       starts_at: string;
@@ -2736,7 +2804,7 @@ export interface components {
       activity_id: string;
       activity_slug: string;
       activity_title: string;
-      category: components["schemas"]["ActivityCategory"];
+      categories: components["schemas"]["ActivityCategories"];
       location: string;
       format: components["schemas"]["ActivityFormat"];
       /** Format: date-time */
@@ -2775,7 +2843,7 @@ export interface components {
       /** Format: uuid */
       actor_id: string | null;
       /** Format: uuid */
-      activity_id: string;
+      activity_id: string | null;
       target_type: string;
       /** Format: uuid */
       target_id: string | null;
@@ -2802,6 +2870,8 @@ export interface components {
           | "activity_full"
           | "registration_closed"
           | "already_checked_in"
+          | "checkpoint_has_history"
+          | "last_checkpoint"
           | "activity_conflict"
           | "invalid_or_expired_challenge"
           | "passkey_required"
@@ -4890,10 +4960,120 @@ export interface operations {
       503: components["responses"]["Unavailable"];
     };
   };
+  listActivityCategories: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description If supplied, must occur once and exactly match PUBLIC_ORIGIN. */
+        Origin?: components["parameters"]["OptionalOrigin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Public activity category directory. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            categories: components["schemas"]["ActivityCategoryPreset"][];
+          };
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      403: components["responses"]["InvalidOrigin"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  createActivityCategory: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityCategoryInput"];
+      };
+    };
+    responses: {
+      /** @description Created category preset. */
+      201: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityCategoryPreset"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      409: components["responses"]["ActivityError"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["InvalidRequest"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  updateActivityCategory: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path: {
+        code: components["schemas"]["ActivityCategory"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityCategoryInput"];
+      };
+    };
+    responses: {
+      /** @description Updated category preset. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityCategoryPreset"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["ActivityNotFound"];
+      409: components["responses"]["ActivityError"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["InvalidRequest"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
   listPublicActivities: {
     parameters: {
       query?: {
         scope?: "upcoming" | "ongoing" | "past" | "all";
+        /** @description Match activities that include this category code at any position. */
         category?: components["schemas"]["ActivityCategory"];
         q?: string;
         featured?: boolean;
@@ -5219,6 +5399,7 @@ export interface operations {
     parameters: {
       query?: {
         status?: components["schemas"]["ActivityStatus"];
+        /** @description Match activities that include this category code at any position. */
         category?: components["schemas"]["ActivityCategory"];
         q?: string;
         limit?: number;
@@ -5615,6 +5796,8 @@ export interface operations {
       400: components["responses"]["InvalidRequest"];
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["ActivityNotFound"];
+      409: components["responses"]["ActivityError"];
       503: components["responses"]["Unavailable"];
     };
   };
@@ -5651,6 +5834,38 @@ export interface operations {
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["AdminForbidden"];
       404: components["responses"]["ActivityNotFound"];
+      409: components["responses"]["ActivityError"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  deleteActivityCheckpoint: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+        checkpointId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Checkpoint deleted. */
+      204: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["ActivityNotFound"];
+      409: components["responses"]["ActivityError"];
       503: components["responses"]["Unavailable"];
     };
   };

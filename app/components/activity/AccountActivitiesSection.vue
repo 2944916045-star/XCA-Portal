@@ -11,6 +11,7 @@ import {
 import { onMounted, ref, watch } from "vue";
 import { NuxtLink } from "#components";
 import { getMyPassport } from "~/features/activity/api";
+import { useActivityCategories } from "~/features/activity/categories";
 import { activityErrorKey, formatDateRange, type PassportSummary } from "~/features/activity/types";
 import type { MessageKey } from "~/i18n";
 import ActivityPassButton from "./ActivityPassButton.vue";
@@ -18,6 +19,7 @@ import "./activity.css";
 
 const props = defineProps<{ userId: string }>();
 const { locale, t } = useSiteLocale();
+const { categoryNames } = useActivityCategories();
 const error = ref<MessageKey>();
 const passport = ref<PassportSummary>();
 let sequence = 0;
@@ -92,7 +94,7 @@ onMounted(load);
         <div class="activity-toolbar">
           <div class="activity-heading">
             <div class="activity-meta">
-              <span>{{ t(`activity.category.${item.category}`) }}</span>
+              <span>{{ categoryNames(item.categories) }}</span>
               <span v-if="item.registration_status">{{
                 registrationLabel(item.registration_status)
               }}</span>

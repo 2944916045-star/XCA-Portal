@@ -474,9 +474,9 @@ func LookupProjectionDisplay(ctx context.Context, tx pgx.Tx, pulseKey []byte, pu
 
 func LoadPulseDisplay(ctx context.Context, tx pgx.Tx, pulseKey []byte, publicOrigin, aid, cid string) (domain.PulseDisplayState, error) {
 	var out domain.PulseDisplayState
-	if err := tx.QueryRow(ctx, `SELECT id::text, slug, title, status, category, location, starts_at, ends_at, statement_timestamp()
+	if err := tx.QueryRow(ctx, `SELECT id::text, slug, title, status, categories, location, starts_at, ends_at, statement_timestamp()
 		FROM activities WHERE id = $1`, aid).Scan(
-		&out.ActivityID, &out.ActivitySlug, &out.ActivityTitle, &out.ActivityStatus, &out.Category,
+		&out.ActivityID, &out.ActivitySlug, &out.ActivityTitle, &out.ActivityStatus, &out.Categories,
 		&out.Location, &out.StartsAt, &out.EndsAt, &out.ServerNow); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return out, domain.ErrNotFound
@@ -540,9 +540,9 @@ func LoadPulseDisplay(ctx context.Context, tx pgx.Tx, pulseKey []byte, publicOri
 func ResolveScanContext(ctx context.Context, tx pgx.Tx, pulseKey []byte, viewer domain.Viewer, userID *string, slug, checkpointID, qrToken, code string) (domain.PulseScanContext, bool, error) {
 	var out domain.PulseScanContext
 	var visibility, eligibility string
-	if err := tx.QueryRow(ctx, `SELECT id::text, slug, title, status, category, location, starts_at, ends_at, visibility, eligibility, statement_timestamp()
+	if err := tx.QueryRow(ctx, `SELECT id::text, slug, title, status, categories, location, starts_at, ends_at, visibility, eligibility, statement_timestamp()
 		FROM activities WHERE slug = $1`, slug).Scan(
-		&out.ActivityID, &out.ActivitySlug, &out.ActivityTitle, &out.ActivityStatus, &out.Category,
+		&out.ActivityID, &out.ActivitySlug, &out.ActivityTitle, &out.ActivityStatus, &out.Categories,
 		&out.Location, &out.StartsAt, &out.EndsAt, &visibility, &eligibility, &out.ServerNow); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return out, qrToken != "" || code != "", domain.ErrNotFound

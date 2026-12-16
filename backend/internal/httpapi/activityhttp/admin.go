@@ -259,8 +259,17 @@ func (h *handler) serveAdminItemSubresource(w http.ResponseWriter, r *http.Reque
 		err := h.service.RevokeOrganizer(r.Context(), token, activityID, itemID, req.Reason, req.StepUpID)
 		respond(w, http.StatusNoContent, nil, err)
 	case "checkpoints":
+		if itemID == "" {
+			writeErr(w, activity.ErrInvalid)
+			return
+		}
+		if r.Method == http.MethodDelete {
+			err := h.service.DeleteCheckpoint(r.Context(), token, activityID, itemID)
+			respond(w, http.StatusNoContent, nil, err)
+			return
+		}
 		if r.Method != http.MethodPut {
-			w.Header().Set("Allow", "PUT")
+			w.Header().Set("Allow", "PUT, DELETE")
 			transport.WriteError(w, http.StatusMethodNotAllowed, "invalid_request")
 			return
 		}

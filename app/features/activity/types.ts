@@ -3,6 +3,8 @@ import type { components } from "../../../backend/api/openapi.generated";
 type Schemas = components["schemas"];
 
 export type ActivityCategory = Schemas["ActivityCategory"];
+export type ActivityCategoryInput = Schemas["ActivityCategoryInput"];
+export type ActivityCategoryPreset = Schemas["ActivityCategoryPreset"];
 export type ActivityFormat = Schemas["ActivityFormat"];
 export type ActivityVisibility = Schemas["ActivityVisibility"];
 export type ActivityEligibility = Schemas["ActivityEligibility"];
@@ -18,6 +20,15 @@ export type ActivityInput = Schemas["ActivityInput"];
 export type ActivityUpdateInput = Schemas["ActivityUpdateInput"];
 export type ActivityCheckpoint = Schemas["ActivityCheckpoint"];
 export type ActivityCheckpointInput = Schemas["ActivityCheckpointInput"];
+export type CheckpointSettings = Pick<
+  ActivityCheckpoint,
+  "kind" | "title" | "required_for_completion" | "require_passkey" | "rotation_seconds"
+>;
+
+export function checkpointHasHistory(checkpoint: ActivityCheckpoint) {
+  return checkpoint.has_history || !!checkpoint.session_status;
+}
+
 export type CheckpointMark = Schemas["CheckpointMark"];
 export type ActivityOrganizer = Schemas["ActivityOrganizer"];
 export type ActivityRegistration = Schemas["ActivityRegistration"];
@@ -36,14 +47,7 @@ export type ActivityAuditEvent = Schemas["ActivityAuditEvent"];
 export type ActivityStepUpPurpose = Schemas["ActivityStepUpRequest"]["purpose"];
 export type ActivityStepUpTarget = Schemas["ActivityStepUpTarget"];
 
-export const ACTIVITY_CATEGORIES: readonly ActivityCategory[] = [
-  "tech_talk",
-  "workshop",
-  "competition",
-  "club_meeting",
-  "joint_event",
-  "other",
-];
+export const MAX_ACTIVITY_CATEGORIES = 12;
 
 export const ACTIVITY_FORMATS: readonly ActivityFormat[] = ["offline", "online", "hybrid"];
 
@@ -71,6 +75,8 @@ export const ACTIVITY_ERROR_KEYS = {
   registration_closed: "activity.error.registration_closed",
   activity_full: "activity.error.activity_full",
   already_checked_in: "activity.error.already_checked_in",
+  checkpoint_has_history: "activity.error.checkpoint_has_history",
+  last_checkpoint: "activity.error.last_checkpoint",
   invalid_or_expired_challenge: "activity.error.invalid_or_expired_challenge",
   passkey_required: "activity.error.passkey_required",
   version_conflict: "activity.error.version_conflict",
@@ -110,6 +116,8 @@ export function activityErrorKey(code: string | undefined, action?: ConflictActi
   if (code === "activity_conflict" && action) return `activity.conflict.${action}` as const;
   if (code === "not_eligible" && action === "org_add") return "activity.admin.organizerIneligible";
   if (code === "not_eligible" && action === "roster") return "activity.admin.participantIneligible";
+  if (code === "activity_not_found" && action === "checkpoint")
+    return "activity.admin.checkpointNotFound";
   if (code === "activity_not_found" && action === "org_add") return "activity.admin.userNotFound";
   if (code === "activity_not_found" && action === "org_revoke")
     return "activity.conflict.org_revoke";

@@ -2,6 +2,7 @@
 import { UiButton, UiCard, UiNotice, UiProgress, UiSpinner } from "@neoverse-ui/vue";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { getPublicActivity, getPulseDisplay } from "~/features/activity/api";
+import { useActivityCategories } from "~/features/activity/categories";
 import type { PulseDisplayState } from "~/features/activity/types";
 import PulseCountdownRing from "./PulseCountdownRing.vue";
 import PulseQRCode from "./PulseQRCode.vue";
@@ -9,6 +10,7 @@ import "./activity.css";
 
 const props = defineProps<{ slug: string }>();
 const { t } = useSiteLocale();
+const { categoryNames } = useActivityCategories();
 const route = useRoute();
 const checkpoint = typeof route.query.checkpoint === "string" ? route.query.checkpoint : undefined;
 
@@ -143,6 +145,7 @@ onBeforeUnmount(() => {
         <div class="activity-heading">
           <span class="activity-accent">{{ t("activity.projection.title") }}</span>
           <h1>{{ state.activity_title }}</h1>
+          <span class="activity-muted">{{ categoryNames(state.categories) }}</span>
           <strong>{{ state.checkpoint_title }}</strong>
         </div>
 

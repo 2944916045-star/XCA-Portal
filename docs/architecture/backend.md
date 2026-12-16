@@ -117,7 +117,7 @@ Compose 固定镜像版本和摘要，数据库使用独立持久卷，两个服
 
 `migrations/` 使用 `golang-migrate` 的 PostgreSQL 驱动，迁移版本和中断状态保存在数据库中。发布步骤在新进程接收流量前运行 `go run ./cmd/migrate up`，API 进程不会自动执行迁移。并发迁移依赖数据库锁。迁移失败后检查备份、数据库结构和版本状态，再由受控管理员修复；不能用强制重置版本掩盖中断。失败输出在固定提示后附带底层原因，例如 `no migration found for version 3` 表示数据库记录的版本已不存在于 `migrations/`；连接串与密码在输出前被替换，不打印凭据。
 
-v12 升级前须核对旧角色管理员分配与有效全局管理员。`go run ./cmd/migrate down --confirm` 只回退一个版本，可能删除当前迁移中的数据表。v9 回退条件见 [OIDC 运维](oidc-operations.md)。v11、v12 的历史邀请与授权限制见 [邀请预设升级检查](backend-deployment.md#邀请预设升级检查)。v13 同时调整签到换码间隔、学籍资料与验证码用途，见[升级和回退限制](backend-deployment.md#个人资料升级检查)。生产数据恢复依赖事先验证的备份，不依赖破坏性回退。
+v12 升级前须核对旧角色管理员分配与有效全局管理员。`go run ./cmd/migrate down --confirm` 只回退一个版本，可能删除当前迁移中的数据表。v9 回退条件见 [OIDC 运维](oidc-operations.md)。v11、v12 的历史邀请与授权限制见 [邀请预设升级检查](backend-deployment.md#邀请预设升级检查)。v13 同时调整签到换码间隔、学籍资料与验证码用途，见[升级和回退限制](backend-deployment.md#个人资料升级检查)。v14、v15 的多分类和节点删除审计限制见[活动升级检查](activities.md#运维与回退交接)。生产数据恢复依赖事先验证的备份，不依赖破坏性回退。
 
 邀请命令读取同一份进程环境。CLI 创建的邀请仅激活普通门户账户，不能预先审批成员资格。`xcactl revoke` 不能撤销任何带角色的邀请，须由全局管理员在 Web 撤销。生产环境的所有操作额外要求 `--allow-production`，数据库访问权限和命令执行环境由部署方控制。
 

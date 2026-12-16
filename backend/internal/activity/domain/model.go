@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -80,6 +81,8 @@ var (
 	ErrChallengeInvalid   = errors.New("invalid_or_expired_challenge")
 	ErrPasskeyRequired    = errors.New("passkey_required")
 	ErrAlreadyCheckedIn   = errors.New("already_checked_in")
+	ErrCheckpointHistory  = errors.New("checkpoint_has_history")
+	ErrLastCheckpoint     = errors.New("last_checkpoint")
 	ErrRateLimited        = errors.New("rate_limited")
 	ErrProjectionExpired  = errors.New("projection_expired")
 	ErrProjectionRevoked  = errors.New("projection_revoked")
@@ -87,8 +90,19 @@ var (
 
 var (
 	slugPattern       = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+	categoryPattern   = regexp.MustCompile(`^[a-z][a-z0-9_]{0,47}$`)
 	staticCoverRegexp = regexp.MustCompile(`^/(activities|brand)/[A-Za-z0-9._/-]+$`)
 )
+
+type ActivityCategoryInput struct {
+	NameZH string `json:"name_zh"`
+	NameEN string `json:"name_en"`
+}
+
+type ActivityCategoryPreset struct {
+	Code string `json:"code"`
+	ActivityCategoryInput
+}
 
 type Speaker struct {
 	Name string `json:"name"`
@@ -115,7 +129,7 @@ type ActivitySummary struct {
 	Title                string     `json:"title"`
 	Summary              string     `json:"summary"`
 	CoverURL             *string    `json:"cover_url"`
-	Category             string     `json:"category"`
+	Categories           []string   `json:"categories"`
 	DepartmentSlug       *string    `json:"department_slug"`
 	OrganizerLabel       string     `json:"organizer_label"`
 	Format               string     `json:"format"`
@@ -203,6 +217,7 @@ type Checkpoint struct {
 	ClosesAt              *time.Time `json:"closes_at"`
 	LateAfter             *time.Time `json:"late_after"`
 	SessionStatus         *string    `json:"session_status"`
+	HasHistory            bool       `json:"has_history,omitempty"`
 }
 
 type CheckpointInput struct {
@@ -227,7 +242,7 @@ type ActivityInput struct {
 	Summary              string         `json:"summary"`
 	DescriptionMD        string         `json:"description_md"`
 	CoverURL             *string        `json:"cover_url"`
-	Category             string         `json:"category"`
+	Categories           []string       `json:"categories"`
 	DepartmentSlug       *string        `json:"department_slug"`
 	OrganizerLabel       string         `json:"organizer_label"`
 	Speakers             []Speaker      `json:"speakers"`
@@ -294,7 +309,7 @@ type AuditEvent struct {
 	Operation     string    `json:"operation"`
 	ActorSource   string    `json:"actor_source"`
 	ActorID       *string   `json:"actor_id"`
-	ActivityID    string    `json:"activity_id"`
+	ActivityID    *string   `json:"activity_id"`
 	TargetType    string    `json:"target_type"`
 	TargetID      *string   `json:"target_id"`
 	TargetUserID  *string   `json:"target_user_id"`
@@ -361,7 +376,7 @@ type PulseDisplayState struct {
 	ActivitySlug    string              `json:"activity_slug"`
 	ActivityTitle   string              `json:"activity_title"`
 	ActivityStatus  string              `json:"activity_status"`
-	Category        string              `json:"category"`
+	Categories      []string            `json:"categories"`
 	Location        string              `json:"location"`
 	StartsAt        time.Time           `json:"starts_at"`
 	EndsAt          time.Time           `json:"ends_at"`
@@ -380,7 +395,7 @@ type PulseScanContext struct {
 	ActivitySlug         string     `json:"activity_slug"`
 	ActivityTitle        string     `json:"activity_title"`
 	ActivityStatus       string     `json:"activity_status"`
-	Category             string     `json:"category"`
+	Categories           []string   `json:"categories"`
 	Location             string     `json:"location"`
 	StartsAt             time.Time  `json:"starts_at"`
 	EndsAt               time.Time  `json:"ends_at"`
@@ -415,7 +430,7 @@ type ActivityPass struct {
 	ActivityID         string           `json:"activity_id"`
 	ActivitySlug       string           `json:"activity_slug"`
 	ActivityTitle      string           `json:"activity_title"`
-	Category           string           `json:"category"`
+	Categories         []string         `json:"categories"`
 	Location           string           `json:"location"`
 	StartsAt           time.Time        `json:"starts_at"`
 	EndsAt             time.Time        `json:"ends_at"`
@@ -435,7 +450,7 @@ type PassportItem struct {
 	ActivityID         string           `json:"activity_id"`
 	ActivitySlug       string           `json:"activity_slug"`
 	ActivityTitle      string           `json:"activity_title"`
-	Category           string           `json:"category"`
+	Categories         []string         `json:"categories"`
 	Location           string           `json:"location"`
 	Format             string           `json:"format"`
 	StartsAt           time.Time        `json:"starts_at"`
@@ -580,12 +595,28 @@ func ValidCoverURL(raw *string) bool {
 }
 
 func ValidCategory(c string) bool {
-	switch c {
-	case CategoryTechTalk, CategoryWorkshop, CategoryCompetition, CategoryClubMeeting, CategoryJointEvent, CategoryOther:
-		return true
-	default:
+	return categoryPattern.MatchString(c)
+}
+
+func validCategories(codes []string) bool {
+	if len(codes) < 1 || len(codes) > 12 {
 		return false
 	}
+	for i, code := range codes {
+		if !ValidCategory(code) || slices.Contains(codes[:i], code) {
+			return false
+		}
+	}
+	return true
+}
+
+func (in *ActivityCategoryInput) Validate() error {
+	in.NameZH = strings.TrimSpace(in.NameZH)
+	in.NameEN = strings.TrimSpace(in.NameEN)
+	if !validSingleLine(in.NameZH, 1, 48) || !validSingleLine(in.NameEN, 1, 48) {
+		return ErrInvalid
+	}
+	return nil
 }
 
 func ValidFormat(f string) bool {
@@ -639,7 +670,7 @@ func ValidateInput(in *ActivityInput, requireSlug bool) error {
 	if !ValidCoverURL(in.CoverURL) {
 		return ErrInvalid
 	}
-	if !ValidCategory(in.Category) || !ValidFormat(in.Format) || !ValidVisibility(in.Visibility) || !ValidEligibility(in.Eligibility) {
+	if !validCategories(in.Categories) || !ValidFormat(in.Format) || !ValidVisibility(in.Visibility) || !ValidEligibility(in.Eligibility) {
 		return ErrInvalid
 	}
 	if in.OnlineAccessPolicy == "" {

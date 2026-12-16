@@ -14,11 +14,8 @@ import {
 import { computed, ref, watch } from "vue";
 import { NuxtLink } from "#components";
 import { listPublicActivities } from "~/features/activity/api";
-import {
-  ACTIVITY_CATEGORIES,
-  type ActivitySummary,
-  formatDateRange,
-} from "~/features/activity/types";
+import { useActivityCategories } from "~/features/activity/categories";
+import { type ActivitySummary, formatDateRange } from "~/features/activity/types";
 import { useActivityViewer } from "~/features/activity/viewer";
 import ActivityCalendar from "./ActivityCalendar.vue";
 import PulseScanner from "./PulseScanner.vue";
@@ -48,9 +45,10 @@ const viewOptions = computed(() => [
   { value: "timeline", label: t("activity.view.timeline") },
   { value: "calendar", label: t("activity.view.calendar") },
 ]);
+const directory = useActivityCategories();
 const categoryOptions = computed(() => [
   { value: "", label: t("activity.category.all") },
-  ...ACTIVITY_CATEGORIES.map((value) => ({ value, label: t(`activity.category.${value}`) })),
+  ...directory.options.value,
 ]);
 const sortOptions = computed(() => [
   { value: "starts_asc", label: t("activity.sortAsc") },
@@ -146,10 +144,17 @@ useActivityViewer(() => {
         <UiSelect
           v-model="category"
           :options="categoryOptions"
+          :disabled="directory.loading.value || directory.unavailable.value"
           :aria-label="t('activity.admin.category')"
         />
         <UiSelect v-model="sort" :options="sortOptions" :aria-label="t('activity.sortLabel')" />
       </form>
+      <div v-if="directory.unavailable.value" class="activity-inline-actions">
+        <UiNotice variant="warning" role="status">{{
+          t("activity.category.unavailable")
+        }}</UiNotice>
+        <UiButton variant="secondary" @click="directory.reload">{{ t("activity.retry") }}</UiButton>
+      </div>
       <UiNotice v-if="invalidSearch" role="alert" variant="warning">{{
         t("activity.searchTooLong")
       }}</UiNotice>
@@ -189,7 +194,7 @@ useActivityViewer(() => {
                 t("activity.featured")
               }}</strong
             >
-            <span>{{ t(`activity.category.${item.category}`) }}</span>
+            <span>{{ directory.categoryNames(item.categories) }}</span>
             <span>{{ t(`activity.format.${item.format}`) }}</span>
             <strong v-if="item.status !== 'published'">{{
               t(`activity.status.${item.status}`)

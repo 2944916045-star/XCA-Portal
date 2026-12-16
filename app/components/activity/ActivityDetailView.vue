@@ -15,6 +15,7 @@ import {
   getPublicActivity,
   registerForActivity,
 } from "~/features/activity/api";
+import { useActivityCategories } from "~/features/activity/categories";
 import { type ActivityDetail, activityErrorKey, formatDateRange } from "~/features/activity/types";
 import { useActivityViewer } from "~/features/activity/viewer";
 import type { MessageKey } from "~/i18n";
@@ -24,6 +25,7 @@ import "./activity.css";
 
 const props = defineProps<{ slug: string }>();
 const { locale, t } = useSiteLocale();
+const { categoryNames } = useActivityCategories();
 const loading = ref(true);
 const failure = ref<MessageKey>();
 const detail = ref<ActivityDetail>();
@@ -100,7 +102,7 @@ onBeforeUnmount(() => {
     <template v-else-if="detail">
       <header class="activity-hero">
         <div class="activity-meta">
-          <strong class="activity-accent">{{ t(`activity.category.${detail.category}`) }}</strong>
+          <strong class="activity-accent">{{ categoryNames(detail.categories) }}</strong>
           <span>{{ t(`activity.format.${detail.format}`) }}</span>
           <span>{{ t(`activity.visibility.${detail.visibility}`) }}</span>
           <strong v-if="detail.status !== 'published'">{{
