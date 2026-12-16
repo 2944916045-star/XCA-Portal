@@ -246,6 +246,39 @@ test("foreground checks keep the verified view without extending expiry or maski
   controller.dispose();
 });
 
+test("a late focus response cannot restore invitations after the locked check sees another account", async () => {
+  const focus = Promise.withResolvers<Response>();
+  const started = Promise.withResolvers<void>();
+  let next = async () => session(firstId);
+  const auth = createAuthClient({ fetch: () => next() });
+  await auth.getSession();
+  const controller = new PermissionController(
+    auth,
+    () => firstId,
+    async () => ({ status: "ready", value: member }),
+  );
+  controller.start();
+  try {
+    await controller.refresh();
+    expect(controller.can("invitation.create", global)).toBe(true);
+    next = () => {
+      started.resolve();
+      return focus.promise;
+    };
+    const background = controller.foreground();
+    await started.promise;
+    next = async () => session(secondId);
+    const checked = await auth.coordinateSensitive(() => auth.getSession());
+    expect(checked).toMatchObject({ ok: true, value: { ok: true, value: { user_id: secondId } } });
+    focus.resolve(session(firstId));
+    await background;
+    expect(auth.getSnapshot().identity?.user_id).toBe(secondId);
+    expect(controller.can("invitation.create", global)).toBe(false);
+  } finally {
+    controller.dispose();
+  }
+});
+
 test("a pending local sign-out removes grants before the logout response", async () => {
   const logout = Promise.withResolvers<Response>();
   const entered = Promise.withResolvers<void>();
