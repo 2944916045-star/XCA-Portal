@@ -131,6 +131,23 @@ it("maps documented errors and retains identity on service failure", async () =>
   expect(client.getSnapshot().status).toBe("guest");
 });
 
+it("recognizes pending setup at sign-in and clears it on authoritative refresh", async () => {
+  const pending = { ...identity, profile_setup_required: true };
+  const responses = [
+    json({ identity: pending }),
+    json({ identity }),
+    json({ identity: { ...identity, profile_setup_required: "false" } }),
+  ];
+  const client = createAuthClient({ fetch: async () => nextResponse(responses) });
+  expect(await client.verifyCode({ flow_id: "flow", code: "012345" })).toEqual({
+    ok: true,
+    value: pending,
+  });
+  await client.refreshIdentityAfterProfileUpdate();
+  expect(client.getSnapshot().identity).toEqual(identity);
+  expect(await client.getSession()).toEqual({ ok: false, code: "service_unavailable" });
+});
+
 it("accepts display names up to 128 Unicode code points", async () => {
   const label = String.fromCodePoint(0x20bb7).repeat(128);
   const responses = [

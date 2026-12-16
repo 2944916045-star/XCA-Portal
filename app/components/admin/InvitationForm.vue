@@ -82,11 +82,11 @@ const canReview = computed(
         !!values.value.ttl &&
         (mode.value === "batch"
           ? batch.value.valid
-          : !!(values.value.email && values.value.login && values.value.display))),
+          : !!values.value.email && !problems.value.length)),
 );
 watch([mode, list, draft], () => emit("edit"), { deep: true, flush: "sync" });
 function invalid(key: (typeof fields)[number] | "ttl" | "reason") {
-  return draft.value[key].length > 0 && !values.value[key];
+  return draft.value[key].length > 0 && values.value[key] === undefined;
 }
 function review() {
   if (!canReview.value || props.reviewing) return;
@@ -137,6 +137,7 @@ function review() {
       </div>
     </dl>
     <template v-else>
+      <p class="invitation-note">{{ t("adminInvitations.identityHint") }}</p>
       <InvitationIdentity
         v-if="mode === 'single'"
         :recipient="single"

@@ -475,7 +475,7 @@ export interface paths {
     get: operations["getCurrentProfile"];
     /**
      * Replace all editable fields of the signed-in user’s profile
-     * @description The existing session determines the user. Requires the exact browser Origin and a single JSON object with all profile fields and the last read version. Changing college, major, class or login email requires flow_id and code for the current address. Changing login email additionally requires new_email, new_flow_id and new_code. Both codes must be requested for the same new address, session and profile version. A stale version is rejected without changes.
+     * @description The existing session determines the user. Requires the exact browser Origin and a single JSON object with all profile fields and the last read version. Profile updates require a username, college, major, entry year and class but no email code. While profile_setup_required is true, members must also supply their real name to complete setup. A username cannot be reserved by another account or an active invitation. The real name is private to the account and does not become a session or OIDC label. To change the login email, keep those fields unchanged and supply new_email, flow_id and code for the current address, and new_flow_id and new_code for the new address. Both codes must be requested for the same new address, session and profile version. A stale version is rejected without changes.
      */
     put: operations["replaceCurrentProfile"];
     post?: never;
@@ -495,8 +495,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Request a code for a signed-in user's profile changes
-     * @description Use target current for the current login address. To change email, include the same new_email in both requests, one for target current and one for target new. These codes cannot establish sessions or authorize other types of operation. Ineligible new addresses receive the same response without delivery.
+     * Request a code to change the signed-in user's login email
+     * @description Include the same new_email in both requests, one for target current and one for target new. The new address must differ from the current address. These codes cannot establish sessions or authorize other types of operation. Ineligible new addresses receive the same response without delivery.
      */
     post: operations["requestAccountProfileCode"];
     delete?: never;
@@ -1470,11 +1470,15 @@ export interface components {
     };
     /** @description Trimmed reason without control characters, email addresses, codes or credentials. */
     InvitationReason: string;
+    /** @description Optional initial username. A random username is assigned when omitted or blank. */
+    InvitationUsername: string;
+    /** @description Optional public label, not a real name. Defaults to the initial username. */
+    InvitationDisplayName: string;
     InvitationCreateTarget: {
       /** Format: email */
       email: string;
-      login_name: string;
-      display_name: string;
+      login_name?: components["schemas"]["InvitationUsername"];
+      display_name?: components["schemas"]["InvitationDisplayName"];
       account_type?: components["schemas"]["InvitationAccountType"];
       department_slugs?: components["schemas"]["InvitationDepartments"];
       role_preset?: components["schemas"]["InvitationRolePreset"];
@@ -1486,8 +1490,8 @@ export interface components {
     InvitationCreateRequest: {
       /** Format: email */
       email: string;
-      login_name: string;
-      display_name: string;
+      login_name?: components["schemas"]["InvitationUsername"];
+      display_name?: components["schemas"]["InvitationDisplayName"];
       account_type?: components["schemas"]["InvitationAccountType"];
       department_slugs?: components["schemas"]["InvitationDepartments"];
       role_preset?: components["schemas"]["InvitationRolePreset"];
@@ -1500,8 +1504,8 @@ export interface components {
     InvitationRecipient: {
       /** Format: email */
       email: string;
-      login_name: string;
-      display_name: string;
+      login_name?: components["schemas"]["InvitationUsername"];
+      display_name?: components["schemas"]["InvitationDisplayName"];
       account_type?: components["schemas"]["InvitationAccountType"];
       department_slugs?: components["schemas"]["InvitationDepartments"];
       role_preset?: components["schemas"]["InvitationRolePreset"];
@@ -1930,7 +1934,6 @@ export interface components {
     CurrentAccount: {
       /** Format: uuid */
       id: string;
-      login_name: string;
       status: components["schemas"]["AccountStatus"];
       /** @enum {string} */
       authentication_method: "email_otp" | "passkey" | "unknown";
@@ -1941,19 +1944,20 @@ export interface components {
       version: components["schemas"]["AccountProfileVersion"];
       /** @enum {string} */
       target: "current" | "new";
-      new_email?: components["schemas"]["AccountEmail"];
+      new_email: components["schemas"]["AccountEmail"];
     };
     /** Format: email */
     AccountEmail: string;
     AccountProfileInput: {
-      display_name: string;
+      login_name: string;
+      real_name: string;
       bio: string;
       avatar_style: components["schemas"]["AccountAvatarStyle"];
-      /** @description Exact college name from the academic directory, or empty together with major. */
+      /** @description Required college from the academic directory. Email-only changes keep the stored value. */
       college: string;
-      /** @description Exact program name offered by the selected college, or empty together with college. */
+      /** @description Required program offered by the selected college. Email-only changes keep the stored value. */
       major: string;
-      /** @description Empty or YYYY级N班 with entry year from 2015 and class number 1 to 4. Each year opens on October 1 at 00:00 UTC+08:00. Legacy text can only be kept unchanged. */
+      /** @description Required as YYYY级N班 with entry year from 2015 and class number 1 to 4. Each year opens on October 1 at 00:00 UTC+08:00. An email-only change keeps the stored value unchanged, including an empty or legacy value. */
       class_name: string;
       version: components["schemas"]["AccountProfileVersion"];
       flow_id?: components["schemas"]["FlowId"];
@@ -1967,7 +1971,8 @@ export interface components {
     /** @enum {string} */
     AccountAvatarStyle: "default" | "ocean" | "forest" | "amber" | "slate";
     AccountProfile: {
-      display_name: string;
+      login_name: string;
+      real_name: string;
       bio: string;
       avatar_style: components["schemas"]["AccountAvatarStyle"];
       college: string;
@@ -2213,8 +2218,10 @@ export interface components {
       user_id: string;
       /** @description Unique login name for display; not an immutable subject identifier. */
       user: string;
-      /** @description Display name. */
+      /** @description Public account label, not the private real name. */
       label: string;
+      /** @description True only for a newly activated member with an unfinished profile and active membership. */
+      profile_setup_required?: boolean;
     };
     Session: {
       identity: components["schemas"]["Identity"] | null;
@@ -3068,8 +3075,8 @@ export interface components {
         };
       };
     };
-    /** @description The submitted version is stale; retrieve the current profile before deciding whether to try again. */
-    AccountProfileVersionConflict: {
+    /** @description The profile version is stale or the requested username is unavailable. */
+    AccountProfileConflict: {
       headers: {
         "Cache-Control": components["headers"]["NoStore"];
         [name: string]: unknown;
@@ -3078,7 +3085,7 @@ export interface components {
         "application/json": {
           error: {
             /** @enum {string} */
-            code: "profile_version_conflict";
+            code: "profile_version_conflict" | "login_name_unavailable";
           };
         };
       };
@@ -4249,7 +4256,7 @@ export interface operations {
       };
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["InvalidOrigin"];
-      409: components["responses"]["AccountProfileVersionConflict"];
+      409: components["responses"]["AccountProfileConflict"];
       413: components["responses"]["TooLarge"];
       415: components["responses"]["PasskeyUnsupportedMedia"];
       503: components["responses"]["Unavailable"];
@@ -4286,7 +4293,7 @@ export interface operations {
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["InvalidOrigin"];
       405: components["responses"]["PasskeyMethodNotAllowed"];
-      409: components["responses"]["AccountProfileVersionConflict"];
+      409: components["responses"]["AccountProfileConflict"];
       413: components["responses"]["TooLarge"];
       415: components["responses"]["PasskeyUnsupportedMedia"];
       429: components["responses"]["RateLimited"];

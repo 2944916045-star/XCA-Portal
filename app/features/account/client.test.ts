@@ -8,7 +8,8 @@ import {
 } from "./client";
 
 const profile: AccountProfile = {
-  display_name: "Member",
+  real_name: "Member",
+  login_name: "member",
   bio: "",
   avatar_style: "default",
   college: "",
@@ -23,7 +24,6 @@ test("account decoding rejects versions outside the positive safe integer contra
   const endpoint: AccountOverview = {
     account: {
       id: "4ebd5cc3-83e4-437f-92ab-505adaee1148",
-      login_name: "member",
       authentication_method: "passkey",
       status: "active",
       created_at: "2026-01-01T00:00:00Z",
@@ -89,11 +89,12 @@ test("profile PUT sends the editing version and recognizes the documented confli
   const fetch = spyOn(globalThis, "fetch");
   try {
     const body = {
-      display_name: "Member",
+      real_name: "Member",
+      login_name: "member",
       avatar_style: "ocean",
-      college: "",
-      major: "",
-      class_name: "",
+      college: "信息学院",
+      major: "软件工程",
+      class_name: "2015级1班",
       bio: "draft",
       version: 7,
     } as const;
@@ -107,6 +108,13 @@ test("profile PUT sends the editing version and recognizes the documented confli
     expect(options?.body).toBe(JSON.stringify(body));
     expect(options?.cache).toBe("no-store");
     expect(options?.method).toBe("PUT");
+    fetch.mockResolvedValueOnce(
+      Response.json({ error: { code: "login_name_unavailable" } }, { status: 409 }),
+    );
+    expect(await updateProfile(body, new AbortController().signal)).toEqual({
+      ok: false,
+      code: "loginUnavailable",
+    });
     fetch.mockResolvedValueOnce(
       Response.json({ error: { code: "invalid_or_expired_code" } }, { status: 400 }),
     );

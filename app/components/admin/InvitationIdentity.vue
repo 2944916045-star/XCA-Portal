@@ -31,10 +31,12 @@ const errors = computed(() => {
       v-for="field in fields"
       :key="field"
       :control-id="`${prefix}-${field}`"
-      :label="t(`adminInvitations.${field}`)"
+      :label="
+        field === 'email' ? t('adminInvitations.email') : t(`adminInvitations.optional.${field}`)
+      "
       :validation="errors[field] ? 'error' : 'none'"
       :message="errors[field]"
-      required
+      :required="field === 'email'"
     >
       <template #default="{ controlAttrs }">
         <UiInput

@@ -7,6 +7,9 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"reflect"
+	"regexp"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -125,6 +128,55 @@ func TestInvitationLifecycle(t *testing.T) {
 	}
 	if custom.ExpiresAt.Sub(custom.CreatedAt) != 12*time.Hour+30*time.Minute {
 		t.Fatal("custom TTL not applied")
+	}
+}
+
+func TestInvitationOptionalNamesAndReservations(t *testing.T) {
+	ctx := t.Context()
+	pool := invitationDB(t)
+	store := invitation.NewStore(pool)
+	generated := regexp.MustCompile(`^user-[0-9a-f]{16}$`)
+	input := invitation.CreateInput{Email: "private.local+tag@example.org"}
+	first, _, err := store.Create(ctx, input)
+	if err != nil || !generated.MatchString(first.LoginName) || first.DisplayName != first.LoginName {
+		t.Fatalf("email-only invitation did not receive an initial login and display name: %v", err)
+	}
+	if _, _, err := store.Create(ctx, invitation.CreateInput{Email: "other@example.org", LoginName: first.LoginName}); !errors.Is(err, invitation.ErrConflict) {
+		t.Fatalf("generated login was not reserved: %v", err)
+	}
+	if err := store.Revoke(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	input.TTL = time.Hour
+	entries := []invitation.BatchEntry{
+		{Input: input, RequestID: "80000000-0000-4000-a000-000000000001"},
+		{Input: invitation.CreateInput{Email: "other@example.org", LoginName: " \t", DisplayName: "Public", TTL: time.Hour}, RequestID: "80000000-0000-4000-a000-000000000002"},
+		{Input: invitation.CreateInput{Email: "third@example.org", LoginName: "reserved", DisplayName: "  ", TTL: time.Hour}, RequestID: "80000000-0000-4000-a000-000000000003"},
+	}
+	before := slices.Clone(entries)
+	var created []invitation.BatchResult
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var err error
+		created, err = invitation.CreateBatchInTx(ctx, tx, entries)
+		return err
+	})
+	if err != nil || len(created) != len(entries) || !reflect.DeepEqual(entries, before) {
+		t.Fatalf("batch creation failed or changed the caller's entries: %v", err)
+	}
+	for i, row := range created {
+		item, err := store.Get(ctx, row.ID)
+		if err != nil || item.Email != entries[i].Input.Email {
+			t.Fatalf("incorrect batch identity at position %d: %v", i+1, err)
+		}
+		if i < 2 && (!generated.MatchString(item.LoginName) || item.LoginName == first.LoginName) {
+			t.Fatal("missing a fresh login for a recipient without a username")
+		}
+		if i == 2 && item.LoginName != "reserved" {
+			t.Fatal("explicit login was replaced")
+		}
+		if i == 1 && item.DisplayName != "Public" || i != 1 && item.DisplayName != item.LoginName {
+			t.Fatal("display name did not respect the independent override")
+		}
 	}
 }
 

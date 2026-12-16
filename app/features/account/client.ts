@@ -1,4 +1,5 @@
 import type { components } from "../../../backend/api/openapi.generated";
+import { normalizedLogin } from "../../utils/login";
 import { isUUID } from "../../utils/uuid";
 import { acceptedFrom, retryAfter } from "../auth/session/http";
 import { avatarStyle, type ProfileInput, validProgram } from "./profile";
@@ -14,6 +15,7 @@ export type AccountFailure =
   | "invalidCode"
   | "rateLimited"
   | "conflict"
+  | "loginUnavailable"
   | "unavailable";
 export type AccountReply<T> = ({ ok: true; value: T } | { ok: false; code: AccountFailure }) & {
   retryAfterSeconds?: number;
@@ -30,7 +32,9 @@ function timestamp(value: unknown): value is string {
 function profileFrom(value: unknown): AccountProfile | undefined {
   if (
     !record(value) ||
-    typeof value.display_name !== "string" ||
+    typeof value.real_name !== "string" ||
+    typeof value.login_name !== "string" ||
+    normalizedLogin(value.login_name) !== value.login_name ||
     typeof value.bio !== "string" ||
     typeof value.college !== "string" ||
     typeof value.major !== "string" ||
@@ -46,7 +50,8 @@ function profileFrom(value: unknown): AccountProfile | undefined {
   )
     return undefined;
   return {
-    display_name: value.display_name,
+    login_name: value.login_name,
+    real_name: value.real_name,
     bio: value.bio,
     avatar_style: value.avatar_style,
     college: value.college,
@@ -90,12 +95,11 @@ function membershipFrom(value: unknown): AccountOverview["membership"] | undefin
 
 function accountFrom(value: unknown): AccountOverview | undefined {
   if (!record(value) || !record(value.account)) return undefined;
-  const { id, login_name, status, authentication_method, created_at } = value.account;
+  const { id, status, authentication_method, created_at } = value.account;
   const profile = profileFrom(value.profile);
   const membership = membershipFrom(value.membership);
   if (
     !isUUID(id) ||
-    typeof login_name !== "string" ||
     (status !== "active" && status !== "disabled") ||
     (authentication_method !== "email_otp" &&
       authentication_method !== "passkey" &&
@@ -106,7 +110,7 @@ function accountFrom(value: unknown): AccountOverview | undefined {
   )
     return undefined;
   return {
-    account: { id, login_name, status, authentication_method, created_at },
+    account: { id, status, authentication_method, created_at },
     profile,
     membership,
   };
@@ -141,6 +145,7 @@ async function request<T>(
       if (response.status === 400)
         return { ok: false, code: code === "invalid_or_expired_code" ? "invalidCode" : "invalid" };
       if (code === "profile_version_conflict") return { ok: false, code: "conflict" };
+      if (code === "login_name_unavailable") return { ok: false, code: "loginUnavailable" };
     }
     if (response.status !== (sendingCode ? 202 : 200)) return { ok: false, code: "unavailable" };
     const value = decode(await response.json());

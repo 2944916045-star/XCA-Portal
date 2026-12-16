@@ -7,8 +7,8 @@
   },
   "exceptions": {
     "backend/api/openapi.generated.ts": {
-      "ceiling": 6174,
-      "reason": "2026-12-16: OpenAPI generates the single portal contract including activity category presets, multiple categories and checkpoint deletion. Its exact length follows the schema and cannot be split by hand."
+      "ceiling": 6181,
+      "reason": "2026-12-16: OpenAPI generates the single portal contract including optional invitation names and member profile setup. Its exact length follows the schema and cannot be split by hand."
     },
     "app/features/intro/rendering/auditorium/intro-auditorium-pass.ts:createAuditoriumPass#1": {
       "ceiling": 106,

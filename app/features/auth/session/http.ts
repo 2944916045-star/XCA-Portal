@@ -83,14 +83,21 @@ export function identityFrom(value: unknown): AuthIdentity | null | undefined {
     !value.user ||
     value.user.length > 128 ||
     typeof value.label !== "string" ||
-    !value.label
+    !value.label ||
+    (value.profile_setup_required !== undefined &&
+      typeof value.profile_setup_required !== "boolean")
   )
     return undefined;
   let codePoints = 0;
   for (const _character of value.label) {
     if (++codePoints > 128) return undefined;
   }
-  return { user_id: value.user_id, user: value.user, label: value.label };
+  return {
+    user_id: value.user_id,
+    user: value.user,
+    label: value.label,
+    ...(value.profile_setup_required ? { profile_setup_required: true } : {}),
+  };
 }
 
 export function sessionFrom(result: HttpResponse): AuthIdentity | null | undefined {

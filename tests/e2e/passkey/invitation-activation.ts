@@ -76,7 +76,41 @@ async function verificationCode(request: APIRequestContext, email: string) {
   return code;
 }
 
-async function activate(page: Page, request: APIRequestContext, { link, email, login }: Recipient) {
+async function setupMember(page: Page, login: string) {
+  await expect(page).toHaveURL(/\/account\/setup$/);
+  const name = page.getByTestId("profile-real-name");
+  await expect(name).toHaveValue("");
+  await expect(page.getByTestId("profile-bio")).toHaveCount(0);
+  await expect(page.getByTestId("profile-avatar-style")).toHaveCount(0);
+  await name.fill("Lin Chen");
+  const username = `${login}-chosen`;
+  await page.getByTestId("profile-login-name").fill(username);
+  const save = page.getByRole("button", { name: "Save and continue to my account" });
+  for (const [field, option] of [
+    ["college", "信息学院"],
+    ["major", "软件工程"],
+    ["class-year", "2015"],
+    ["class-number", "Class 1"],
+  ] as const) {
+    await expect(save).toBeDisabled();
+    await page.getByTestId(`profile-${field}`).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+  }
+  await save.click();
+  await expect(page).toHaveURL(/\/account$/);
+  await expect(page.getByTestId("account-identity").getByRole("heading")).toHaveText("Lin Chen");
+  const session = await page.request.get("/api/v1/auth/session");
+  const { identity }: components["schemas"]["AuthenticatedSession"] = await session.json();
+  expect(identity.user).toBe(username);
+  expect(identity.label).toBe(username);
+  expect(identity.profile_setup_required).toBeFalsy();
+}
+
+async function activate(
+  page: Page,
+  request: APIRequestContext,
+  { link, email, login, preapproved }: Recipient,
+) {
   const url = new URL(link);
   const token = url.hash.slice("#invite=".length);
   const submissions: string[] = [];
@@ -120,10 +154,17 @@ async function activate(page: Page, request: APIRequestContext, { link, email, l
   const { identity }: components["schemas"]["AuthenticatedSession"] = await result.json();
   expect(identity.user).toBe(login);
   expect(submissions).toEqual([code, verify]);
-  await expect(page.locator(".xca-terminal-prompt").last()).toContainText(login);
-  await expect(command).toBeEnabled();
-  await command.press("ArrowUp");
-  expect((await command.inputValue()) === "login").toBe(true);
+  if (preapproved) {
+    expect(identity.profile_setup_required).toBe(true);
+    await setupMember(page, login);
+  } else {
+    expect(identity.profile_setup_required).toBeFalsy();
+    await expect(page.locator(".xca-terminal-prompt").last()).toContainText(login);
+    await expect(command).toBeEnabled();
+    await command.press("ArrowUp");
+    expect((await command.inputValue()) === "login").toBe(true);
+  }
+  expect(submissions).toEqual([code, verify]);
   await expectSecretGone(page, token);
   return identity.user_id;
 }
@@ -174,7 +215,9 @@ export async function activateAndAdmit(
     await guest.goto("/account");
     const overview = guest.getByTestId("account-overview");
     const permissions = guest.getByTestId("account-permissions");
-    await expect(overview).toContainText(recipient.login);
+    await expect(overview).toContainText(
+      recipient.preapproved ? `${recipient.login}-chosen` : recipient.login,
+    );
     if (!recipient.preapproved) {
       await expect(overview).toContainText("No membership record");
       await expect(permissions).toContainText("No management roles");

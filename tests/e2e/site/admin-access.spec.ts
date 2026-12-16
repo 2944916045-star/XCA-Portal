@@ -148,7 +148,7 @@ test("editable invitations localize duplicate errors, isolate defaults and disca
   await page.getByTestId("invitation-row-2-login").fill("First");
   await page.getByTestId("invitation-row-2-display").fill("Second");
   await expect(rows.nth(1)).toContainText("This email appears earlier");
-  await expect(rows.nth(1)).toContainText("This login name appears earlier");
+  await expect(rows.nth(1)).toContainText("This username appears earlier");
   await expect(review).toBeDisabled();
   await page.getByTestId("invitation-row-2-email").fill("second@example.invalid");
   await page.getByTestId("invitation-row-2-login").fill("second");

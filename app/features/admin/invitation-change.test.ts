@@ -119,7 +119,7 @@ function batchIntent(role_preset: InvitationPreset["role_preset"] = "none") {
     role_preset === "none"
       ? "ab@example.invalid,candidate,First\n\nabc@example.invalid,second,Second"
       : [
-          { email: "ab@example.invalid", login: "candidate", display: "First" },
+          { email: "ab@example.invalid", login: "", display: "" },
           {
             email: "abc@example.invalid",
             login: "second",
@@ -183,11 +183,16 @@ test("single and mixed Passkey invitations release links only for the exact appr
         ...full,
         roles: exact ? full.roles : ["activity_admin", "membership_admin"],
       };
+      const first = intent.kind === "batch" ? intent.target.recipients[0] : intent.target;
+      if (!first) throw new Error("Expected a reviewed recipient");
       const data =
         intent.kind === "create"
           ? { invitation: approved, token }
           : [
-              { invitation, token },
+              {
+                invitation: { ...invitation, login_name: first.login_name },
+                token,
+              },
               {
                 invitation: { ...approved, id: actor, login_name: "second" },
                 token: "E".repeat(43),
@@ -350,6 +355,7 @@ for (const cause of [
   "lost",
   "wrongActor",
   "wrongAddress",
+  "wrongLogin",
   "wrongType",
   "wrongDepartments",
   "wrongRoles",
@@ -370,6 +376,7 @@ for (const cause of [
         const item = { ...invitation };
         if (cause === "wrongActor") item.creator_id = id;
         if (cause === "wrongAddress") item.masked_email = "b…@example.invalid";
+        if (cause === "wrongLogin") item.login_name = "other";
         if (cause === "wrongType") {
           item.account_type = "portal";
           item.department_slugs = [];

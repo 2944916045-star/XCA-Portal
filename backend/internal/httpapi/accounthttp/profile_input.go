@@ -12,7 +12,8 @@ import (
 func decodeProfile(w http.ResponseWriter, r *http.Request, maxBody int64) (account.ProfileUpdate, bool) {
 	var input account.ProfileUpdate
 	if !transport.DecodeObject(w, r, maxBody, map[string]any{
-		"display_name": &input.DisplayName,
+		"login_name":   &input.LoginName,
+		"real_name":    &input.RealName,
 		"bio":          &input.Bio,
 		"avatar_style": &input.AvatarStyle,
 		"college":      &input.College,
@@ -39,7 +40,7 @@ func (h *handler) requestProfileCode(w http.ResponseWriter, r *http.Request, tok
 	if !transport.DecodeObject(w, r, h.maxBody, map[string]any{
 		"version":   &input.Version,
 		"target":    &input.Target,
-		"new_email": transport.Optional{Target: &input.NewEmail},
+		"new_email": &input.NewEmail,
 	}) {
 		return
 	}

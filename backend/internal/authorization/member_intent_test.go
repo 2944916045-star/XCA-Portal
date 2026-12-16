@@ -38,6 +38,28 @@ func TestInvitationBindingRejectsDurationOverflowAndPrivateAuditText(t *testing.
 	}
 }
 
+func TestInvitationProofBindsOmittedNames(t *testing.T) {
+	draft := InvitationDraft{Email: "person@example.invalid", RequestID: "7bff8637-eae1-4f5f-b634-0cc5bfba020b", Reason: "Approved", TTLUS: 1}
+	omitted, err := draft.prepare()
+	if err != nil || omitted.input.LoginName != "" || omitted.input.DisplayName != "" {
+		t.Fatal("omitted names were required or resolved before approval")
+	}
+	for _, tc := range []struct {
+		login, display string
+		equivalent     bool
+	}{
+		{" \t", "\u3000", true},
+		{"person", "", false},
+		{"", "Person", false},
+	} {
+		draft.LoginName, draft.DisplayName = tc.login, tc.display
+		decision, err := draft.prepare()
+		if err != nil || (decision.binding == omitted.binding) != tc.equivalent {
+			t.Fatalf("incorrect proof binding for %q, %q: %v", tc.login, tc.display, err)
+		}
+	}
+}
+
 func TestInvitationBatchSizeAndProofIsolation(t *testing.T) {
 	batch := InvitationBatch{TTLUS: 1, Reason: "Approved"}
 	if _, err := batch.prepare(); err != ErrInvalid {

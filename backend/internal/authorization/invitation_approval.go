@@ -85,6 +85,7 @@ func membershipApproval(ctx context.Context, tx pgx.Tx, actor string, department
 
 type InvitationActivation struct {
 	LoginName, DisplayName string
+	CreatesMember          bool
 	creator, reason        string
 	departments, roles     []string
 }
@@ -161,6 +162,7 @@ func LockInvitationActivation(ctx context.Context, tx pgx.Tx, id, email string) 
 	if current != original {
 		return InvitationActivation{}, ErrForbidden
 	}
+	result.CreatesMember = true
 	result.creator, result.reason = creator, reason
 	result.departments, result.roles = preset.DepartmentSlugs, preset.Roles
 	return result, nil
@@ -169,7 +171,7 @@ func LockInvitationActivation(ctx context.Context, tx pgx.Tx, id, email string) 
 // The use event belongs to the invitee; subsequent changes in the same correlation belong to the approver.
 // 使用事件归于受邀人，同一关联标识下的成员及部门变更归于审批人。
 func (a InvitationActivation) ApplyPreset(ctx context.Context, tx pgx.Tx, userID string) error {
-	if a.creator == "" {
+	if !a.CreatesMember {
 		return nil
 	}
 	if err := audit.AttributeWeb(ctx, tx, a.creator, a.reason); err != nil {

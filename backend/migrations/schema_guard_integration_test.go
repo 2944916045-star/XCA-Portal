@@ -102,7 +102,14 @@ func TestSquashedAccountMigrationRejectsIncompatibleRecordedSchemas(t *testing.T
 		{"mislabelled 000014", "UPDATE schema_migrations SET version = 14", "without the expected activity category schema", 13, 14, true},
 		{"missing category validation", "ALTER TABLE activities DISABLE TRIGGER activities_validate_categories", "without the expected activity category schema", 14, 14, true},
 		{"missing checkpoint deletion audit", "ALTER TABLE activity_checkpoints DISABLE TRIGGER audit_activity_checkpoint_delete", "without the expected checkpoint deletion schema", 15, 15, true},
-		{"future 000016", "UPDATE schema_migrations SET version = 16", "no migration found for version 16", 15, 16, true},
+		{"mislabelled 000016", "UPDATE schema_migrations SET version = 16", "without the expected profile setup schema", 15, 16, true},
+		{"partial profile setup", "ALTER TABLE users ADD COLUMN profile_setup_pending boolean NOT NULL DEFAULT false", "without the expected checkpoint deletion schema", 15, 15, true},
+		{"downgraded profile setup version only", "UPDATE schema_migrations SET version = 15", "without the expected checkpoint deletion schema", 16, 15, true},
+		{"unsafe profile setup default", "ALTER TABLE users ALTER COLUMN profile_setup_pending SET DEFAULT true", "without the expected profile setup schema", 16, 16, true},
+		{"nullable real name", "ALTER TABLE account_profiles ALTER COLUMN real_name DROP NOT NULL", "without the expected profile setup schema", 16, 16, true},
+		{"weak real name check", "ALTER TABLE account_profiles DROP CONSTRAINT account_profiles_real_name_check, ADD CONSTRAINT account_profiles_real_name_check CHECK (char_length(real_name) <= 64)", "without the expected profile setup schema", 16, 16, true},
+		{"nonunique login name", "ALTER TABLE users DROP CONSTRAINT users_login_name_key", "without the expected profile setup schema", 16, 16, true},
+		{"future 000017", "UPDATE schema_migrations SET version = 17", "no migration found for version 17", 16, 17, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

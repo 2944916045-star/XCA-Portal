@@ -188,6 +188,22 @@
   gap: var(--neoverse-space-5);
 }
 
+.account-profile__pair {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--neoverse-space-4);
+  font-size: var(--neoverse-typography-label-sm-size);
+  line-height: var(--neoverse-typography-label-sm-line-height);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 42rem) {
+  .account-profile__pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .account-profile__avatar {
   display: grid;
   justify-items: start;

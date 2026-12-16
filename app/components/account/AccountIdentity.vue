@@ -13,10 +13,15 @@ const { t } = useSiteLocale();
 <template>
   <UiCard as="section" surface="auto" class="account-identity" data-testid="account-identity">
     <AccountWave class="account-identity__wave" />
-    <AccountAvatar :name="info.profile.display_name" :style-key="info.profile.avatar_style" />
+    <AccountAvatar
+      :name="info.profile.real_name || info.profile.login_name"
+      :style-key="info.profile.avatar_style"
+    />
     <div class="account-identity__body">
       <div class="account-actions">
-        <h2 class="account-identity__name">{{ info.profile.display_name }}</h2>
+        <h2 class="account-identity__name">
+          {{ info.profile.real_name || info.profile.login_name }}
+        </h2>
         <UiBadge
           :variant="info.account.status === 'active' ? 'success' : 'warning'"
           :title="t('accountCenter.accountStatus')"
@@ -25,7 +30,9 @@ const { t } = useSiteLocale();
           {{ t(`accountCenter.account.${info.account.status}`) }}
         </UiBadge>
       </div>
-      <p class="account-identity__handle">@{{ info.account.login_name }}</p>
+      <p v-if="info.profile.real_name" class="account-identity__handle">
+        @{{ info.profile.login_name }}
+      </p>
       <p class="account-identity__bio">{{ info.profile.bio || t("accountCenter.emptyBio") }}</p>
     </div>
     <UiAction :as="NuxtLink" :to="accountLink('profile')" variant="secondary" aria-current="false">

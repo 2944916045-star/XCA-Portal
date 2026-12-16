@@ -15,6 +15,9 @@ func TestCommandOptions(t *testing.T) {
 		valid bool
 	}{
 		{[]string{"create", "--email", "a@example.org", "--login", "a", "--display-name", "A", "--operator", "on-call", "--reason", "approved"}, true},
+		{[]string{"create", "--email", "a@example.org", "--operator", "on-call", "--reason", "approved"}, true},
+		{[]string{"create", "--email", "a@example.org", "--login", "guest", "--operator", "on-call", "--reason", "approved"}, false},
+		{[]string{"create", "--email", "a@example.org", "--display-name", "bad\nname", "--operator", "on-call", "--reason", "approved"}, false},
 		{[]string{"show", "--id", "a"}, true},
 		{[]string{"revoke", "--allow-production", "--id", "a", "--operator", "on-call", "--reason", "cancelled"}, true},
 		{[]string{"create", "--email", "a@example.org", "--login", "a", "--display-name", "A"}, false},

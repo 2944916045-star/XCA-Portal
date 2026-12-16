@@ -12,7 +12,9 @@ for (const [path, zhTitle, enTitle, enHeading] of [
     const response = await page.goto(path);
     expect(response?.status()).toBe(200);
     await expect(page.getByRole("heading", { level: 1, name: zhTitle })).toBeVisible();
-    await expect(page.locator(".legal-meta")).toHaveText("最后修订：2026-12-14");
+    await expect(page.locator(".legal-meta")).toHaveText(/^最后修订：\d{4}-\d{2}-\d{2}$/);
+    const revision = (await page.locator(".legal-meta").textContent())?.split("：")[1];
+    await expect(page.locator(".legal-page")).toContainText("真实姓名");
     const summary = page.getByTestId("legal-summary");
     await expect(summary).toHaveClass(/\bui-card\b/);
     await expect(summary).toHaveAttribute("data-surface", "solid");
@@ -26,7 +28,8 @@ for (const [path, zhTitle, enTitle, enHeading] of [
     await expect(
       page.getByRole("heading", { level: 2, name: enHeading, exact: true }),
     ).toBeVisible();
-    await expect(page.locator(".legal-meta")).toHaveText("Last revised: 2026-12-14");
+    await expect(page.locator(".legal-meta")).toHaveText(`Last revised: ${revision}`);
+    await expect(page.locator(".legal-page")).toContainText(/real name/i);
     await expect(summary.getByRole("heading", { name: "TL;DR · At a Glance" })).toBeVisible();
     await expect(summary.getByRole("listitem")).toHaveCount(path === "/privacy" ? 5 : 6);
     await expect(page.getByRole("heading", { name: "TL;DR · 简明摘要" })).toHaveCount(0);

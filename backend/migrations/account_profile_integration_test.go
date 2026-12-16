@@ -78,6 +78,52 @@ func TestAccountProfileMigration(t *testing.T) {
 		AND count(*) FILTER (WHERE flow_id='reauth' AND reauth_request=decode(repeat('cd',32),'hex'))=1 FROM email_challenges`)
 }
 
+func TestProfileSetupMigrationPreservesExistingMembersAndBlocksDataLoss(t *testing.T) {
+	dsn := testdb.New(t)
+	if err := migrations.MigrateTo(dsn, 15); err != nil {
+		t.Fatal(err)
+	}
+	c := connect(t, dsn)
+	execPreset(t, c, presetApprover+approveMember+memberPreset)
+	execPreset(t, c, consumePreset+approveMember+activatePreset+assignPreset)
+	execPreset(t, c, `INSERT INTO account_profiles(user_id,bio,avatar_style,version,college,major)
+		SELECT id,'legacy bio','ocean',7,'院','专业' FROM users WHERE login_name='new-member'`)
+	if err := migrations.MigrateTo(dsn, 16); err != nil {
+		t.Fatal(err)
+	}
+	assertMigrationVersion(t, c, 16)
+	requirePreset(t, c, "upgrade enrolled existing members or inferred a real name", `SELECT
+		count(*)=2 AND bool_and(m.status='active' AND NOT u.profile_setup_pending)
+		AND count(p.user_id)=1 AND count(*) FILTER (WHERE u.login_name='new-member' AND u.display_name='Member'
+			AND p.real_name='' AND p.bio='legacy bio' AND p.version=7 AND p.college='院' AND p.major='专业')=1
+		FROM users u JOIN memberships m ON m.user_id=u.id LEFT JOIN account_profiles p ON p.user_id=u.id`)
+	for _, invalid := range []string{" Name", "Name\u3000", "\u00a0Name", "A\tB", "A\u009fB", strings.Repeat("名", 65)} {
+		assertPostgresCode(t, c, "23514", `UPDATE account_profiles SET real_name=$1`, invalid)
+	}
+	refuseDown := func() {
+		t.Helper()
+		if err := migrations.Down(dsn); err == nil || !strings.Contains(err.Error(), "require migration 000016") || strings.Contains(err.Error(), dsn) {
+			t.Fatalf("missing safe profile setup rollback diagnostic: %v", err)
+		}
+		assertMigrationVersion(t, c, 16)
+	}
+	execPreset(t, c, `UPDATE users SET profile_setup_pending=true WHERE login_name='new-member';
+		UPDATE memberships SET status='suspended' WHERE user_id=(SELECT id FROM users WHERE login_name='new-member')`)
+	refuseDown()
+	requirePreset(t, c, "rollback lost suspended member setup", `SELECT profile_setup_pending FROM users WHERE login_name='new-member'`)
+	execPreset(t, c, `UPDATE users SET profile_setup_pending=false; UPDATE account_profiles SET real_name=repeat(U&'\+020000',64)`)
+	refuseDown()
+	requirePreset(t, c, "rollback truncated the private name", `SELECT real_name=repeat(U&'\+020000',64) FROM account_profiles`)
+	execPreset(t, c, `UPDATE account_profiles SET real_name=''`)
+	if err := migrations.Down(dsn); err != nil {
+		t.Fatal(err)
+	}
+	assertMigrationVersion(t, c, 15)
+	requirePreset(t, c, "rollback changed the existing public identity or profile", `SELECT u.display_name='Member'
+		AND p.version=7 AND p.bio='legacy bio' AND p.college='院' AND p.major='专业'
+		FROM users u JOIN account_profiles p ON p.user_id=u.id WHERE u.login_name='new-member'`)
+}
+
 func TestAccountProfileRuntimeAccess(t *testing.T) {
 	dsn := testdb.New(t)
 	if err := migrations.MigrateTo(dsn, 12); err != nil {
@@ -99,19 +145,30 @@ func TestAccountProfileRuntimeAccess(t *testing.T) {
 	if err := migrations.CheckAccountProfileSchema(t.Context(), pool); err == nil {
 		t.Fatal("API accepted a database without profile code isolation")
 	}
+	if err := migrations.MigrateTo(dsn, 15); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.CheckAccountProfileSchema(t.Context(), pool); err == nil {
+		t.Fatal("API accepted a database without profile setup storage")
+	}
 	if err := migrations.Up(dsn); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrations.CheckAccountProfileSchema(t.Context(), pool); err != nil {
 		t.Fatal(err)
 	}
-	execPreset(t, runtime, `INSERT INTO users(email,login_name,display_name) VALUES ('old@example.invalid','legacy','Legacy');
+	execPreset(t, runtime, `INSERT INTO users(email,login_name,display_name,profile_setup_pending) VALUES ('old@example.invalid','legacy','Legacy',true);
 		INSERT INTO account_profiles(user_id,bio,avatar_style) SELECT id,'','default' FROM users;
-		UPDATE account_profiles SET college='院',major='专业',class_name='班';
-		UPDATE users SET email='new@example.invalid'`)
+		UPDATE account_profiles SET college='院',major='专业',class_name='班',real_name='Private';
+		UPDATE users SET email='new@example.invalid',login_name='updated',profile_setup_pending=false`)
 	requirePreset(t, runtime, "runtime could not save the profile", `SELECT email='new@example.invalid' AND college='院'
-		AND major='专业' AND class_name='班' FROM account_profiles p JOIN users u ON u.id=p.user_id`)
-	execPreset(t, owner, `REVOKE UPDATE ON users FROM `+role+`; GRANT UPDATE(display_name,updated_at) ON users TO `+role)
+		AND major='专业' AND class_name='班' AND real_name='Private' AND login_name='updated' AND NOT profile_setup_pending
+		FROM account_profiles p JOIN users u ON u.id=p.user_id`)
+	execPreset(t, owner, `REVOKE UPDATE ON users FROM `+role+`; GRANT UPDATE(display_name,updated_at,login_name,email) ON users TO `+role)
+	if err := migrations.CheckAccountProfileSchema(t.Context(), pool); err == nil {
+		t.Fatal("API accepted a runtime login that cannot finish setup")
+	}
+	execPreset(t, owner, `GRANT UPDATE(profile_setup_pending) ON users TO `+role+`; REVOKE UPDATE(email) ON users FROM `+role)
 	if err := migrations.CheckAccountProfileSchema(t.Context(), pool); err == nil {
 		t.Fatal("API accepted a runtime login that cannot update the email address")
 	}

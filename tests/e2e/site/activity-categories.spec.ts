@@ -184,7 +184,7 @@ test("the public filter sends a secondary category code and localized names surv
   );
   await page.route(`**/api/v1/account/activities/${id}/pass`, (route) =>
     route.fulfill({
-      json: { ...base, activity_title: title, display_name: member.profile.display_name },
+      json: { ...base, activity_title: title, display_name: member.profile.login_name },
     }),
   );
   await page.goto("/activities");

@@ -28,8 +28,28 @@ func NormalizeEmail(value string) (string, error) {
 	return value, nil
 }
 
-// LockIdentities serializes address changes with invitation creation and activation in a stable order.
-// LockIdentities 按邮箱、登录名、请求编号的顺序加锁，串行处理邮箱变更、邀请创建与激活。
+// NormalizeLogin applies the same login rules to invitations and self-service profile changes.
+// NormalizeLogin 为邀请和本人资料变更统一校验登录名。
+func NormalizeLogin(value string) (string, error) {
+	value = strings.ToLower(strings.TrimSpace(value))
+	if len(value) == 0 || len(value) > 128 {
+		return "", auth.ErrInvalidRequest
+	}
+	for i, c := range value {
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (i > 0 && (c == '-' || c == '_')) {
+			continue
+		}
+		return "", auth.ErrInvalidRequest
+	}
+	switch value {
+	case "guest", "anonymous", "admin", "administrator", "root", "system", "support", "null":
+		return "", auth.ErrInvalidRequest
+	}
+	return value, nil
+}
+
+// LockIdentities serializes email and login changes with invitation creation and activation in a stable order.
+// LockIdentities 按邮箱、登录名、请求编号的顺序加锁，串行处理邮箱和登录名变更、邀请创建与激活。
 func LockIdentities(ctx context.Context, tx pgx.Tx, emails, logins, requests []string) error {
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended(k, 0)) FROM (
         SELECT 'xca-invitation-email:' || unnest($1::text[]) AS k

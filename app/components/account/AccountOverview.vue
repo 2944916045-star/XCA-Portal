@@ -45,7 +45,7 @@ function format(value: string) {
       <dl class="account-facts">
         <div>
           <dt>{{ t("accountCenter.accountName") }}</dt>
-          <dd>{{ info.account.login_name }}</dd>
+          <dd>{{ info.profile.login_name }}</dd>
         </div>
         <div>
           <dt>{{ t("accountCenter.authenticationMethod") }}</dt>

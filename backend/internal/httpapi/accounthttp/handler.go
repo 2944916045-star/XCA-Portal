@@ -118,6 +118,8 @@ func respond(w http.ResponseWriter, data any, err error) {
 		transport.WriteError(w, http.StatusUnauthorized, "authentication_required")
 	case errors.Is(err, account.ErrProfileVersionConflict):
 		transport.WriteError(w, http.StatusConflict, "profile_version_conflict")
+	case errors.Is(err, account.ErrLoginNameUnavailable):
+		transport.WriteError(w, http.StatusConflict, "login_name_unavailable")
 	case errors.Is(err, account.ErrInvalidProfile), errors.Is(err, auth.ErrInvalidRequest):
 		transport.WriteError(w, http.StatusBadRequest, "invalid_request")
 	case err != nil:

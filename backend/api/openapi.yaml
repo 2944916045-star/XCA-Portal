@@ -1177,9 +1177,13 @@ paths:
       description: >-
         The existing session determines the user. Requires the exact browser Origin
         and a single JSON object with all profile fields and the last read version.
-        Changing college, major, class or login email requires flow_id and code for the
-        current address. Changing login email additionally requires new_email, new_flow_id
-        and new_code. Both codes must be requested for the same new address, session
+        Profile updates require a username, college, major, entry year and class but no email code.
+        While profile_setup_required is true, members must also supply their real name to complete setup.
+        A username cannot be reserved by another account or an active invitation.
+        The real name is private to the account and does not become a session or OIDC label.
+        To change the login email, keep those fields unchanged and supply new_email,
+        flow_id and code for the current address, and new_flow_id and new_code for the
+        new address. Both codes must be requested for the same new address, session
         and profile version. A stale version is rejected without changes.
       security:
         - sessionCookie: []
@@ -1215,7 +1219,7 @@ paths:
         "401":
           $ref: "#/components/responses/AccountAuthenticationRequired"
         "409":
-          $ref: "#/components/responses/AccountProfileVersionConflict"
+          $ref: "#/components/responses/AccountProfileConflict"
         "413":
           $ref: "#/components/responses/TooLarge"
         "415":
@@ -1225,10 +1229,10 @@ paths:
   /api/v1/account/profile/code:
     post:
       operationId: requestAccountProfileCode
-      summary: Request a code for a signed-in user's profile changes
+      summary: Request a code to change the signed-in user's login email
       description: >-
-        Use target current for the current login address. To change email, include the
-        same new_email in both requests, one for target current and one for target new.
+        Include the same new_email in both requests, one for target current and
+        one for target new. The new address must differ from the current address.
         These codes cannot establish sessions or authorize other types of operation.
         Ineligible new addresses receive the same response without delivery.
       security:
@@ -1262,7 +1266,7 @@ paths:
         "405":
           $ref: "#/components/responses/PasskeyMethodNotAllowed"
         "409":
-          $ref: "#/components/responses/AccountProfileVersionConflict"
+          $ref: "#/components/responses/AccountProfileConflict"
         "413":
           $ref: "#/components/responses/TooLarge"
         "415":
@@ -3222,14 +3226,23 @@ components:
       type: string
       minLength: 1
       maxLength: 240
+    InvitationUsername:
+      type: string
+      maxLength: 128
+      pattern: "^(?:[A-Za-z0-9][A-Za-z0-9_-]*)?$"
+      description: Optional initial username. A random username is assigned when omitted or blank.
+    InvitationDisplayName:
+      type: string
+      maxLength: 128
+      description: Optional public label, not a real name. Defaults to the initial username.
     InvitationCreateTarget:
       type: object
       additionalProperties: false
-      required: [email, login_name, display_name, ttl_us, reason, request_id]
+      required: [email, ttl_us, reason, request_id]
       properties:
         email: { type: string, format: email, minLength: 3, maxLength: 254 }
-        login_name: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]*$" }
-        display_name: { type: string, minLength: 1, maxLength: 128 }
+        login_name: { $ref: "#/components/schemas/InvitationUsername" }
+        display_name: { $ref: "#/components/schemas/InvitationDisplayName" }
         account_type: { $ref: "#/components/schemas/InvitationAccountType" }
         department_slugs: { $ref: "#/components/schemas/InvitationDepartments" }
         role_preset: { $ref: "#/components/schemas/InvitationRolePreset" }
@@ -3239,11 +3252,11 @@ components:
     InvitationCreateRequest:
       type: object
       additionalProperties: false
-      required: [email, login_name, display_name, ttl_us, reason, request_id, step_up_id]
+      required: [email, ttl_us, reason, request_id, step_up_id]
       properties:
         email: { type: string, format: email, minLength: 3, maxLength: 254 }
-        login_name: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]*$" }
-        display_name: { type: string, minLength: 1, maxLength: 128 }
+        login_name: { $ref: "#/components/schemas/InvitationUsername" }
+        display_name: { $ref: "#/components/schemas/InvitationDisplayName" }
         account_type: { $ref: "#/components/schemas/InvitationAccountType" }
         department_slugs: { $ref: "#/components/schemas/InvitationDepartments" }
         role_preset: { $ref: "#/components/schemas/InvitationRolePreset" }
@@ -3254,11 +3267,11 @@ components:
     InvitationRecipient:
       type: object
       additionalProperties: false
-      required: [email, login_name, display_name, request_id]
+      required: [email, request_id]
       properties:
         email: { type: string, format: email, minLength: 3, maxLength: 254 }
-        login_name: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]*$" }
-        display_name: { type: string, minLength: 1, maxLength: 128 }
+        login_name: { $ref: "#/components/schemas/InvitationUsername" }
+        display_name: { $ref: "#/components/schemas/InvitationDisplayName" }
         account_type: { $ref: "#/components/schemas/InvitationAccountType" }
         department_slugs: { $ref: "#/components/schemas/InvitationDepartments" }
         role_preset: { $ref: "#/components/schemas/InvitationRolePreset" }
@@ -3918,17 +3931,16 @@ components:
     CurrentAccount:
       type: object
       additionalProperties: false
-      required: [id, login_name, status, authentication_method, created_at]
+      required: [id, status, authentication_method, created_at]
       properties:
         id: { type: string, format: uuid }
-        login_name: { type: string }
         status: { $ref: "#/components/schemas/AccountStatus" }
         authentication_method: { type: string, enum: [email_otp, passkey, unknown] }
         created_at: { type: string, format: date-time }
     AccountProfileCodeRequest:
       type: object
       additionalProperties: false
-      required: [version, target]
+      required: [version, target, new_email]
       properties:
         version:
           $ref: "#/components/schemas/AccountProfileVersion"
@@ -3943,26 +3955,28 @@ components:
     AccountProfileInput:
       type: object
       additionalProperties: false
-      required: [display_name, bio, avatar_style, college, major, class_name, version]
+      required: [login_name, real_name, bio, avatar_style, college, major, class_name, version]
       properties:
-        display_name: { type: string, minLength: 1, maxLength: 64 }
+        login_name: { type: string, maxLength: 128, pattern: "^[A-Za-z0-9][A-Za-z0-9_-]*$" }
+        real_name: { type: string, maxLength: 64 }
         bio: { type: string, maxLength: 280 }
         avatar_style:
           $ref: "#/components/schemas/AccountAvatarStyle"
         college:
           type: string
           maxLength: 64
-          description: Exact college name from the academic directory, or empty together with major.
+          description: Required college from the academic directory. Email-only changes keep the stored value.
         major:
           type: string
           maxLength: 64
-          description: Exact program name offered by the selected college, or empty together with college.
+          description: Required program offered by the selected college. Email-only changes keep the stored value.
         class_name:
           type: string
           maxLength: 64
           description: >-
-            Empty or YYYY级N班 with entry year from 2015 and class number 1 to 4.
-            Each year opens on October 1 at 00:00 UTC+08:00. Legacy text can only be kept unchanged.
+            Required as YYYY级N班 with entry year from 2015 and class number 1 to 4.
+            Each year opens on October 1 at 00:00 UTC+08:00. An email-only change keeps the
+            stored value unchanged, including an empty or legacy value.
         version:
           $ref: "#/components/schemas/AccountProfileVersion"
         flow_id:
@@ -3985,9 +3999,21 @@ components:
       type: object
       additionalProperties: false
       required:
-        [display_name, bio, avatar_style, college, major, class_name, email, updated_at, version]
+        [
+          login_name,
+          real_name,
+          bio,
+          avatar_style,
+          college,
+          major,
+          class_name,
+          email,
+          updated_at,
+          version,
+        ]
       properties:
-        display_name: { type: string }
+        login_name: { type: string, maxLength: 128, pattern: "^[a-z0-9][a-z0-9_-]*$" }
+        real_name: { type: string, maxLength: 64 }
         bio: { type: string, maxLength: 280 }
         avatar_style:
           $ref: "#/components/schemas/AccountAvatarStyle"
@@ -4414,7 +4440,10 @@ components:
           type: string
           minLength: 1
           maxLength: 128
-          description: Display name.
+          description: Public account label, not the private real name.
+        profile_setup_required:
+          type: boolean
+          description: True only for a newly activated member with an unfinished profile and active membership.
     Session:
       type: object
       additionalProperties: false
@@ -5640,8 +5669,8 @@ components:
                 required: [code]
                 properties:
                   code: { type: string, enum: [assignment_conflict] }
-    AccountProfileVersionConflict:
-      description: The submitted version is stale; retrieve the current profile before deciding whether to try again.
+    AccountProfileConflict:
+      description: The profile version is stale or the requested username is unavailable.
       headers:
         Cache-Control:
           $ref: "#/components/headers/NoStore"
@@ -5659,7 +5688,7 @@ components:
                 properties:
                   code:
                     type: string
-                    enum: [profile_version_conflict]
+                    enum: [profile_version_conflict, login_name_unavailable]
     AccountAuthenticationRequired:
       description: No valid session for an active account.
       headers:

@@ -11,7 +11,7 @@ Status: adopted
 | `/privacy` | [中文隐私政策](../../../content/pages/legal/privacy/zh-CN.md)与 [英文隐私政策](../../../content/pages/legal/privacy/en.md) |
 | `/terms` | [中文服务条款](../../../content/pages/legal/terms/zh-CN.md)与 [英文服务条款](../../../content/pages/legal/terms/en.md) |
 
-[正文构建脚本](../../../scripts/build/portal-documents.ts)校验 `document`、`locale`、`title`、`description`、`updated` 与 `status`。`status` 为 `draft` 时页面显示草案提示；为 `effective` 时对外声明生效。当前两份文本均为 `effective`，最后修订日期为 `2026-12-14`；文本不维护数字版本号，页面直接以该日期作为版本。
+[正文构建脚本](../../../scripts/build/portal-documents.ts)校验 `document`、`locale`、`title`、`description`、`updated` 与 `status`。`status` 为 `draft` 时页面显示草案提示；为 `effective` 时对外声明生效。当前两份文本均为 `effective`，最后修订日期为 `2026-12-16`；文本不维护数字版本号，页面直接以该日期作为版本。
 
 ## 源码职责
 

@@ -19,17 +19,17 @@ function overview(version: number, bio = "", login = "member"): AccountOverview 
   return {
     account: {
       id: id(login),
-      login_name: login,
       status: "active",
       created_at: "2026-01-01T00:00:00Z",
       authentication_method: "passkey",
     },
     profile: {
       avatar_style: "default",
-      display_name: login,
-      college: "",
-      major: "",
-      class_name: "",
+      login_name: login,
+      real_name: login,
+      college: "信息学院",
+      major: "软件工程",
+      class_name: "2015级1班",
       email: `${login}@example.test`,
       version,
       bio,
@@ -220,12 +220,13 @@ test("a refreshed version retains draft and resubmits only following an explicit
   await h.controller.save();
   expect(h.writes).toEqual([
     {
-      display_name: "member",
+      real_name: "member",
+      login_name: "member",
       bio: "my local text",
       avatar_style: "ocean",
-      college: "",
-      major: "",
-      class_name: "",
+      college: "信息学院",
+      major: "软件工程",
+      class_name: "2015级1班",
       version: 2,
     },
   ]);
@@ -285,8 +286,7 @@ test("email changes require both proofs for the same destination and reconcile a
   try {
     const draft = c.draft.value;
     if (!draft) throw new Error("Missing draft");
-    draft.email = " Other@Example.test ";
-    draft.class_name = "2020级3班";
+    c.newEmail.value = " Other@Example.test ";
     await c.requestCode("current");
     c.codes.edit("current", "001234");
     await c.requestCode("current");
@@ -302,7 +302,6 @@ test("email changes require both proofs for the same destination and reconcile a
     expect(JSON.stringify(draft)).not.toContain("654321");
     expect(JSON.stringify(draft)).not.toContain("flow_id");
     const committed = overview(2);
-    committed.profile.class_name = "2020级3班";
     committed.profile.email = "other@example.test";
     h.readWith(async () => accountReply(committed));
     await c.save();
@@ -310,12 +309,13 @@ test("email changes require both proofs for the same destination and reconcile a
     expect(h.writes).toEqual([
       {
         version: 1,
-        display_name: "member",
+        real_name: "member",
+        login_name: "member",
         bio: "",
         avatar_style: "default",
-        college: "",
-        major: "",
-        class_name: "2020级3班",
+        college: "信息学院",
+        major: "软件工程",
+        class_name: "2015级1班",
         flow_id: "a".repeat(32),
         code: "001234",
         new_email: "other@example.test",
@@ -325,7 +325,8 @@ test("email changes require both proofs for the same destination and reconcile a
     ]);
     expect(c.notice.value).toBe("saved");
     expect(c.dirty.value).toBe(false);
-    expect(c.draft.value?.email).toBe("other@example.test");
+    expect(c.info.value?.profile.email).toBe("other@example.test");
+    expect(c.newEmail.value).toBe("");
     expect(c.codes.fields.current.code).toBe("");
     expect(c.codes.fields.new.flowId).toBe("");
   } finally {
@@ -344,14 +345,12 @@ test("late code responses cannot survive editing the destination, reset or accou
   try {
     for (const action of ["edit", "reset", "account"]) {
       pending = Promise.withResolvers<CodeReply>();
-      const draft = c.draft.value;
-      if (!draft) throw new Error("Missing draft");
-      draft.email = "next@example.test";
+      c.newEmail.value = "next@example.test";
       const send = c.requestCode("new");
       await tick();
       if (action === "edit") {
-        draft.email = "different@example.test";
-        draft.email = "next@example.test";
+        c.newEmail.value = "different@example.test";
+        c.newEmail.value = "next@example.test";
       } else if (action === "reset") c.discard();
       else {
         h.readWith(async () => accountReply(overview(1, "", "another")));
@@ -369,41 +368,50 @@ test("late code responses cannot survive editing the destination, reset or accou
   }
 });
 
-test("a profile code conflict keeps the edited program together and drops old proofs", async () => {
-  const first = overview(1);
-  Object.assign(first.profile, { college: "信息学院", major: "软件工程" });
-  const h = await startReady(async () => accepted("a"));
+test("a conflict keeps the edited program together and saves without email verification", async () => {
+  const requests: ProfileCodeRequest[] = [];
+  const h = await startReady(async (input) => {
+    requests.push(input);
+    return accepted("a");
+  });
   const c = h.controller;
   try {
-    h.readWith(async () => accountReply(first));
-    await c.retry();
     const draft = c.draft.value;
     if (!draft) throw new Error("Missing draft");
     draft.major = "网络工程";
     await c.requestCode("current");
-    c.codes.edit("current", "123456");
-    expect(c.codes.ready(c.verification.value)).toBe(true);
+    await c.requestCode("new");
+    expect(requests).toEqual([]);
     const latest = overview(2);
     Object.assign(latest.profile, {
       college: "法学院",
       major: "法学",
-      class_name: "二班",
+      class_name: "2016级2班",
       email: "new@example.test",
     });
     h.readWith(async () => accountReply(latest));
     h.publish(snapshot("member", 2));
     await tick();
     expect(c.conflictReady.value).toBe(true);
-    expect(c.codes.fields.current.flowId).toBe("");
     c.keepDraft();
-    expect(c.draft.value).toMatchObject({
-      college: "信息学院",
-      major: "网络工程",
-      class_name: "二班",
-      email: "new@example.test",
-    });
+    h.writeWith(async (input) => ({
+      ok: true,
+      value: { ...latest.profile, ...input, version: 3 },
+    }));
     await c.save();
-    expect(h.writes).toHaveLength(0);
+    expect(h.writes).toEqual([
+      {
+        real_name: "member",
+        login_name: "member",
+        avatar_style: "default",
+        bio: "",
+        college: "信息学院",
+        major: "网络工程",
+        class_name: "2016级2班",
+        version: 2,
+      },
+    ]);
+    expect(c.info.value?.profile.email).toBe("new@example.test");
   } finally {
     c.dispose();
   }
@@ -418,9 +426,7 @@ test("expired challenges cannot authorize a save and a code endpoint 401 clears 
   );
   const c = h.controller;
   try {
-    const draft = c.draft.value;
-    if (!draft) throw new Error("Missing draft");
-    draft.class_name = "2015级1班";
+    c.newEmail.value = "next@example.test";
     await c.requestCode("current");
     c.codes.edit("current", "123456");
     await c.save();

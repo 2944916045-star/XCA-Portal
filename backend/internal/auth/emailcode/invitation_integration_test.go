@@ -91,11 +91,12 @@ func (f activationFixture) assertActivated(t *testing.T, result activationResult
 		t.Fatalf("activation failed: %v", result.err)
 	}
 	identity, err := f.sessions.Get(ctx, result.cookie)
-	if err != nil || identity == nil || identity.UserID != result.userID {
-		t.Fatalf("activation did not establish a session for the invited account: %v", err)
+	if err != nil || identity == nil || identity.UserID != result.userID || identity.ProfileSetupRequired {
+		t.Fatalf("activation did not establish an ordinary portal session: %v", err)
 	}
 	var complete bool
 	err = f.pool.QueryRow(ctx, `SELECT count(*) = 1 AND NOT EXISTS (SELECT 1 FROM memberships)
+		AND NOT EXISTS (SELECT FROM users WHERE profile_setup_pending)
 		AND NOT EXISTS (SELECT 1 FROM membership_departments) AND NOT EXISTS (SELECT 1 FROM role_assignments)
 		AND NOT EXISTS (SELECT 1 FROM audit_events WHERE operation = 'invitation.revoked')
 		FROM audit_events a JOIN invitations i ON i.id = a.invitation_id

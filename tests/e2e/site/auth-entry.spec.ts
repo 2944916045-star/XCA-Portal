@@ -161,13 +161,13 @@ test("without Web Locks a signed-in user keeps read-only access in account secur
   const account: components["schemas"]["AccountCenter"] = {
     account: {
       id: "db150477-8c7d-41a7-b5e5-c13e6bbfe112",
-      login_name: "member",
       status: "active",
       authentication_method: "passkey",
       created_at: "2026-01-01T00:00:00Z",
     },
     profile: {
-      display_name: "Member",
+      login_name: "member",
+      real_name: "Member",
       bio: "",
       avatar_style: "default",
       college: "",

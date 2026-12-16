@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { UiButton, UiField, UiSelect } from "@neoverse-ui/vue";
+import { UiField, UiSelect } from "@neoverse-ui/vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   classNumbers,
@@ -9,14 +9,17 @@ import {
   latestClassYear,
 } from "~/features/account/profile";
 
-const props = defineProps<{ modelValue: string; disabled: boolean; invalid: boolean }>();
+const props = defineProps<{
+  modelValue: string;
+  disabled: boolean;
+  invalid: boolean;
+}>();
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 const { t } = useSiteLocale();
 const latest = ref(latestClassYear());
 const selection = computed(() => classParts(props.modelValue, latest.value));
-const legacy = computed(() => props.modelValue && !selection.value?.number && !props.invalid);
 const years = computed(() => {
-  const options = [{ value: "", label: t("accountCenter.noClass") }];
+  const options = [];
   for (let year = latest.value; year >= firstClassYear; year--) {
     options.push({ value: String(year), label: t("accountCenter.yearOption", { year }) });
   }
@@ -44,75 +47,56 @@ onBeforeUnmount(() => clearTimeout(timer));
 function choose(year: unknown, number: unknown) {
   if (typeof year !== "string") return;
   const suffix = number ? `${number}班` : "";
-  emit("update:modelValue", year ? `${year}级${suffix}` : "");
+  emit("update:modelValue", `${year}级${suffix}`);
 }
 </script>
 
 <template>
-  <div class="profile-class">
-    <UiField
-      v-slot="{ controlAttrs }"
-      control-id="profile-class-year"
-      :label="t('accountCenter.classYear')"
-    >
-      <UiSelect
-        v-bind="controlAttrs"
-        data-testid="profile-class-year"
-        :aria-label="t('accountCenter.classYear')"
-        :options="years"
-        :model-value="selection?.year ?? ''"
-        :disabled="disabled"
-        @update:model-value="choose($event, selection?.number)"
-      />
-    </UiField>
-    <UiField
-      v-slot="{ controlAttrs }"
-      control-id="profile-class-number"
-      :label="t('accountCenter.className')"
-      :required="Boolean(selection?.year)"
-      :validation="invalid ? 'error' : 'none'"
-      :message="invalid ? t('accountCenter.invalidClass') : undefined"
-    >
-      <UiSelect
-        v-bind="controlAttrs"
-        data-testid="profile-class-number"
-        :aria-label="t('accountCenter.className')"
-        :options="numbers"
-        :model-value="selection?.number"
-        :placeholder="
-          t(selection?.year ? 'accountCenter.chooseClass' : 'accountCenter.chooseYearFirst')
-        "
-        :disabled="disabled || !selection?.year"
-        @update:model-value="choose(selection?.year, $event)"
-      />
-    </UiField>
-    <div v-if="legacy" class="profile-class__previous account-panel__hint">
-      {{ t("accountCenter.previousClass", { value: modelValue }) }}
-      <UiButton
-        type="button"
-        variant="ghost"
-        :disabled="disabled"
-        @click="emit('update:modelValue', '')"
-      >
-        {{ t("accountCenter.clearClass") }}
-      </UiButton>
-    </div>
+  <UiField
+    v-slot="{ controlAttrs }"
+    control-id="profile-class-year"
+    required
+    :label="t('accountCenter.classYear')"
+  >
+    <UiSelect
+      v-bind="controlAttrs"
+      data-testid="profile-class-year"
+      :aria-label="t('accountCenter.classYear')"
+      :options="years"
+      :model-value="selection?.year"
+      :placeholder="t('accountCenter.chooseYear')"
+      :disabled="disabled"
+      @update:model-value="choose($event, selection?.number)"
+    />
+  </UiField>
+  <UiField
+    v-slot="{ controlAttrs }"
+    control-id="profile-class-number"
+    :label="t('accountCenter.className')"
+    required
+    :validation="invalid && selection ? 'error' : 'none'"
+    :message="invalid && selection ? t('accountCenter.invalidClass') : undefined"
+  >
+    <UiSelect
+      v-bind="controlAttrs"
+      data-testid="profile-class-number"
+      :aria-label="t('accountCenter.className')"
+      :options="numbers"
+      :model-value="selection?.number"
+      :placeholder="
+        t(selection?.year ? 'accountCenter.chooseClass' : 'accountCenter.chooseYearFirst')
+      "
+      :disabled="disabled || !selection?.year"
+      @update:model-value="choose(selection?.year, $event)"
+    />
+  </UiField>
+  <div v-if="modelValue && !selection" class="profile-class__previous account-panel__hint">
+    {{ t("accountCenter.previousClass", { value: modelValue }) }}
   </div>
 </template>
 
 <style scoped>
-.profile-class {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: start;
-  gap: var(--neoverse-space-3);
-}
 .profile-class__previous {
   grid-column: 1 / -1;
-}
-@media (max-width: 22rem) {
-  .profile-class {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

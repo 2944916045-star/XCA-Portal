@@ -84,6 +84,31 @@ func (f adminFixture) assertEmptyBatch(t *testing.T) {
 	}
 }
 
+func TestInvitationBatchEmailOnlyAndExplicitNames(t *testing.T) {
+	f := adminSetup(t)
+	const first = `{"email":"first@example.invalid","request_id":"` + inviteRequestID + `"}`
+	const second = `{"email":"second@example.invalid","request_id":"` + secondRequest + `"}`
+	draft := `{"recipients":[` + first + `,` + second + `,{"email":"third@example.invalid","login_name":"THIRD","request_id":"` + f.accessID + `"}],"ttl_us":3600000000,"reason":"Project participants"}`
+	proof := f.inviteProof(t, draft)
+	post := func(target string, status int) string {
+		t.Helper()
+		return f.request(t, f.manager, f.managerID, "POST", batchPath, inviteWrite(`{"target":`+target+`}`, proof), adminOrigin, status)
+	}
+	for _, changed := range []string{`"login_name":"replacement"`, `"display_name":"Replacement"`} {
+		target := strings.Replace(draft, second, withPreset(second, changed), 1)
+		if !strings.Contains(post(target, 400), "invalid_or_expired_step_up") {
+			t.Fatal("an unapproved recipient name did not invalidate the batch proof")
+		}
+	}
+	target := strings.Replace(draft, second, withPreset(second, `"login_name":"  ","display_name":""`), 1)
+	var rows []az.InvitationCreated
+	if json.Unmarshal([]byte(post(target, 201)), &rows) != nil || len(rows) != 3 ||
+		!strings.HasPrefix(rows[0].Invitation.LoginName, "user-") || !strings.HasPrefix(rows[1].Invitation.LoginName, "user-") ||
+		rows[0].Invitation.LoginName == rows[1].Invitation.LoginName || rows[2].Invitation.LoginName != "third" {
+		t.Fatal("batch did not generate distinct initial logins and preserve the explicit login")
+	}
+}
+
 func TestInvitationBatchRejectsInvalidRowsAndRollsBackConflicts(t *testing.T) {
 	f := adminSetup(t)
 	options := func(target string) string { return `{"method":"email_otp","target":` + target + `}` }
@@ -95,7 +120,10 @@ func TestInvitationBatchRejectsInvalidRowsAndRollsBackConflicts(t *testing.T) {
 		strings.Replace(batchDraft, "ben@", "ANN@", 1),
 		strings.Replace(batchDraft, `"ben"`, `"ann"`, 1),
 		strings.Replace(batchDraft, secondRequest, strings.ToUpper(inviteRequestID), 1),
-		strings.Replace(batchDraft, "Ben", "", 1),
+		strings.Replace(batchDraft, `"Ben"`, `null`, 1),
+		strings.Replace(batchDraft, `"ben"`, `null`, 1),
+		strings.Replace(batchDraft, "Ben", `line\nbreak`, 1),
+		strings.Replace(batchDraft, `"email":`, `"real_name":"Private","email":`, 1),
 		strings.Replace(batchDraft, `"email":`, `"actor_id":"extra","email":`, 1),
 		strings.Replace(batchDraft, `"email":`, `"email":"duplicate","email":`, 1),
 	} {

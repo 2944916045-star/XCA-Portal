@@ -1,5 +1,6 @@
 import type { components } from "../../../backend/api/openapi.generated";
 import academics from "../../../backend/internal/account/academics.json";
+import { normalizedLogin } from "../../utils/login";
 
 export const avatarStyles = [
   "default",
@@ -10,14 +11,16 @@ export const avatarStyles = [
 ] as const satisfies readonly AvatarStyle[];
 export type AvatarStyle = components["schemas"]["AccountAvatarStyle"];
 export type ProfileInput = components["schemas"]["AccountProfileInput"];
-export type ProfileFields = Omit<components["schemas"]["AccountProfile"], "version" | "updated_at">;
-export type Verification = "current" | "both" | undefined;
+export type ProfileFields = Omit<
+  components["schemas"]["AccountProfile"],
+  "version" | "updated_at" | "email"
+>;
 export interface ProfileIssues {
+  login: boolean;
   name: boolean;
   bio: boolean;
   program: boolean;
   className: boolean;
-  email: boolean;
 }
 
 export const profileLimits = { name: 64, bio: 280 } as const;
@@ -60,15 +63,17 @@ export function normalizedEmail(email: string) {
   return email.trim().toLowerCase();
 }
 
-export function verificationFor(baseline: ProfileFields, draft: ProfileFields): Verification {
-  if (normalizedEmail(draft.email) !== baseline.email) return "both";
+export function replacementEmail(value: string, current: string) {
+  const email = normalizedEmail(value);
   if (
-    draft.college !== baseline.college ||
-    draft.major !== baseline.major ||
-    draft.class_name !== baseline.class_name
+    email === current ||
+    email.length > 254 ||
+    !/^[!-~]+$/.test(email) ||
+    !/^[^@]+@[^@]+$/.test(email) ||
+    /(^\.|\.$|\.\.|\.@|@\.)/.test(email)
   )
-    return "current";
-  return undefined;
+    return;
+  return email;
 }
 
 export function avatarStyle(value: unknown): value is AvatarStyle {
@@ -79,51 +84,48 @@ export function unicodeLength(value: string): number {
   return Array.from(value).length;
 }
 
-export function validateProfile(input: ProfileFields, savedClass = ""): ProfileIssues {
-  const name = unicodeLength(input.display_name.trim());
-  const className = input.class_name;
-  const email = normalizedEmail(input.email);
+export function validateProfile(input: ProfileFields, setup = false): ProfileIssues {
+  const name = input.real_name.trim();
   return {
-    name: name < 1 || name > profileLimits.name,
+    login: !normalizedLogin(input.login_name),
+    name:
+      (!name && (setup || !!input.real_name)) ||
+      unicodeLength(name) > profileLimits.name ||
+      /\p{Cc}/u.test(name),
     bio: unicodeLength(input.bio) > profileLimits.bio,
-    program: !validProgram(input.college, input.major),
-    className: className !== savedClass && className !== "" && !classParts(className)?.number,
-    email:
-      email.length > 254 ||
-      !/^[!-~]+$/.test(email) ||
-      !/^[^@]+@[^@]+$/.test(email) ||
-      /(^\.|\.$|\.\.|\.@|@\.)/.test(email),
+    program: !input.college || !validProgram(input.college, input.major),
+    className: !classParts(input.class_name)?.number,
   };
 }
 
 export function prepareProfile(draft: ProfileFields): ProfileFields {
   return {
     ...draft,
-    display_name: draft.display_name.trim(),
-    email: normalizedEmail(draft.email),
+    login_name: draft.login_name.trim().toLowerCase(),
+    real_name: draft.real_name.trim(),
   };
 }
 
 export function profileFields(profile: ProfileFields): ProfileFields {
   return {
-    display_name: profile.display_name,
+    login_name: profile.login_name,
+    real_name: profile.real_name,
     bio: profile.bio,
     avatar_style: profile.avatar_style,
     college: profile.college,
     major: profile.major,
     class_name: profile.class_name,
-    email: profile.email,
   };
 }
 
 export function profilesMatch(a: ProfileFields, b: ProfileFields): boolean {
   return (
-    a.display_name === b.display_name &&
+    a.login_name === b.login_name &&
+    a.real_name === b.real_name &&
     a.bio === b.bio &&
     a.avatar_style === b.avatar_style &&
     a.college === b.college &&
     a.major === b.major &&
-    a.class_name === b.class_name &&
-    a.email === b.email
+    a.class_name === b.class_name
   );
 }
