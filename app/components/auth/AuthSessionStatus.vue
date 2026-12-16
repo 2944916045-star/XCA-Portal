@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { UiBadge, UiButton, UiNotice, UiSpinner } from "@neoverse-ui/vue";
+import { UiBadge, UiButton, UiNotice } from "@neoverse-ui/vue";
+import AccountReveal from "~/components/account/AccountReveal.vue";
 import type { AuthSnapshot } from "~/features/auth/session/client";
 
 defineProps<{
@@ -16,25 +17,29 @@ const { t } = useSiteLocale();
 <template>
   <section class="passkey-qa__section passkey-qa__session" aria-labelledby="passkey-qa-session">
     <h2 id="passkey-qa-session">{{ t("passkeyQa.session") }}</h2>
-    <p class="passkey-qa__status" data-testid="qa-status" :data-status="snapshot.status">
-      <template v-if="snapshot.status === 'authenticated' && snapshot.identity">
-        <strong data-testid="qa-identity">{{ snapshot.identity.user }}</strong>
-        <UiBadge variant="success">{{ t("passkeyQa.authenticated") }}</UiBadge>
-        <span v-if="signedInWith" class="passkey-qa__method">
-          {{ t("accountCenter.authenticationMethod") }} · {{ signedInWith }}
-        </span>
-      </template>
-      <template v-else-if="snapshot.status === 'guest'">{{ t("passkeyQa.guest") }}</template>
-      <template v-else-if="snapshot.status === 'error'">
-        {{ t("passkeyQa.error.unavailable") }}
-        <UiButton variant="ghost" @click="$emit('refresh')">
-          {{ t("passkeyQa.refresh") }}
-        </UiButton>
-      </template>
-      <template v-else>
-        <UiSpinner size="sm" :label="t('passkeyQa.checking')" />
-      </template>
-    </p>
+    <AccountReveal
+      class="passkey-qa__summary"
+      :loading="snapshot.status === 'checking' || snapshot.status === 'unknown'"
+      :label="t('passkeyQa.checking')"
+      variant="line"
+    >
+      <p class="passkey-qa__status" data-testid="qa-status" :data-status="snapshot.status">
+        <template v-if="snapshot.status === 'authenticated' && snapshot.identity">
+          <strong data-testid="qa-identity">{{ snapshot.identity.user }}</strong>
+          <UiBadge variant="success">{{ t("passkeyQa.authenticated") }}</UiBadge>
+          <span v-if="signedInWith" class="passkey-qa__method">
+            {{ t("accountCenter.authenticationMethod") }} · {{ signedInWith }}
+          </span>
+        </template>
+        <template v-else-if="snapshot.status === 'guest'">{{ t("passkeyQa.guest") }}</template>
+        <template v-else-if="snapshot.status === 'error'">
+          {{ t("passkeyQa.error.unavailable") }}
+          <UiButton variant="ghost" @click="$emit('refresh')">
+            {{ t("passkeyQa.refresh") }}
+          </UiButton>
+        </template>
+      </p>
+    </AccountReveal>
     <UiNotice
       v-if="writesReady === false"
       variant="warning"

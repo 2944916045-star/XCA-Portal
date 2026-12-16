@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { UiButton, UiCard, UiNotice } from "@neoverse-ui/vue";
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import AccountReveal from "~/components/account/AccountReveal.vue";
 import AuthEmailForm from "~/components/auth/AuthEmailForm.vue";
 import AuthSessionStatus from "~/components/auth/AuthSessionStatus.vue";
 import PasskeyCredentialList from "~/components/auth/PasskeyCredentialList.vue";
@@ -413,53 +414,53 @@ if (!embedded) {
         @conditional="login(true)"
       />
 
-      <section
+      <AccountReveal
         v-if="snapshot.status === 'authenticated' && (embedded || capabilities?.management)"
-        class="passkey-qa__section"
-        aria-labelledby="passkey-qa-passkey"
+        :loading="!!checkingCapabilities"
+        :label="t('accountCenter.checkingPasskeys')"
+        variant="details"
       >
-        <div class="passkey-qa__section-heading">
-          <h2 id="passkey-qa-passkey">
-            {{ t(embedded ? "accountCenter.passkey" : "passkeyQa.passkeyTitle") }}
-          </h2>
-          <UiButton
-            v-if="capabilities?.management"
-            data-testid="qa-register"
-            :disabled="!supported || writesReady !== true || Boolean(running)"
-            :loading="running === 'register'"
-            @click="register"
-          >
-            {{ t(embedded ? "accountCenter.passkeyRegister" : "passkeyQa.register") }}
-          </UiButton>
-        </div>
-        <UiNotice v-if="activationGuide" variant="info">{{
-          t("account.activationGuide")
-        }}</UiNotice>
-        <p v-if="checkingCapabilities" class="passkey-qa__hint" role="status">
-          {{ t("accountCenter.checkingPasskeys") }}
-        </p>
-        <p v-else-if="capabilities?.management === false" class="passkey-qa__hint" role="status">
-          {{ t("accountCenter.passkeyManagementOff") }}
-        </p>
-        <div v-else-if="!capabilities?.management" class="passkey-qa__actions">
-          <span role="status">{{ t("accountCenter.passkeyCheckFailed") }}</span>
-          <UiButton variant="secondary" size="sm" @click="emit('retry')">
-            {{ t("accountCenter.retry") }}
-          </UiButton>
-        </div>
-        <p v-else-if="qa" class="passkey-qa__hint">{{ t("passkeyQa.cancelHint") }}</p>
-      </section>
+        <section class="passkey-qa__section" aria-labelledby="passkey-qa-passkey">
+          <div class="passkey-qa__section-heading">
+            <h2 id="passkey-qa-passkey">
+              {{ t(embedded ? "accountCenter.passkey" : "passkeyQa.passkeyTitle") }}
+            </h2>
+            <UiButton
+              v-if="capabilities?.management"
+              data-testid="qa-register"
+              :disabled="!supported || writesReady !== true || Boolean(running)"
+              :loading="running === 'register'"
+              @click="register"
+            >
+              {{ t(embedded ? "accountCenter.passkeyRegister" : "passkeyQa.register") }}
+            </UiButton>
+          </div>
+          <UiNotice v-if="activationGuide" variant="info">{{
+            t("account.activationGuide")
+          }}</UiNotice>
+          <p v-if="capabilities?.management === false" class="passkey-qa__hint" role="status">
+            {{ t("accountCenter.passkeyManagementOff") }}
+          </p>
+          <div v-else-if="!capabilities?.management" class="passkey-qa__actions">
+            <span role="status">{{ t("accountCenter.passkeyCheckFailed") }}</span>
+            <UiButton variant="secondary" size="sm" @click="emit('retry')">
+              {{ t("accountCenter.retry") }}
+            </UiButton>
+          </div>
+          <p v-else-if="qa" class="passkey-qa__hint">{{ t("passkeyQa.cancelHint") }}</p>
+        </section>
 
-      <PasskeyCredentialList
-        v-if="snapshot.status === 'authenticated' && capabilities?.management"
-        :credentials="credentials"
-        :state="credentialState"
-        :running="Boolean(running)"
-        :read-only="writesReady !== true"
-        :embedded="embedded"
-        @refresh="loadCredentials(true)"
-        @revoke="revoke"
-      />
+        <PasskeyCredentialList
+          v-if="capabilities?.management"
+          :credentials="credentials"
+          :state="credentialState"
+          :running="Boolean(running)"
+          :read-only="writesReady !== true"
+          :embedded="embedded"
+          @refresh="loadCredentials(true)"
+          @revoke="revoke"
+        />
+      </AccountReveal>
 
       <UiButton
         v-if="

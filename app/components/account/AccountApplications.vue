@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { UiButton, UiCard, UiDialog, UiNotice, UiSpinner, UiTag } from "@neoverse-ui/vue";
+import { UiButton, UiCard, UiDialog, UiNotice, UiSkeleton, UiTag } from "@neoverse-ui/vue";
 import { computed, type Ref, watch } from "vue";
 import { useApplications } from "~/features/account/use-applications";
+import AccountReveal from "./AccountReveal.vue";
+import AccountSkeletonBlocks from "./AccountSkeletonBlocks.vue";
 
 const props = defineProps<{ userId: string; writesReady: Ref<boolean | undefined> }>();
 const emit = defineEmits<{ busy: [value: boolean] }>();
@@ -35,72 +37,79 @@ watch(revoking, (busy) => emit("busy", busy), { flush: "sync" });
     <UiNotice v-if="notice" :variant="notice === 'revoked' ? 'success' : 'warning'" role="status">
       {{ t(`accountApps.${notice}`) }}
     </UiNotice>
-    <UiSpinner v-if="state.status === 'loading'" :label="t('accountApps.loading')" />
-    <UiNotice v-else-if="state.status === 'disabled'" variant="info" role="status">
-      {{ t("accountApps.disabled") }}
-    </UiNotice>
-    <UiNotice v-else-if="state.status !== 'ready'" variant="warning" role="status">
-      {{ t("accountApps.unavailable") }}
-    </UiNotice>
-    <UiNotice
-      v-else-if="!state.items.length"
-      variant="info"
-      role="status"
-      data-testid="oidc-applications-empty"
-    >
-      {{ t("accountApps.empty") }}
-    </UiNotice>
-    <template v-else>
-      <UiCard
-        v-for="(app, index) in state.items"
-        :key="app.client_id"
-        as="section"
-        surface="auto"
-        class="account-panel account-app"
-        data-testid="oidc-application"
-        :aria-labelledby="`account-app-${index}`"
+    <AccountReveal :loading="state.status === 'loading'" :label="t('accountApps.loading')">
+      <template #skeleton>
+        <UiCard class="account-panel" surface="auto">
+          <UiSkeleton variant="title" width="min(12rem, 46%)" />
+          <AccountSkeletonBlocks variant="details" />
+        </UiCard>
+      </template>
+      <UiNotice v-if="state.status === 'disabled'" variant="info" role="status">
+        {{ t("accountApps.disabled") }}
+      </UiNotice>
+      <UiNotice v-else-if="state.status !== 'ready'" variant="warning" role="status">
+        {{ t("accountApps.unavailable") }}
+      </UiNotice>
+      <UiNotice
+        v-else-if="!state.items.length"
+        variant="info"
+        role="status"
+        data-testid="oidc-applications-empty"
       >
-        <div class="account-actions account-app__header">
-          <h2 :id="`account-app-${index}`" class="account-panel__title">
-            <bdi>{{ app.name }}</bdi>
-          </h2>
-          <UiButton
-            variant="secondary"
-            size="sm"
-            data-testid="oidc-revoke"
-            :aria-describedby="`account-app-${index}`"
-            :disabled="!writesReady || revoking"
-            @click="select(app)"
-          >
-            {{ t("accountApps.revoke") }}
-          </UiButton>
-        </div>
-        <p v-if="app.description" class="account-panel__hint" dir="auto">{{ app.description }}</p>
-        <dl class="account-facts">
-          <div>
-            <dt>{{ t("accountApps.clientId") }}</dt>
-            <dd><code>{{ app.client_id }}</code></dd>
+        {{ t("accountApps.empty") }}
+      </UiNotice>
+      <template v-else>
+        <UiCard
+          v-for="(app, index) in state.items"
+          :key="app.client_id"
+          as="section"
+          surface="auto"
+          class="account-panel account-app"
+          data-testid="oidc-application"
+          :aria-labelledby="`account-app-${index}`"
+        >
+          <div class="account-actions account-app__header">
+            <h2 :id="`account-app-${index}`" class="account-panel__title">
+              <bdi>{{ app.name }}</bdi>
+            </h2>
+            <UiButton
+              variant="secondary"
+              size="sm"
+              data-testid="oidc-revoke"
+              :aria-describedby="`account-app-${index}`"
+              :disabled="!writesReady || revoking"
+              @click="select(app)"
+            >
+              {{ t("accountApps.revoke") }}
+            </UiButton>
           </div>
-          <div>
-            <dt>{{ t("accountApps.grantedAt") }}</dt>
-            <dd>
-              <time :datetime="app.granted_at">{{ dates.format(new Date(app.granted_at)) }}</time>
-            </dd>
-          </div>
-          <div>
-            <dt>{{ t("accountApps.sessions") }}</dt>
-            <dd data-testid="oidc-sessions">{{ app.sessions }}</dd>
-          </div>
-        </dl>
-        <h3 class="account-panel__subtitle">{{ t("accountApps.scopes") }}</h3>
-        <ul class="account-app__scopes" data-testid="oidc-scopes">
-          <li v-for="scope in app.scopes" :key="scope">
-            <UiTag variant="info" size="sm"><code>{{ scope }}</code></UiTag>
-            <span>{{ t(`oidc.scope.${scope}`) }}</span>
-          </li>
-        </ul>
-      </UiCard>
-    </template>
+          <p v-if="app.description" class="account-panel__hint" dir="auto">{{ app.description }}</p>
+          <dl class="account-facts">
+            <div>
+              <dt>{{ t("accountApps.clientId") }}</dt>
+              <dd><code>{{ app.client_id }}</code></dd>
+            </div>
+            <div>
+              <dt>{{ t("accountApps.grantedAt") }}</dt>
+              <dd>
+                <time :datetime="app.granted_at">{{ dates.format(new Date(app.granted_at)) }}</time>
+              </dd>
+            </div>
+            <div>
+              <dt>{{ t("accountApps.sessions") }}</dt>
+              <dd data-testid="oidc-sessions">{{ app.sessions }}</dd>
+            </div>
+          </dl>
+          <h3 class="account-panel__subtitle">{{ t("accountApps.scopes") }}</h3>
+          <ul class="account-app__scopes" data-testid="oidc-scopes">
+            <li v-for="scope in app.scopes" :key="scope">
+              <UiTag variant="info" size="sm"><code>{{ scope }}</code></UiTag>
+              <span>{{ t(`oidc.scope.${scope}`) }}</span>
+            </li>
+          </ul>
+        </UiCard>
+      </template>
+    </AccountReveal>
     <UiDialog
       :open="!!target"
       :title="t('accountApps.confirmTitle')"

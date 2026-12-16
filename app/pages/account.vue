@@ -29,7 +29,9 @@ const identity = computed(() =>
     : undefined,
 );
 const section = computed(() =>
-  !selected.value && identity.value ? accountSection(currentRoute.value.query.section) : undefined,
+  !selected.value && (identity.value || status.value === "checking")
+    ? accountSection(currentRoute.value.query.section)
+    : undefined,
 );
 const permissions = usePermissions(() =>
   !setup.value && status.value === "ready" ? (info.value?.account.id ?? "") : "",
@@ -51,6 +53,7 @@ useSeoMeta({
     v-else
     data-testid="account-center"
     :data-status="status"
+    :checking="status === 'checking'"
     :section="section"
     :module="selected"
     :identity="identity"

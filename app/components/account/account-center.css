@@ -170,6 +170,7 @@
   }
   .account-panel--wide .account-facts > div {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
   }
   .account-panel--wide .account-facts > div + div {

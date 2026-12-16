@@ -2,6 +2,7 @@
 import { UiButton, UiCard, UiNotice } from "@neoverse-ui/vue";
 import { computed, shallowRef, watch } from "vue";
 import { NuxtLink } from "#components";
+import AccountReveal from "~/components/account/AccountReveal.vue";
 import AuditDetail from "~/components/admin/AuditDetail.vue";
 import AuditEvents from "~/components/admin/AuditEvents.vue";
 import AuditFilters from "~/components/admin/AuditFilters.vue";
@@ -97,23 +98,24 @@ function previous() {
   />
   <div v-else-if="domains.length" class="admin-stack">
     <AuditFilters :domains="domains" :applied="page.filters" @apply="apply" />
-    <UiCard
-      as="section"
-      class="admin-panel admin-stack"
-      aria-labelledby="audit-results-title"
-      :aria-busy="state === 'loading'"
-    >
+    <UiCard as="section" class="admin-panel admin-stack" aria-labelledby="audit-results-title">
       <h2 id="audit-results-title">{{ t("adminAudit.results") }}</h2>
-      <AuditEvents v-if="data" :events="events" :label="t('adminAudit.results')" />
-      <p v-else-if="state === 'loading'" role="status">{{ t("adminAudit.loading") }}</p>
-      <UiNotice
-        v-else-if="state === 'denied' || state === 'error'"
-        variant="warning"
-        role="status"
-        >{{
-          t(state === "denied" ? "admin.denied" : "adminAudit.error")
-        }}</UiNotice
+      <AccountReveal
+        v-if="state !== 'idle'"
+        :loading="state === 'loading'"
+        :label="t('adminAudit.loading')"
+        variant="table"
       >
+        <AuditEvents v-if="data" :events="events" :label="t('adminAudit.results')" />
+        <UiNotice
+          v-else-if="state === 'denied' || state === 'error'"
+          variant="warning"
+          role="status"
+          >{{
+            t(state === "denied" ? "admin.denied" : "adminAudit.error")
+          }}</UiNotice
+        >
+      </AccountReveal>
       <div class="admin-actions">
         <UiButton variant="ghost" :disabled="page.cursors.length === 1" @click="previous">{{
           t("adminAudit.previous")

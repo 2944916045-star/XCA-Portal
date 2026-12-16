@@ -30,20 +30,21 @@ const active = computed(() => data.value?.invitations.some((row) => row.status =
     aria-live="polite"
   >
     <h3>{{ t("adminInvitations.recovery") }}</h3>
-    <InvitationReadState :state="state" @refresh="refresh" />
-    <template v-if="data?.invitations.length">
-      <p v-for="row in data.invitations" :key="row.id" class="invitation-match">
-        <NuxtLink :to="{ path: '/admin/invitations', query: { id: row.id } }" no-prefetch
-          >{{ row.login_name }} · {{ row.masked_email }}</NuxtLink
-        >
-        · {{ t(`adminInvitations.status.${row.status}`) }}
-        · {{ describePreset(t, row) }}
-      </p>
-      <p>
-        {{ t(active ? "adminInvitations.recovered" : "adminInvitations.inactive") }}
-      </p>
-    </template>
-    <p v-else-if="data">{{ t("adminInvitations.notConfirmed") }}</p>
+    <InvitationReadState :state="state" variant="line" @refresh="refresh">
+      <template v-if="data?.invitations.length">
+        <p v-for="row in data.invitations" :key="row.id" class="invitation-match">
+          <NuxtLink :to="{ path: '/admin/invitations', query: { id: row.id } }" no-prefetch
+            >{{ row.login_name }} · {{ row.masked_email }}</NuxtLink
+          >
+          · {{ t(`adminInvitations.status.${row.status}`) }}
+          · {{ describePreset(t, row) }}
+        </p>
+        <p>
+          {{ t(active ? "adminInvitations.recovered" : "adminInvitations.inactive") }}
+        </p>
+      </template>
+      <p v-else-if="data">{{ t("adminInvitations.notConfirmed") }}</p>
+    </InvitationReadState>
     <div class="admin-actions">
       <UiButton v-if="data" type="button" variant="secondary" @click="refresh()">{{
         t("adminMembers.retryRead")

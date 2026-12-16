@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { UiAction, UiButton, UiNotice, UiSpinner } from "@neoverse-ui/vue";
+import { UiAction, UiButton, UiNotice } from "@neoverse-ui/vue";
 import { computed, watch } from "vue";
 import { NuxtLink } from "#components";
+import AccountReveal from "~/components/account/AccountReveal.vue";
 import { TERMINAL_LOGIN_LINK } from "~/config/site";
 import type { AccountController } from "~/features/account/use-account";
 import { provideAdmin } from "~/features/admin/context";
@@ -37,21 +38,28 @@ watch(
 
 <template>
   <div class="admin-stack">
-    <UiSpinner v-if="busy" :label="t('admin.checking')" />
-    <div v-else-if="status === 'guest'" class="admin-stack">
-      <p>{{ t("admin.signin") }}</p>
-      <UiAction :as="NuxtLink" :to="TERMINAL_LOGIN_LINK">{{ t("account.signin") }}</UiAction>
-    </div>
-    <UiNotice v-else-if="denied" variant="warning" role="status">{{ t("admin.denied") }}</UiNotice>
-    <template v-else-if="ready">
-      <UiNotice v-if="notice" role="status">{{ t(notice) }}</UiNotice>
-      <div :key="actor" class="admin-stack"><NuxtPage /></div>
-    </template>
-    <div v-else class="admin-stack">
-      <p role="status">{{ t("admin.unavailable") }}</p>
-      <UiButton variant="secondary" @click="actor ? ctx.refresh() : retry()">
-        {{ t("accountCenter.retry") }}
-      </UiButton>
-    </div>
+    <AccountReveal
+      :loading="busy"
+      :label="t('admin.checking')"
+      :variant="selected === 'overview' ? 'cards' : 'table'"
+    >
+      <div v-if="status === 'guest'" class="admin-stack">
+        <p>{{ t("admin.signin") }}</p>
+        <UiAction :as="NuxtLink" :to="TERMINAL_LOGIN_LINK">{{ t("account.signin") }}</UiAction>
+      </div>
+      <UiNotice v-else-if="denied" variant="warning" role="status">{{
+        t("admin.denied")
+      }}</UiNotice>
+      <template v-else-if="ready">
+        <UiNotice v-if="notice" role="status">{{ t(notice) }}</UiNotice>
+        <div :key="actor" class="admin-stack"><NuxtPage /></div>
+      </template>
+      <div v-else class="admin-stack">
+        <p role="status">{{ t("admin.unavailable") }}</p>
+        <UiButton variant="secondary" @click="actor ? ctx.refresh() : retry()">
+          {{ t("accountCenter.retry") }}
+        </UiButton>
+      </div>
+    </AccountReveal>
   </div>
 </template>

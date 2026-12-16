@@ -161,48 +161,49 @@ function page(next: boolean) {
     </UiCard>
     <UiCard as="section" surface="auto" class="admin-panel admin-stack">
       <h2>{{ t("adminMembers.results") }}</h2>
-      <MemberReadState :state="state" @refresh="refresh" />
-      <template v-if="data">
-        <UiTable
-          v-if="data.members.length"
-          class="admin-table"
-          :aria-label="t('adminMembers.results')"
-        >
-          <thead>
-            <tr>
-              <th scope="col">{{ t("adminMembers.displayName") }}</th>
-              <th scope="col">{{ t("adminMembers.login") }}</th>
-              <th scope="col">{{ t("adminMembers.accountStatus") }}</th>
-              <th scope="col">{{ t("adminMembers.membershipStatus") }}</th>
-              <th scope="col">{{ t("adminMembers.departments") }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="member in data.members" :key="member.user_id">
-              <td :data-label="t('adminMembers.displayName')">
-                <NuxtLink :to="`/admin/members/${member.user_id}`" no-prefetch>{{
-                  member.display_name
-                }}</NuxtLink>
-              </td>
-              <td :data-label="t('adminMembers.login')">{{ member.login_name }}</td>
-              <td :data-label="t('adminMembers.accountStatus')">
-                {{ t(`adminMembers.account.${member.account_status}`) }}
-              </td>
-              <td :data-label="t('adminMembers.membershipStatus')">
-                {{ t(`adminMembers.status.${member.membership_status}`) }}
-              </td>
-              <td :data-label="t('adminMembers.departments')">
-                {{
-                  member.department_slugs
-                    .map((slug) => t(`adminMembers.department.${slug}`))
-                    .join(t("adminMembers.separator")) || t("adminMembers.noDepartments")
-                }}
-              </td>
-            </tr>
-          </tbody>
-        </UiTable>
-        <p v-else role="status">{{ t("adminMembers.noMatches") }}</p>
-      </template>
+      <MemberReadState :state="state" variant="table" @refresh="refresh">
+        <template v-if="data">
+          <UiTable
+            v-if="data.members.length"
+            class="admin-table"
+            :aria-label="t('adminMembers.results')"
+          >
+            <thead>
+              <tr>
+                <th scope="col">{{ t("adminMembers.displayName") }}</th>
+                <th scope="col">{{ t("adminMembers.login") }}</th>
+                <th scope="col">{{ t("adminMembers.accountStatus") }}</th>
+                <th scope="col">{{ t("adminMembers.membershipStatus") }}</th>
+                <th scope="col">{{ t("adminMembers.departments") }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="member in data.members" :key="member.user_id">
+                <td :data-label="t('adminMembers.displayName')">
+                  <NuxtLink :to="`/admin/members/${member.user_id}`" no-prefetch>{{
+                    member.display_name
+                  }}</NuxtLink>
+                </td>
+                <td :data-label="t('adminMembers.login')">{{ member.login_name }}</td>
+                <td :data-label="t('adminMembers.accountStatus')">
+                  {{ t(`adminMembers.account.${member.account_status}`) }}
+                </td>
+                <td :data-label="t('adminMembers.membershipStatus')">
+                  {{ t(`adminMembers.status.${member.membership_status}`) }}
+                </td>
+                <td :data-label="t('adminMembers.departments')">
+                  {{
+                    member.department_slugs
+                      .map((slug) => t(`adminMembers.department.${slug}`))
+                      .join(t("adminMembers.separator")) || t("adminMembers.noDepartments")
+                  }}
+                </td>
+              </tr>
+            </tbody>
+          </UiTable>
+          <p v-else role="status">{{ t("adminMembers.noMatches") }}</p>
+        </template>
+      </MemberReadState>
       <nav class="admin-actions" :aria-label="t('adminMembers.pagination')">
         <UiButton
           type="button"

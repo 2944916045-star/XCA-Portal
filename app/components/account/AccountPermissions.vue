@@ -3,6 +3,7 @@ import { UiButton } from "@neoverse-ui/vue";
 import { computed } from "vue";
 import type { PermissionController } from "~/features/authorization/controller";
 import { isRoleBundle, roleBundles, rolePresets } from "~/features/authorization/role-presets";
+import AccountReveal from "./AccountReveal.vue";
 import ManagementRoleList from "./ManagementRoleList.vue";
 
 const props = defineProps<{ controller: PermissionController }>();
@@ -26,7 +27,13 @@ const bundle = computed(() => {
   <div class="account-permissions" data-testid="account-permissions">
     <dt>{{ t("accountPermissions.heading") }}</dt>
     <dd>
-      <div role="status" :aria-busy="state.status === 'loading'" :data-state="state.status">
+      <AccountReveal
+        role="status"
+        :loading="state.status === 'loading'"
+        :label="t('accountPermissions.loading')"
+        :data-state="state.status"
+        variant="line"
+      >
         <template v-if="state.status === 'ready'">
           <template v-if="state.value.roles.length">
             <div v-if="bundle" class="role-summary">
@@ -39,16 +46,13 @@ const bundle = computed(() => {
           </template>
           <template v-else>{{ t("accountPermissions.empty") }}</template>
         </template>
-        <template v-else-if="state.status === 'loading'">{{
-          t("accountPermissions.loading")
-        }}</template>
         <template v-else-if="state.status === 'denied' || state.status === 'unauthenticated'">{{
           t("accountPermissions.denied")
         }}</template>
         <template v-else-if="state.status === 'unavailable'">{{
           t("accountPermissions.unavailable")
         }}</template>
-      </div>
+      </AccountReveal>
       <UiButton
         v-if="state.status === 'unavailable' || state.status === 'unauthenticated'"
         variant="ghost"

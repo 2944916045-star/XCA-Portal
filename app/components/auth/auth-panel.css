@@ -81,7 +81,7 @@
   .passkey-qa--embedded .passkey-qa__session > * {
     grid-column: 1 / -1;
   }
-  .passkey-qa--embedded .passkey-qa__session > :is(h2, p) {
+  .passkey-qa--embedded .passkey-qa__session > :is(h2, .passkey-qa__summary) {
     grid-column: 1;
     overflow-wrap: anywhere;
   }

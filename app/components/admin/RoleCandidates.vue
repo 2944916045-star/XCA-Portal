@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { UiButton, UiCard, UiField, UiSearchBox, UiSelect, UiTable } from "@neoverse-ui/vue";
 import { computed, ref, watch } from "vue";
+import AccountReveal from "~/components/account/AccountReveal.vue";
 import { useSiteLocale } from "~/composables/useSiteLocale";
 import { useAdmin } from "~/features/admin/context";
 import type { RoleSelection } from "~/features/admin/role-change";
@@ -79,43 +80,57 @@ function applySearch() {
         }}</UiButton>
       </form>
       <p v-if="isRoleBundle(preset)">{{ t(`accountPermissions.${preset}Description`) }}</p>
-      <UiTable v-if="data?.candidates.length" class="admin-table" aria-labelledby="role-candidates">
-        <thead>
-          <tr>
-            <th scope="col">{{ t("adminRoles.account") }}</th>
-            <th scope="col">{{ t("adminRoles.accountId") }}</th>
-            <th scope="col">{{ t("adminRoles.action") }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in data.candidates" :key="row.user_id">
-            <td :data-label="t('adminRoles.account')">
-              {{ row.display_name }} · {{ row.login_name }}
-            </td>
-            <td :data-label="t('adminRoles.accountId')">{{ row.user_id }}</td>
-            <td :data-label="t('adminRoles.action')">
-              <UiButton
-                v-if="row.user_id !== admin.actor.value"
-                size="sm"
-                variant="secondary"
-                @click="
-                  emit('select', {
-                    action: 'grant',
-                    userId: row.user_id,
-                    preset,
-                    login: row.login_name,
-                    name: row.display_name,
-                  })
-                "
-                >{{
-                  t("adminRoles.grant")
-                }}</UiButton
-              >
-            </td>
-          </tr>
-        </tbody>
-      </UiTable>
-      <p v-else-if="data" role="status">{{ t("adminRoles.noCandidates") }}</p>
+      <AccountReveal
+        v-if="state !== 'idle'"
+        :loading="state === 'loading'"
+        :label="t('adminRoles.loading')"
+        variant="table"
+      >
+        <UiTable
+          v-if="data?.candidates.length"
+          class="admin-table"
+          aria-labelledby="role-candidates"
+        >
+          <thead>
+            <tr>
+              <th scope="col">{{ t("adminRoles.account") }}</th>
+              <th scope="col">{{ t("adminRoles.accountId") }}</th>
+              <th scope="col">{{ t("adminRoles.action") }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in data.candidates" :key="row.user_id">
+              <td :data-label="t('adminRoles.account')">
+                {{ row.display_name }} · {{ row.login_name }}
+              </td>
+              <td :data-label="t('adminRoles.accountId')">{{ row.user_id }}</td>
+              <td :data-label="t('adminRoles.action')">
+                <UiButton
+                  v-if="row.user_id !== admin.actor.value"
+                  size="sm"
+                  variant="secondary"
+                  @click="
+                    emit('select', {
+                      action: 'grant',
+                      userId: row.user_id,
+                      preset,
+                      login: row.login_name,
+                      name: row.display_name,
+                    })
+                  "
+                  >{{
+                    t("adminRoles.grant")
+                  }}</UiButton
+                >
+              </td>
+            </tr>
+          </tbody>
+        </UiTable>
+        <p v-else-if="data" role="status">{{ t("adminRoles.noCandidates") }}</p>
+        <p v-else role="status">
+          {{ t(state === "denied" ? "accountPermissions.denied" : "adminRoles.readError") }}
+        </p>
+      </AccountReveal>
       <RoleReadControls
         :state="state"
         :page="page"

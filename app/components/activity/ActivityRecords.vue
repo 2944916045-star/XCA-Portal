@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { UiButton, UiCard, UiNotice, UiSpinner, UiTable } from "@neoverse-ui/vue";
+import { UiButton, UiCard, UiNotice, UiTable } from "@neoverse-ui/vue";
 import { ref, watch } from "vue";
+import AccountReveal from "~/components/account/AccountReveal.vue";
 import {
   adjustActivityRegistration,
   listActivityAudit,
@@ -65,97 +66,98 @@ watch([() => props.detail, () => props.audit], load, { immediate: true });
 
 <template>
   <UiCard class="admin-panel admin-stack" surface="auto">
-    <UiSpinner v-if="loading" :label="t('activity.loading')" />
-    <div v-else-if="error" class="activity-toolbar">
-      <UiNotice role="alert" variant="warning">{{ t(error) }}</UiNotice>
-      <UiButton variant="secondary" @click="load">{{ t("activity.refreshStatus") }}</UiButton>
-    </div>
-    <template v-else-if="audit">
-      <UiTable v-if="events.length" class="admin-table">
-        <thead>
-          <tr>
-            <th scope="col">{{ t("adminAudit.time") }}</th>
-            <th scope="col">{{ t("adminAudit.operation") }}</th>
-            <th scope="col">{{ t("adminRoles.state") }}</th>
-            <th scope="col">{{ t("activity.admin.reason") }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="event in events" :key="event.id">
-            <td>{{ formatDateTime(event.occurred_at, locale) }}</td>
-            <td>{{ event.operation }}</td>
-            <td>
-              {{ event.before_state ? `${event.before_state} → ` : "" }}{{ event.after_state }}
-            </td>
-            <td>{{ event.reason ?? "—" }}</td>
-          </tr>
-        </tbody>
-      </UiTable>
-      <p v-else class="activity-muted">{{ t("activity.admin.noAudit") }}</p>
-    </template>
-    <template v-else>
-      <div class="activity-meta">
-        <strong>{{
-          detail.capacity
-            ? t("activity.capacitySeats", {
-                registered: detail.registered_count,
-                capacity: detail.capacity,
-              })
-            : t("activity.capacityUnlimited")
-        }}</strong>
-        <span>{{ t("activity.waitlistCount", { count: detail.waitlisted_count }) }}</span>
+    <AccountReveal :loading="loading" :label="t('activity.loading')">
+      <div v-if="error" class="activity-toolbar">
+        <UiNotice role="alert" variant="warning">{{ t(error) }}</UiNotice>
+        <UiButton variant="secondary" @click="load">{{ t("activity.refreshStatus") }}</UiButton>
       </div>
-      <UiTable v-if="registrations.length" class="admin-table">
-        <thead>
-          <tr>
-            <th scope="col">{{ t("activity.pass.participant") }}</th>
-            <th scope="col">{{ t("adminRoles.state") }}</th>
-            <th scope="col">{{ t("adminRoles.action") }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="r in registrations" :key="r.id">
-            <td>{{ r.display_name }} · {{ r.login_name }}</td>
-            <td>{{ t(`activity.reg.${r.status}`) }}</td>
-            <td>
-              <UiButton
-                v-if="
-                  r.status === 'registered' &&
-                  (detail.status === 'published' || detail.status === 'completed')
-                "
-                size="sm"
-                variant="secondary"
-                :disabled="busy"
-                @click="adjust(r.user_id, 'cancelled')"
-                >{{
-                  t("activity.cancelRegistration")
-                }}</UiButton
-              >
-              <template v-else-if="detail.status === 'published'">
-                <span
-                  v-if="detail.capacity && detail.registered_count >= detail.capacity"
-                  class="activity-muted"
-                  >{{
-                    t("activity.error.activity_full")
-                  }}</span
-                >
+      <template v-else-if="audit">
+        <UiTable v-if="events.length" class="admin-table">
+          <thead>
+            <tr>
+              <th scope="col">{{ t("adminAudit.time") }}</th>
+              <th scope="col">{{ t("adminAudit.operation") }}</th>
+              <th scope="col">{{ t("adminRoles.state") }}</th>
+              <th scope="col">{{ t("activity.admin.reason") }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="event in events" :key="event.id">
+              <td>{{ formatDateTime(event.occurred_at, locale) }}</td>
+              <td>{{ event.operation }}</td>
+              <td>
+                {{ event.before_state ? `${event.before_state} → ` : "" }}{{ event.after_state }}
+              </td>
+              <td>{{ event.reason ?? "—" }}</td>
+            </tr>
+          </tbody>
+        </UiTable>
+        <p v-else class="activity-muted">{{ t("activity.admin.noAudit") }}</p>
+      </template>
+      <template v-else>
+        <div class="activity-meta">
+          <strong>{{
+            detail.capacity
+              ? t("activity.capacitySeats", {
+                  registered: detail.registered_count,
+                  capacity: detail.capacity,
+                })
+              : t("activity.capacityUnlimited")
+          }}</strong>
+          <span>{{ t("activity.waitlistCount", { count: detail.waitlisted_count }) }}</span>
+        </div>
+        <UiTable v-if="registrations.length" class="admin-table">
+          <thead>
+            <tr>
+              <th scope="col">{{ t("activity.pass.participant") }}</th>
+              <th scope="col">{{ t("adminRoles.state") }}</th>
+              <th scope="col">{{ t("adminRoles.action") }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="r in registrations" :key="r.id">
+              <td>{{ r.display_name }} · {{ r.login_name }}</td>
+              <td>{{ t(`activity.reg.${r.status}`) }}</td>
+              <td>
                 <UiButton
-                  v-else
+                  v-if="
+                    r.status === 'registered' &&
+                    (detail.status === 'published' || detail.status === 'completed')
+                  "
                   size="sm"
                   variant="secondary"
                   :disabled="busy"
-                  @click="adjust(r.user_id, 'registered')"
+                  @click="adjust(r.user_id, 'cancelled')"
                   >{{
-                    t("activity.admin.confirmRegistration")
+                    t("activity.cancelRegistration")
                   }}</UiButton
                 >
-              </template>
-              <span v-else>—</span>
-            </td>
-          </tr>
-        </tbody>
-      </UiTable>
-      <p v-else class="activity-muted">{{ t("activity.admin.noRegistrations") }}</p>
-    </template>
+                <template v-else-if="detail.status === 'published'">
+                  <span
+                    v-if="detail.capacity && detail.registered_count >= detail.capacity"
+                    class="activity-muted"
+                    >{{
+                      t("activity.error.activity_full")
+                    }}</span
+                  >
+                  <UiButton
+                    v-else
+                    size="sm"
+                    variant="secondary"
+                    :disabled="busy"
+                    @click="adjust(r.user_id, 'registered')"
+                    >{{
+                      t("activity.admin.confirmRegistration")
+                    }}</UiButton
+                  >
+                </template>
+                <span v-else>—</span>
+              </td>
+            </tr>
+          </tbody>
+        </UiTable>
+        <p v-else class="activity-muted">{{ t("activity.admin.noRegistrations") }}</p>
+      </template>
+    </AccountReveal>
   </UiCard>
 </template>

@@ -384,7 +384,16 @@ test("permissions follow the HttpOnly cookie when it changes without an owner no
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await checking.promise;
-    await expect(panel.getByRole("status")).toHaveAttribute("aria-busy", "true");
+    const status = panel.getByRole("status");
+    await expect(status).toHaveAttribute("aria-busy", "false");
+    await expect(status).toContainText("Content administrator");
+    await page.evaluate(() => {
+      const channel = new BroadcastChannel("xca-auth");
+      channel.postMessage({ type: "permissions-invalidated" });
+      channel.close();
+    });
+    await expect(status).toHaveAttribute("aria-busy", "true");
+    await expect(status.locator(".account-reveal__skeleton")).toBeVisible();
     await expect(panel).not.toContainText("Content administrator");
   } finally {
     resume.resolve();
