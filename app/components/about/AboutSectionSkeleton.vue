@@ -21,7 +21,13 @@ const stepPlaceholders = [0, 1, 2] as const;
     <section class="about-chapter about-chapter--hero" data-about-chapter="hero">
       <div class="about-hero-grid">
         <AboutChapterNumeral class="about-chapter__numeral--hero" :digit="1" />
-        <UiCard as="div" surface="auto" class="about-hero__carrier" data-about-depth="stage">
+        <UiCard
+          as="div"
+          surface="auto"
+          class="about-hero__carrier"
+          data-neoverse-glass-edge-pass="css"
+          data-about-depth="stage"
+        >
           <UiProse as="div" measure="none" class="about-hero__content">
             <div class="about-hero__skeleton-title">
               <UiSkeleton
@@ -56,7 +62,13 @@ const stepPlaceholders = [0, 1, 2] as const;
     <section class="about-chapter about-chapter--values" data-about-chapter="values">
       <div class="about-values-grid">
         <AboutChapterNumeral class="about-chapter__numeral--values" :digit="2" />
-        <UiCard as="div" surface="auto" class="about-values__carrier" data-about-depth="stage">
+        <UiCard
+          as="div"
+          surface="auto"
+          class="about-values__carrier"
+          data-neoverse-glass-edge-pass="css"
+          data-about-depth="stage"
+        >
           <div class="about-values__head about-card__skeleton-block">
             <UiSkeleton variant="title" width="28%" />
           </div>
@@ -82,6 +94,7 @@ const stepPlaceholders = [0, 1, 2] as const;
           as="div"
           surface="auto"
           class="about-values__breakout"
+          data-neoverse-glass-edge-pass="css"
           data-about-depth="foreground"
         >
           <div class="about-values__breakout-inner">
@@ -96,6 +109,7 @@ const stepPlaceholders = [0, 1, 2] as const;
         <UiSurface
           surface="auto"
           class="about-values__mark"
+          data-neoverse-glass-edge-pass="css"
           data-about-depth="object"
           aria-hidden="true"
         >
@@ -111,6 +125,7 @@ const stepPlaceholders = [0, 1, 2] as const;
           as="div"
           surface="auto"
           class="about-topic about-topic--primary about-card__skeleton-column"
+          data-neoverse-glass-edge-pass="css"
           data-about-depth="stage"
         >
           <UiSkeleton variant="title" />
@@ -134,6 +149,7 @@ const stepPlaceholders = [0, 1, 2] as const;
           as="div"
           surface="auto"
           class="about-topic about-topic--secondary about-card__skeleton-column"
+          data-neoverse-glass-edge-pass="css"
           data-about-depth="foreground"
         >
           <UiSkeleton variant="title" />
@@ -159,7 +175,13 @@ const stepPlaceholders = [0, 1, 2] as const;
     <section class="about-chapter about-chapter--participate" data-about-chapter="participate">
       <div class="about-participate-grid">
         <AboutChapterNumeral class="about-chapter__numeral--participate" :digit="4" />
-        <UiCard as="div" surface="auto" class="about-participate__carrier" data-about-depth="stage">
+        <UiCard
+          as="div"
+          surface="auto"
+          class="about-participate__carrier"
+          data-neoverse-glass-edge-pass="css"
+          data-about-depth="stage"
+        >
           <div class="about-participate__body about-card__skeleton-block">
             <UiSkeleton variant="title" width="36%" />
             <UiSkeleton
@@ -182,6 +204,7 @@ const stepPlaceholders = [0, 1, 2] as const;
           as="div"
           surface="auto"
           class="about-actions about-participate__dock"
+          data-neoverse-glass-edge-pass="css"
           data-about-depth="foreground"
         >
           <UiSkeleton variant="rect" class="about-card__skeleton-action" />

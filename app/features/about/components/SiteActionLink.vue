@@ -16,7 +16,13 @@ withDefaults(
 </script>
 
 <template>
-  <UiAction :as="NuxtLink" :to="to" :variant="variant" :size="size">
+  <UiAction
+    :as="NuxtLink"
+    :to="to"
+    :variant="variant"
+    :size="size"
+    data-neoverse-glass-edge-pass="css"
+  >
     <slot />
   </UiAction>
 </template>

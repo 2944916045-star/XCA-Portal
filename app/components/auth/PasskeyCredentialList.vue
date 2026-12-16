@@ -17,6 +17,11 @@ function format(value: string | null): string {
     ? new Intl.DateTimeFormat(locale.value).format(new Date(value))
     : t("passkeyQa.never");
 }
+
+function backupLabel(credential: PasskeySummary): string {
+  if (credential.backup_state) return t("passkeyQa.backedUp");
+  return credential.backup_eligible ? t("passkeyQa.notBackedUp") : t("passkeyQa.backupUnsupported");
+}
 </script>
 
 <template>
@@ -58,22 +63,10 @@ function format(value: string | null): string {
         <div>
           <code class="passkey-qa__id">{{ credential.id }}</code>
           <p class="passkey-qa__meta">
-            {{ t("passkeyQa.created") }} {{ format(credential.created_at) }}
-          </p>
-          <p class="passkey-qa__meta">
-            {{ t("passkeyQa.lastUsed") }} {{ format(credential.last_used_at) }}
-          </p>
-          <p class="passkey-qa__meta passkey-qa__tags">
-            <span>{{ t("passkeyQa.backup") }}</span>
-            <UiTag :variant="credential.backup_eligible ? 'info' : 'neutral'" size="sm">
-              {{
-                credential.backup_eligible
-                  ? t("passkeyQa.backupEligible")
-                  : t("passkeyQa.backupLocal")
-              }}
-            </UiTag>
+            <span>{{ t("passkeyQa.created") }} {{ format(credential.created_at) }}</span>
+            <span>{{ t("passkeyQa.lastUsed") }} {{ format(credential.last_used_at) }}</span>
             <UiTag :variant="credential.backup_state ? 'success' : 'neutral'" size="sm">
-              {{ credential.backup_state ? t("passkeyQa.backedUp") : t("passkeyQa.notBackedUp") }}
+              {{ backupLabel(credential) }}
             </UiTag>
           </p>
         </div>
@@ -98,11 +91,11 @@ function format(value: string | null): string {
   color: var(--neoverse-color-text-muted);
   font-size: var(--neoverse-font-size-sm);
 }
-.passkey-qa__tags {
+.passkey-qa__meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--neoverse-space-2);
+  gap: var(--neoverse-space-1) var(--neoverse-space-3);
 }
 .passkey-qa__credentials {
   display: grid;

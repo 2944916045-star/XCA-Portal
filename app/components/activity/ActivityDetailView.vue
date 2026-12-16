@@ -129,6 +129,7 @@ onBeforeUnmount(() => {
           <div class="activity-tabs">
             <UiSegmentedControl
               v-model="activeTab"
+              class="site-segmented-control"
               :options="tabs"
               :aria-label="t('activity.tabOverview')"
             />

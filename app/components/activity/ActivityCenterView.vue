@@ -117,6 +117,7 @@ useActivityViewer(() => {
         <div class="activity-tabs">
           <UiSegmentedControl
             v-model="scope"
+            class="site-segmented-control"
             size="sm"
             :aria-label="t('activity.scopeLabel')"
             :options="scopeOptions"
@@ -124,6 +125,7 @@ useActivityViewer(() => {
         </div>
         <UiSegmentedControl
           v-model="view"
+          class="site-segmented-control"
           size="sm"
           :aria-label="t('activity.viewLabel')"
           :options="viewOptions"

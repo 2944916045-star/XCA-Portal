@@ -9,6 +9,7 @@ type Request = {
   abort: AbortController;
   task: Promise<void>;
   phase: "initial" | "verifying" | "reading";
+  background: boolean;
 };
 // Expiry removes the display snapshot without polling the server.
 // 权限快照到期后失效，不轮询服务端。
@@ -81,21 +82,41 @@ export class PermissionController {
     this.state.value = { status: "unauthenticated" };
   }
 
+  // A focus event is not a revocation. Keep a verified view mounted only until
+  // its original expiry; explicit invalidations still close the gate immediately.
+  // 窗口聚焦不代表撤权。旧视图最多保留到原有效期，显式失效仍立即关闭权限入口。
+  foreground(): Promise<void> {
+    if (this.current) return this.current.task;
+    const state = this.state.value;
+    if (
+      state.status !== "ready" ||
+      this.now() >= this.until ||
+      this.verified(this.auth.getSnapshot()) !== state.value.user_id
+    ) {
+      return this.refresh();
+    }
+    return this.load(state.value.user_id, true, true);
+  }
+
   refresh(invalidated = false): Promise<void> {
     if (!this.stop || this.disposed) return Promise.resolve();
     const request = this.current;
-    if (request && (request.phase === "verifying" || (!invalidated && request.phase === "reading")))
+    if (
+      request &&
+      !request.background &&
+      (request.phase === "verifying" || (!invalidated && request.phase === "reading"))
+    )
       return request.task;
     this.cancel();
     return this.load(this.accountId(), true);
   }
 
-  private load(id: string, verify: boolean) {
+  private load(id: string, verify: boolean, background = false) {
     const deadline = this.now() + freshnessMs;
     const abort = new AbortController();
     const task = Promise.resolve().then(() => this.perform(id, abort, verify, deadline));
-    this.current = { id, abort, task, phase: verify ? "verifying" : "initial" };
-    this.state.value = { status: "loading" };
+    this.current = { id, abort, task, phase: verify ? "verifying" : "initial", background };
+    if (!background) this.state.value = { status: "loading" };
     return task;
   }
 
@@ -117,6 +138,7 @@ export class PermissionController {
     }
     if (abort.signal.aborted || this.current?.abort !== abort) return;
     this.current = undefined;
+    clearTimeout(this.expiry);
     if (result.status === "ready") {
       const remaining = deadline - this.now();
       if (

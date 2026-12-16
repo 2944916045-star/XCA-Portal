@@ -128,6 +128,86 @@ test("closing the banner holds the page still and clips the return below the sti
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(scrollBeforeClick);
 });
 
+test("scrolling the banner leaves no glass rim at its old position", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await page.goto("/about");
+  await expect(page.locator("[data-neoverse-glass-chroma-canvas]")).toBeAttached();
+  await expect(page.locator("dialog:modal")).toHaveCount(0);
+
+  const banner = page.locator(".about-card__banner");
+  const frame = await banner.evaluate(async (card) => {
+    const { promise, resolve } = Promise.withResolvers<number>();
+    requestAnimationFrame(resolve);
+    await promise;
+    const canvas = document.querySelector<HTMLCanvasElement>("[data-neoverse-glass-chroma-canvas]");
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context) throw new Error("Missing light glass edge canvas");
+    const { left, top } = card.getBoundingClientRect();
+    // Sample the old box in the same frame that scroll moves the surface.
+    // 滚动移走卡片的同一帧，读取原位置是否还有残留边缘。
+    window.scrollTo({ top: 48, behavior: "instant" });
+    const scale = canvas.width / canvas.clientWidth;
+    const pixels = context.getImageData(
+      Math.round((left + 40) * scale),
+      Math.round(top * scale),
+      Math.ceil(160 * scale),
+      Math.ceil(8 * scale),
+    ).data;
+    return {
+      travel: top - card.getBoundingClientRect().top,
+      staleRim: pixels.some((alpha, index) => index % 4 === 3 && alpha > 0),
+    };
+  });
+  expect(frame.travel).toBeGreaterThan(20);
+  expect(frame.staleRim).toBe(false);
+  expect(await banner.evaluate((card) => getComputedStyle(card, "::before").display)).toBe("block");
+});
+
+test("the CA logo's rotated glass rim remains behind the floating header", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.goto("/about");
+  await expect(page.locator("[data-neoverse-glass-chroma-canvas]")).toBeAttached();
+  const mark = page.locator(".about-values__mark");
+  await mark.evaluate((card) =>
+    window.scrollTo({ top: scrollY + card.getBoundingClientRect().top - 30, behavior: "instant" }),
+  );
+  await expect(page.locator(".site-header-wrap")).toHaveClass(/site-header-wrap--floating/);
+
+  const overlap = await mark.evaluate(async (card) => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    await promise;
+    const header = document.querySelector(".site-header");
+    const canvas = document.querySelector<HTMLCanvasElement>("[data-neoverse-glass-chroma-canvas]");
+    const context = canvas?.getContext("2d");
+    if (!header || !canvas || !context) {
+      throw new Error("Missing header or light glass edge canvas");
+    }
+    const bounds = header.getBoundingClientRect();
+    const markBounds = card.getBoundingClientRect();
+    const center = markBounds.left + markBounds.width / 2;
+    const scale = canvas.width / canvas.clientWidth;
+    // Sample well inside the header, where its own rim cannot contribute pixels.
+    // 只读取顶栏内部，避开顶栏自身的玻璃边缘。
+    const pixels = context.getImageData(
+      Math.round((center - 34) * scale),
+      Math.round((bounds.top + 9) * scale),
+      Math.ceil(68 * scale),
+      Math.ceil((bounds.height - 18) * scale),
+    ).data;
+    return {
+      crossesHeader: markBounds.top < bounds.bottom && markBounds.bottom > bounds.bottom,
+      headerOnTop: header.contains(
+        document.elementFromPoint(center, bounds.top + bounds.height / 2),
+      ),
+      overlayRim: pixels.some((alpha, index) => index % 4 === 3 && alpha > 0),
+    };
+  });
+
+  expect(overlap).toEqual({ crossesHeader: true, headerOnTop: true, overlayRim: false });
+  expect(await mark.evaluate((card) => getComputedStyle(card, "::before").display)).toBe("block");
+});
+
 test("opening the banner preview keeps the thumbnail rim behind the sticky header", async ({
   page,
 }) => {
@@ -136,48 +216,33 @@ test("opening the banner preview keeps the thumbnail rim behind the sticky heade
   const banner = page.locator(".about-card__banner");
   const trigger = banner.getByRole("button");
   await trigger.locator("img:visible").evaluate((image: HTMLImageElement) => image.decode());
-  // The banner can decode before Nuxt mounts the shared glass renderer.
-  // 横幅可能先于 Nuxt 挂载共享玻璃渲染器完成解码。
-  await expect(page.locator("[data-neoverse-glass-chroma-canvas]")).toBeAttached();
-  const rimIsPainted = () =>
-    banner.evaluate(async (card) => {
-      // The shared edge pass redraws on the next frame, after the dialog changes the hit stack.
-      // 对话框改变命中栈后，共享描边在下一帧重绘。
-      const { promise, resolve } = Promise.withResolvers<void>();
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      await promise;
-      const canvas = document.querySelector<HTMLCanvasElement>(
-        "[data-neoverse-glass-chroma-canvas]",
-      );
-      const context = canvas?.getContext("2d");
-      if (!canvas || !context) throw new Error("Missing light glass edge canvas");
+  const topLayerAtRim = () =>
+    banner.evaluate((card) => {
       const { left, top } = card.getBoundingClientRect();
-      const scale = canvas.width / canvas.clientWidth;
-      const pixels = context.getImageData(
-        Math.round((left + 32) * scale),
-        Math.round(top * scale),
-        Math.ceil(160 * scale),
-        Math.ceil(7 * scale),
-      ).data;
-      return pixels.some((alpha, index) => index % 4 === 3 && alpha > 0);
+      return document.elementFromPoint(left + 40, top + 4)?.closest("header, dialog")?.localName;
     });
+  const rimFilter = () =>
+    banner.evaluate((card) => getComputedStyle(card, "::before").backdropFilter);
 
-  await expect.poll(rimIsPainted).toBe(true);
+  await expect.poll(rimFilter).toMatch(/brightness\(/);
+  expect(await topLayerAtRim()).toBeUndefined();
   await banner.evaluate((card) =>
     window.scrollTo({ top: scrollY + card.getBoundingClientRect().top - 29, behavior: "instant" }),
   );
-  await expect.poll(rimIsPainted).toBe(false);
+  await expect.poll(topLayerAtRim).toBe("header");
 
   await trigger.click();
   const preview = page.getByRole("dialog");
   await expect(preview).toBeVisible();
-  expect(await rimIsPainted()).toBe(false);
+  expect(await topLayerAtRim()).toBe("dialog");
+  expect(await rimFilter()).toBe("none");
 
   await page.keyboard.press("Escape");
   await expect(preview).toBeHidden();
-  expect(await rimIsPainted()).toBe(false);
+  expect(await topLayerAtRim()).toBe("header");
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-  await expect.poll(rimIsPainted).toBe(true);
+  await expect.poll(rimFilter).toMatch(/brightness\(/);
+  expect(await topLayerAtRim()).toBeUndefined();
 });
 
 test("each chapter separates carrier clipping from breakout planes without overflow", async ({

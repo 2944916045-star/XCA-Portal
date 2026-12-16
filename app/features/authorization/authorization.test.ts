@@ -208,6 +208,44 @@ test("expiry, permission failures, unknown sessions and logout cannot reuse a gr
   controller.dispose();
 });
 
+test("foreground checks keep the verified view without extending expiry or masking invalidation", async () => {
+  let now = 0;
+  const auth = createAuthClient({ fetch: async () => session(firstId) });
+  await auth.getSession();
+  const pending = Promise.withResolvers<PermissionResult>();
+  const started = Promise.withResolvers<AbortSignal>();
+  let reads = 0;
+  const controller = new PermissionController(
+    auth,
+    () => firstId,
+    async (signal) => {
+      if (++reads === 2) {
+        started.resolve(signal);
+        return pending.promise;
+      }
+      return { status: "ready", value: reads === 1 ? activity : member };
+    },
+    () => now,
+  );
+  controller.start();
+  await controller.refresh();
+  const check = controller.foreground();
+  const signal = await started.promise;
+  expect(controller.foreground()).toBe(check);
+  expect(controller.can("activity.manage", global)).toBe(true);
+  now += 5 * 60_000;
+  expect(controller.can("activity.manage", global)).toBe(false);
+  const invalidated = controller.refresh(true);
+  expect(signal.aborted).toBe(true);
+  expect(controller.state.value.status).toBe("loading");
+  await invalidated;
+  pending.resolve({ status: "ready", value: activity });
+  await check;
+  expect(controller.can("activity.manage", global)).toBe(false);
+  expect(controller.can("membership.read", global)).toBe(true);
+  controller.dispose();
+});
+
 test("a pending local sign-out removes grants before the logout response", async () => {
   const logout = Promise.withResolvers<Response>();
   const entered = Promise.withResolvers<void>();

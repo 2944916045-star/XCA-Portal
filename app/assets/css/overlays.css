@@ -26,6 +26,17 @@
   }
 }
 
+/* Keep one glass layer on the header tray and none on standalone segmented controls.
+   分段控件下方面板重绘时避免 Chromium 留下横纹，页头偏好设置仅保留外层玻璃。 */
+.site-segmented-control {
+  --neoverse-material-filter: none;
+  --neoverse-material-background: var(--neoverse-material-background-fallback);
+}
+.site-segmented-control,
+.site-preference-group {
+  --neoverse-control-segmented-active-filter: none;
+}
+
 /* Neoverse Playground, styles/chrome.css: Chromium can retain strips of old backdrop tiles
    behind a translucent scrim. Only pause the inert page, not the dialog or its child overlays.
    依照 Neoverse Playground 的处理，仅暂停浅色玻璃遮罩后方的背景采样，避免 Chromium 残留条带。

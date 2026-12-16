@@ -384,6 +384,10 @@ test("an invitation batch at capacity cannot add a row and loses its private pre
     (_, i) => `private${i}@example.invalid,p${i},Person ${i}`,
   );
   await page.getByTestId("invitation-list").fill(recipients.join("\n"));
+  const checked = page.waitForResponse("**/api/v1/account/permissions");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await checked;
+  await expect(page.getByTestId("invitation-list")).toHaveValue(recipients.join("\n"));
   await page.getByTestId("invitation-convert").click();
   await expect(page.getByTestId("invitation-add")).toBeDisabled();
   await page.getByTestId("invitation-reason").fill("Approve intake");
