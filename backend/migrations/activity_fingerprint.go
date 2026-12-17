@@ -29,7 +29,7 @@ const activityStructureFingerprint = `WITH objects AS (
 	WHERE NOT t.tgisinternal AND t.tgenabled IN ('O','A')
 ), columns_found AS (
 	SELECT o.relname, a.attname, a.atttypid, a.attnotnull FROM objects o JOIN pg_catalog.pg_attribute a ON a.attrelid=o.oid
-	WHERE a.attnum > 0 AND NOT a.attisdropped AND o.relname IN ('activities','activity_categories','activity_audit_events')
+	WHERE a.attnum > 0 AND NOT a.attisdropped AND o.relname IN ('activities','activity_categories','activity_audit_events','activity_checkpoints')
 )
 SELECT CASE WHEN NOT $2 THEN
 	NOT EXISTS (SELECT FROM tables_found)
@@ -71,6 +71,19 @@ ELSE
 	ELSE
 		EXISTS (SELECT FROM triggers WHERE relname='activity_checkpoints' AND tgname='audit_activity_checkpoint_delete'
 			AND tgtype=9 AND tgfoid=pg_catalog.to_regprocedure(format('%I.activity_audit_checkpoint_delete()', $1)))
+	END
+	AND CASE WHEN NOT $6 THEN
+		NOT EXISTS (SELECT FROM columns_found WHERE relname='activity_checkpoints' AND attname='deleted_at')
+		AND NOT EXISTS (SELECT FROM objects WHERE relname IN ('activity_current_checkpoints','activity_current_attendance'))
+	ELSE
+		EXISTS (SELECT FROM columns_found WHERE relname='activity_checkpoints' AND attname='deleted_at'
+			AND atttypid='pg_catalog.timestamptz'::regtype AND NOT attnotnull)
+		AND (SELECT count(*)=2 FROM objects WHERE relkind='v' AND 'security_invoker=true'=ANY(reloptions)
+			AND relname IN ('activity_current_checkpoints','activity_current_attendance'))
+		AND (SELECT count(*)=3 FROM triggers WHERE relname='activity_checkpoints' AND (tgname,tgtype,tgfoid) IN (
+			('audit_activity_checkpoint_update',17,pg_catalog.to_regprocedure(format('%I.activity_audit_record_change()', $1))),
+			('audit_activity_checkpoint_retire',17,pg_catalog.to_regprocedure(format('%I.activity_audit_checkpoint_delete()', $1))),
+			('activity_preserve_deleted_checkpoint',27,pg_catalog.to_regprocedure(format('%I.audit_reject_change()', $1)))))
 	END
 	AND (SELECT count(*) = (CASE WHEN $5 THEN 2 WHEN $4 THEN 1 ELSE 0 END)
 		FROM pg_catalog.pg_proc f JOIN pg_catalog.pg_namespace n ON n.oid=f.pronamespace
@@ -198,11 +211,11 @@ func CheckActivitySchema(ctx context.Context, pool *pgxpool.Pool) error {
 		return errors.New("cannot inspect current database schema for D6 activity verification")
 	}
 	var compatible bool
-	if err := pool.QueryRow(ctx, activityStructureFingerprint, schema, true, true, true, true).Scan(&compatible); err != nil {
+	if err := pool.QueryRow(ctx, activityStructureFingerprint, schema, true, true, true, true, true).Scan(&compatible); err != nil {
 		return errors.New("cannot verify D6 activity database schema; run migrate up before starting the API")
 	}
 	if !compatible {
-		return errors.New("database schema does not match activity migration 000015; back up the database and run migrate up before starting the API")
+		return errors.New("database schema does not match activity migration 000017; back up the database and run migrate up before starting the API")
 	}
 	return nil
 }

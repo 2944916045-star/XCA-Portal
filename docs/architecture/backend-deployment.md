@@ -103,7 +103,7 @@ v12 在 `invitations` 增加 `roles text[] NOT NULL DEFAULT '{}'`，全部旧邀
 
 ## 个人资料升级检查
 
-停用旧 API 并备份后应用[迁移 000013](../../backend/migrations/000013_activity_rotation_and_profile.up.sql)。同一事务将[签到换码间隔](activities.md#运维与回退交接)下限降至 8 秒，并增加学籍字段和资料验证码用途标记。旧账户沿用登录邮箱，学院、专业和班级初始为空。继续应用[活动分类和节点删除迁移](activities.md#运维与回退交接)以及[成员档案迁移](../../backend/migrations/000016_profile_setup.up.sql)，确认版本为 16 且 `dirty=false`。核对运行角色能更新登录邮箱、用户名和档案状态、保存资料、处理验证码、维护分类名称和删除未使用的节点，再启动同版 API 并切换门户。新旧资料和活动分类接口不兼容，不得混跑。旧标签页需刷新后再编辑。
+停用旧 API 并备份后应用[迁移 000013](../../backend/migrations/000013_activity_rotation_and_profile.up.sql)。同一事务将[签到换码间隔](activities.md#运维与回退交接)下限降至 8 秒，并增加学籍字段和资料验证码用途标记。旧账户沿用登录邮箱，学院、专业和班级初始为空。继续按版本顺序应用[活动分类与节点删除迁移](activities.md#运维与回退交接)、[成员档案迁移](../../backend/migrations/000016_profile_setup.up.sql)和[签到节点历史迁移](../../backend/migrations/000017_checkpoint_history.up.sql)，确认版本为 17 且 `dirty=false`。核对运行角色能更新登录邮箱、用户名和档案状态、保存资料、处理验证码、维护分类名称和删除已关闭签到的节点，再启动同版 API 并切换门户。旧版 API 会显示已删除的节点，不得混跑。旧标签页需刷新后再编辑。
 
 升级不将旧展示名当作真实姓名，也不要求存量账户补填。用新的成员邀请核对[首次填写成员档案](accounts.md#首次填写成员档案)和重新登录行为。存在待填写标记或已保存的真实姓名时不能回退到 v15，不得通过清空数据绕过限制。
 

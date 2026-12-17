@@ -84,7 +84,14 @@ watch([() => props.detail, () => props.audit], load, { immediate: true });
           <tbody>
             <tr v-for="event in events" :key="event.id">
               <td>{{ formatDateTime(event.occurred_at, locale) }}</td>
-              <td>{{ event.operation }}</td>
+              <td>
+                <details v-if="event.operation === 'activity.checkpoint.deleted'">
+                  <summary>{{ t("activity.admin.deleteCheckpoint") }}</summary>
+                  <div>{{ t("adminAudit.targetId") }}: {{ event.target_id }}</div>
+                  <div>{{ t("adminAudit.actor_id") }}: {{ event.actor_id }}</div>
+                </details>
+                <template v-else>{{ event.operation }}</template>
+              </td>
               <td>
                 {{ event.before_state ? `${event.before_state} → ` : "" }}{{ event.after_state }}
               </td>

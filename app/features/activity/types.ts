@@ -76,6 +76,7 @@ export const ACTIVITY_ERROR_KEYS = {
   activity_full: "activity.error.activity_full",
   already_checked_in: "activity.error.already_checked_in",
   checkpoint_has_history: "activity.error.checkpoint_has_history",
+  checkpoint_session_active: "activity.error.checkpoint_session_active",
   last_checkpoint: "activity.error.last_checkpoint",
   invalid_or_expired_challenge: "activity.error.invalid_or_expired_challenge",
   passkey_required: "activity.error.passkey_required",

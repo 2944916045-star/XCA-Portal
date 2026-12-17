@@ -1265,8 +1265,8 @@ export interface paths {
     put: operations["updateActivityCheckpoint"];
     post?: never;
     /**
-     * Delete an unused checkpoint while keeping at least one checkpoint
-     * @description An activity administrator or its organizer can delete a checkpoint unless the activity is cancelled or archived. Closed sessions and revoked attendance also prevent deletion.
+     * Delete a checkpoint while keeping at least one checkpoint
+     * @description Activity administrators and organizers must close open or paused sessions first. Cancelled and archived activities cannot be changed. Deletion is audited and retains past sessions and attendance outside current results.
      */
     delete: operations["deleteActivityCheckpoint"];
     options?: never;
@@ -2878,6 +2878,7 @@ export interface components {
           | "registration_closed"
           | "already_checked_in"
           | "checkpoint_has_history"
+          | "checkpoint_session_active"
           | "last_checkpoint"
           | "activity_conflict"
           | "invalid_or_expired_challenge"

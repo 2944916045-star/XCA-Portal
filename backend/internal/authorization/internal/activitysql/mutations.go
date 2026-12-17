@@ -317,13 +317,14 @@ const checkpointHasHistory = `(EXISTS (
 // RunActivityWrite 持有活动行锁，校验与写入期间其他事务不能开启签到场次。
 func checkpointWriteState(ctx context.Context, tx pgx.Tx, activityID, checkpointID string, deleting bool) (bool, error) {
 	var status string
-	var history, last bool
+	var history, active, last bool
 	err := tx.QueryRow(ctx, `SELECT a.status,
 		c.id IS NOT NULL AND `+checkpointHasHistory+`,
-		$3::boolean AND NOT EXISTS (SELECT FROM activity_checkpoints other WHERE other.activity_id = a.id AND other.id <> c.id)
+		$3::boolean AND EXISTS (SELECT FROM activity_checkin_sessions s WHERE s.checkpoint_id = c.id AND s.status IN ('open', 'paused')),
+		$3::boolean AND NOT EXISTS (SELECT FROM activity_current_checkpoints other WHERE other.activity_id = a.id AND other.id <> c.id)
 	FROM activities a
-	LEFT JOIN activity_checkpoints c ON c.activity_id = a.id AND c.id = NULLIF($2, '')::uuid
-	WHERE a.id = $1 AND ($2 = '' OR c.id IS NOT NULL)`, activityID, checkpointID, deleting).Scan(&status, &history, &last)
+	LEFT JOIN activity_current_checkpoints c ON c.activity_id = a.id AND c.id = NULLIF($2, '')::uuid
+	WHERE a.id = $1 AND ($2 = '' OR c.id IS NOT NULL)`, activityID, checkpointID, deleting).Scan(&status, &history, &active, &last)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, domain.ErrNotFound
 	}
@@ -333,8 +334,8 @@ func checkpointWriteState(ctx context.Context, tx pgx.Tx, activityID, checkpoint
 	if status == domain.StatusArchived || status == domain.StatusCancelled {
 		return false, domain.ErrConflict
 	}
-	if deleting && history {
-		return false, domain.ErrCheckpointHistory
+	if active {
+		return false, domain.ErrCheckpointActive
 	}
 	if last {
 		return false, domain.ErrLastCheckpoint
@@ -343,13 +344,16 @@ func checkpointWriteState(ctx context.Context, tx pgx.Tx, activityID, checkpoint
 }
 
 func DeleteCheckpoint(ctx context.Context, tx pgx.Tx, activityID, checkpointID string) error {
-	if _, err := checkpointWriteState(ctx, tx, activityID, checkpointID, true); err != nil {
+	history, err := checkpointWriteState(ctx, tx, activityID, checkpointID, true)
+	if err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `DELETE FROM activity_checkpoints WHERE id = $1 AND activity_id = $2`, checkpointID, activityID)
-	if IsPgCode(err, "23503") {
-		return domain.ErrCheckpointHistory
+	query := `DELETE FROM activity_checkpoints WHERE id = $1 AND activity_id = $2`
+	if history {
+		query = `UPDATE activity_checkpoints SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
+			WHERE id = $1 AND activity_id = $2 AND deleted_at IS NULL`
 	}
+	tag, err := tx.Exec(ctx, query, checkpointID, activityID)
 	if err != nil {
 		return domain.ErrUnavailable
 	}

@@ -122,7 +122,7 @@ func LoadDetail(ctx context.Context, tx pgx.Tx, whereClause, arg string, viewer 
 		a.published_at, a.completed_at, a.cancelled_at, a.archived_at, a.created_at, a.updated_at,
 		(SELECT count(*) FROM activity_registrations r WHERE r.activity_id = a.id AND r.status = 'registered')::int,
 		(SELECT count(*) FROM activity_registrations r WHERE r.activity_id = a.id AND r.status = 'waitlisted')::int,
-		(SELECT count(DISTINCT att.user_id) FROM activity_attendance att WHERE att.activity_id = a.id AND att.status = 'valid')::int,
+		(SELECT count(DISTINCT att.user_id) FROM activity_current_attendance att WHERE att.activity_id = a.id AND att.status = 'valid')::int,
 		EXISTS (SELECT 1 FROM activity_checkin_sessions s WHERE s.activity_id = a.id AND s.status = 'open'),
 		(SELECT r.status FROM activity_registrations r WHERE r.activity_id = a.id AND r.user_id = $2::uuid),
 		EXISTS (SELECT 1 FROM activity_organizers o WHERE o.activity_id = a.id AND o.user_id = $2::uuid AND o.revoked_at IS NULL AND $3::boolean),
@@ -182,7 +182,7 @@ func LoadDetail(ctx context.Context, tx pgx.Tx, whereClause, arg string, viewer 
 		c.rotation_seconds, c.grace_seconds, c.opens_at, c.closes_at, c.late_after,
 		(SELECT s.status FROM activity_checkin_sessions s WHERE s.checkpoint_id = c.id AND s.status IN ('open', 'paused') LIMIT 1),
 		$2::boolean AND `+checkpointHasHistory+`
-	FROM activity_checkpoints c WHERE c.activity_id = $1 ORDER BY c.sort_order ASC, c.created_at ASC, c.id ASC`, out.ID, adminView)
+	FROM activity_current_checkpoints c WHERE c.activity_id = $1 ORDER BY c.sort_order ASC, c.created_at ASC, c.id ASC`, out.ID, adminView)
 	if err != nil {
 		return out, domain.ErrUnavailable
 	}
@@ -356,7 +356,7 @@ func LoadUserCheckpointMarks(ctx context.Context, tx pgx.Tx, activityID, userID 
 		COALESCE(v.verification_method, rev.verification_method),
 		COALESCE(v.checked_in_at, rev.checked_in_at),
 		COALESCE(v.is_late, false)
-	FROM activity_checkpoints c
+	FROM activity_current_checkpoints c
 	LEFT JOIN LATERAL (
 		SELECT status, verification_method, checked_in_at, is_late
 		FROM activity_attendance
@@ -444,7 +444,7 @@ func GetActivityPass(ctx context.Context, tx pgx.Tx, activityID, userID string) 
 	var hasParticipation bool
 	if err := tx.QueryRow(ctx, `SELECT
 		EXISTS (SELECT 1 FROM activity_registrations WHERE activity_id = $1 AND user_id = $2)
-		OR EXISTS (SELECT 1 FROM activity_attendance WHERE activity_id = $1 AND user_id = $2)`,
+		OR EXISTS (SELECT 1 FROM activity_current_attendance WHERE activity_id = $1 AND user_id = $2)`,
 		activityID, userID).Scan(&hasParticipation); err != nil {
 		return domain.ActivityPass{}, domain.ErrUnavailable
 	}
@@ -473,7 +473,7 @@ func GetPassport(ctx context.Context, tx pgx.Tx, userID string) (domain.Passport
 	LEFT JOIN activity_registrations r ON r.activity_id = a.id AND r.user_id = $1
 	WHERE a.status <> 'draft' AND (
 		r.id IS NOT NULL
-		OR EXISTS (SELECT 1 FROM activity_attendance att WHERE att.activity_id = a.id AND att.user_id = $1)
+		OR EXISTS (SELECT 1 FROM activity_current_attendance att WHERE att.activity_id = a.id AND att.user_id = $1)
 	)
 	ORDER BY a.starts_at DESC, a.id DESC`, userID)
 	if err != nil {

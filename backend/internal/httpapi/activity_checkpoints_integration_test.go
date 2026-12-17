@@ -46,11 +46,24 @@ func TestActivityCheckpointHTTP(t *testing.T) {
 		t.Fatalf("delete sole checkpoint: %s", body)
 	}
 	f.request(t, admin, "", "POST", base+"/publish", `{"version":1}`, adminOrigin, 200)
-	f.request(t, admin, "", "POST", base+"/pulse/checkpoints/"+detail.Checkpoints[0].ID+"/open", "", adminOrigin, 201)
-	if body := f.request(t, admin, "", "DELETE", entry, "", adminOrigin, 409); !strings.Contains(body, `"checkpoint_has_history"`) {
+	f.request(t, admin, "", "POST", collection, input, adminOrigin, 201)
+	pulse := base + "/pulse/checkpoints/" + detail.Checkpoints[0].ID
+	f.request(t, admin, "", "POST", pulse+"/open", "", adminOrigin, 201)
+	if body := f.request(t, admin, "", "DELETE", entry, "", adminOrigin, 409); !strings.Contains(body, `"checkpoint_session_active"`) {
 		t.Fatalf("delete active checkpoint: %s", body)
 	}
 	if body := f.request(t, admin, "", "PUT", entry, edit, adminOrigin, 409); !strings.Contains(body, `"checkpoint_has_history"`) {
 		t.Fatalf("replace active checkpoint: %s", body)
+	}
+	f.request(t, admin, "", "POST", pulse+"/pause", "", adminOrigin, 200)
+	if body := f.request(t, admin, "", "DELETE", entry, "", adminOrigin, 409); !strings.Contains(body, `"checkpoint_session_active"`) {
+		t.Fatalf("delete paused checkpoint: %s", body)
+	}
+	f.request(t, admin, "", "POST", pulse+"/close", "", adminOrigin, 200)
+	f.request(t, admin, "", "DELETE", entry, "", adminOrigin, 204)
+	f.request(t, admin, "", "DELETE", entry, "", adminOrigin, 404)
+	body = f.request(t, admin, "", "GET", base, "", adminOrigin, 200)
+	if err := json.Unmarshal([]byte(body), &detail); err != nil || len(detail.Checkpoints) != 1 || detail.Checkpoints[0].Title != "Workshop" {
+		t.Fatalf("expected only the remaining checkpoint: %v", err)
 	}
 }

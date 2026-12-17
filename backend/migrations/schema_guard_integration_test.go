@@ -109,7 +109,11 @@ func TestSquashedAccountMigrationRejectsIncompatibleRecordedSchemas(t *testing.T
 		{"nullable real name", "ALTER TABLE account_profiles ALTER COLUMN real_name DROP NOT NULL", "without the expected profile setup schema", 16, 16, true},
 		{"weak real name check", "ALTER TABLE account_profiles DROP CONSTRAINT account_profiles_real_name_check, ADD CONSTRAINT account_profiles_real_name_check CHECK (char_length(real_name) <= 64)", "without the expected profile setup schema", 16, 16, true},
 		{"nonunique login name", "ALTER TABLE users DROP CONSTRAINT users_login_name_key", "without the expected profile setup schema", 16, 16, true},
-		{"future 000017", "UPDATE schema_migrations SET version = 17", "no migration found for version 17", 16, 17, true},
+		{"mislabelled 000017", "UPDATE schema_migrations SET version = 17", "without the expected checkpoint history schema", 16, 17, true},
+		{"downgraded checkpoint history version only", "UPDATE schema_migrations SET version = 16", "without the expected profile setup schema", 17, 16, true},
+		{"missing checkpoint history audit", "ALTER TABLE activity_checkpoints DISABLE TRIGGER audit_activity_checkpoint_retire", "without the expected checkpoint history schema", 17, 17, true},
+		{"missing current attendance", "DROP VIEW activity_current_attendance", "without the expected checkpoint history schema", 17, 17, true},
+		{"future 000018", "UPDATE schema_migrations SET version = 18", "no migration found for version 18", 17, 18, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

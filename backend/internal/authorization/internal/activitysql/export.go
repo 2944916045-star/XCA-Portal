@@ -73,7 +73,7 @@ func ExportCSV(ctx context.Context, tx pgx.Tx, actorID, activityID, kind string)
 			att.status, att.verification_method, att.is_late, att.checked_in_at,
 			COALESCE(att.override_reason, ''), att.revoked_at, COALESCE(att.revoke_reason, '')
 			FROM activity_attendance att
-			JOIN activity_checkpoints cp ON cp.id = att.checkpoint_id
+			JOIN activity_current_checkpoints cp ON cp.id = att.checkpoint_id
 			JOIN users u ON u.id = att.user_id
 			WHERE att.activity_id = $1 ORDER BY cp.sort_order ASC, att.checked_in_at ASC, att.id ASC`, activityID)
 		if err != nil {
@@ -115,7 +115,7 @@ func ExportCSV(ctx context.Context, tx pgx.Tx, actorID, activityID, kind string)
 		if err := w.Write([]string{"activity_slug", "activity_title", "checkpoint_title", "checkpoint_kind", "registered_count", "eligible_count", "checked_in_count", "pending_count", "late_count", "absent_count", "revoked_count", "attendance_rate"}); err != nil {
 			return "", nil, domain.ErrUnavailable
 		}
-		rows, err := tx.Query(ctx, `SELECT cp.id::text, cp.title, cp.kind FROM activity_checkpoints cp
+		rows, err := tx.Query(ctx, `SELECT cp.id::text, cp.title, cp.kind FROM activity_current_checkpoints cp
 			WHERE cp.activity_id = $1 ORDER BY cp.sort_order ASC, cp.created_at ASC`, activityID)
 		if err != nil {
 			return "", nil, domain.ErrUnavailable

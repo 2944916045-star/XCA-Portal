@@ -27,7 +27,7 @@ func (g schemaGuard) Version() (int, bool, error) {
 	}
 	switch version {
 	case database.NilVersion, 1, 2, 3:
-	case 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16:
+	case 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17:
 		err = g.checkAccountProfileVersion()
 		if err == nil && version >= 5 {
 			err = g.checkRBACSchema(version)
@@ -41,7 +41,7 @@ func (g schemaGuard) Version() (int, bool, error) {
 // Reject incompatible rows before marking the target dirty, while the migration lock is held.
 // 在迁移锁内、目标版本标记为未完成之前拒绝无法保留的记录。
 func (g schemaGuard) SetVersion(version int, dirty bool) error {
-	if dirty && version >= 8 && version <= 15 {
+	if dirty && version >= 8 && version <= 16 {
 		current, _, err := g.Driver.Version()
 		if err != nil {
 			return err
@@ -97,6 +97,9 @@ func (g schemaGuard) checkTransition(current, target int) error {
 		query = `SELECT EXISTS (SELECT FROM %[1]s.users WHERE profile_setup_pending)
 			OR EXISTS (SELECT FROM %[1]s.account_profiles WHERE real_name <> '')`
 		reason = "pending profile setups or saved real names require migration 000016; rollback would discard data"
+	case current == 17 && target == 16:
+		query = `SELECT EXISTS (SELECT FROM %[1]s.activity_checkpoints WHERE deleted_at IS NOT NULL)`
+		reason = "deleted checkpoints with history require migration 000017; rollback would restore deleted checkpoints"
 	default:
 		return nil
 	}
@@ -120,7 +123,9 @@ func (g schemaGuard) checkRBACSchema(version int) error {
 	audit, invitations, oidc, activities := version >= 6, version >= 7, version >= 8, version >= 10
 	presets := version >= 11
 	stage := "D3 RBAC"
-	if version >= 16 {
+	if version >= 17 {
+		stage = "checkpoint history"
+	} else if version >= 16 {
 		stage = "profile setup"
 	} else if version >= 15 {
 		stage = "checkpoint deletion"
@@ -179,7 +184,7 @@ func (g schemaGuard) checkRBACSchema(version int) error {
 	if err := verify(accountProfileFingerprint, g.schema, version >= 13, version >= 16); err != nil {
 		return err
 	}
-	if err := verify(activityStructureFingerprint, g.schema, activities, version >= 13, version >= 14, version >= 15); err != nil {
+	if err := verify(activityStructureFingerprint, g.schema, activities, version >= 13, version >= 14, version >= 15, version >= 17); err != nil {
 		// Explicit down migration may roll back the exact pre-hardening local v10 draft without weakening Up or corruption checks.
 		// 显式回退允许识别并恢复精确匹配的硬化前本地旧版 v10 草案，但不放宽升级或损坏结构检查。
 		if g.allowLegacyV10Down && version == 10 {

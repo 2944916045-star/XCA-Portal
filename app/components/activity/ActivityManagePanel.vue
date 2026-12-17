@@ -85,6 +85,7 @@ async function run(action: ConflictAction, fn: () => Promise<{ ok: boolean; code
       res.code === "activity_conflict" ||
       res.code === "version_conflict" ||
       res.code === "checkpoint_has_history" ||
+      res.code === "checkpoint_session_active" ||
       res.code === "last_checkpoint" ||
       (action === "checkpoint" && res.code === "activity_not_found")
     ) {
@@ -136,15 +137,16 @@ async function editCheckpoint(settings: CheckpointSettings) {
   return saved;
 }
 
-function canDeleteCheckpoint(cp: ActivityCheckpoint) {
-  return (
-    editableCheckpoints.value && props.detail.checkpoints.length > 1 && !checkpointHasHistory(cp)
-  );
+function deleteBlocker(cp: ActivityCheckpoint): MessageKey | undefined {
+  if (!editableCheckpoints.value) return "activity.conflict.checkpoint";
+  if (cp.session_status === "open" || cp.session_status === "paused")
+    return "activity.error.checkpoint_session_active";
+  if (props.detail.checkpoints.length === 1) return "activity.error.last_checkpoint";
 }
 
 async function removeCheckpoint() {
   const cp = target.value;
-  if (!cp || !canDeleteCheckpoint(cp)) return;
+  if (!cp || deleteBlocker(cp)) return;
   const saved = await run("checkpoint", () =>
     deleteActivityCheckpoint(props.detail.id, cp.id, props.actorId),
   );
@@ -294,7 +296,7 @@ async function onVerified({ reason, stepUpId }: { reason: string; stepUpId: stri
               <UiButton
                 size="sm"
                 variant="danger"
-                :disabled="pending || !canDeleteCheckpoint(cp)"
+                :disabled="pending || !!deleteBlocker(cp)"
                 @click="openCheckpoint(cp.id, true)"
               >
                 {{ t("activity.admin.deleteCheckpoint") }}
@@ -314,11 +316,8 @@ async function onVerified({ reason, stepUpId }: { reason: string; stepUpId: stri
             <span>{{ t(`activity.console.session.${cp.session_status ?? "closed"}`) }}</span>
           </div>
           <template v-if="editableCheckpoints">
-            <p v-if="checkpointHasHistory(cp)" class="activity-muted">
-              {{ t("activity.error.checkpoint_has_history") }}
-            </p>
-            <p v-else-if="detail.checkpoints.length === 1" class="activity-muted">
-              {{ t("activity.error.last_checkpoint") }}
+            <p v-if="deleteBlocker(cp) || checkpointHasHistory(cp)" class="activity-muted">
+              {{ t(deleteBlocker(cp) ?? "activity.error.checkpoint_has_history") }}
             </p>
             <PulseRotationSetting
               :checkpoint="cp"
@@ -357,7 +356,7 @@ async function onVerified({ reason, stepUpId }: { reason: string; stepUpId: stri
             <UiButton
               variant="danger"
               :loading="busy"
-              :disabled="pending || !canDeleteCheckpoint(target)"
+              :disabled="pending || !!deleteBlocker(target)"
               @click="removeCheckpoint"
             >
               {{ t("activity.admin.confirmDeleteCheckpoint") }}

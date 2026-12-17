@@ -82,6 +82,7 @@ var (
 	ErrPasskeyRequired    = errors.New("passkey_required")
 	ErrAlreadyCheckedIn   = errors.New("already_checked_in")
 	ErrCheckpointHistory  = errors.New("checkpoint_has_history")
+	ErrCheckpointActive   = errors.New("checkpoint_session_active")
 	ErrLastCheckpoint     = errors.New("last_checkpoint")
 	ErrRateLimited        = errors.New("rate_limited")
 	ErrProjectionExpired  = errors.New("projection_expired")

@@ -145,7 +145,13 @@ test("a new session blocks stale deletion and leaves only rotation editable", as
   let used = false;
   await page.route(path, (route) =>
     route.fulfill({
-      json: { ...activity, checkpoints: [original, { ...second, has_history: used }] },
+      json: {
+        ...activity,
+        checkpoints: [
+          original,
+          { ...second, has_history: used, session_status: used ? "open" : null },
+        ],
+      },
     }),
   );
   const endpoint = `${path}/checkpoints/${second.id}`;
@@ -155,7 +161,7 @@ test("a new session blocks stale deletion and leaves only rotation editable", as
       return route.fulfill({ json: { ...second, has_history: used } });
     }
     used = true;
-    return route.fulfill({ status: 409, json: { error: { code: "checkpoint_has_history" } } });
+    return route.fulfill({ status: 409, json: { error: { code: "checkpoint_session_active" } } });
   });
   await page.getByTestId("admin-act-select").click();
   await page.getByRole("radio", { name: "签到节点" }).click();
@@ -163,7 +169,7 @@ test("a new session blocks stale deletion and leaves only rotation editable", as
   await remove.click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "确认删除" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("签到记录");
+  await expect(dialog.getByRole("alert")).toContainText("关闭签到");
   await dialog.getByRole("button", { name: "取消" }).click();
   await expect(remove).toBeDisabled();
   await page.getByRole("button", { name: "编辑签到节点" }).last().click();
@@ -176,4 +182,59 @@ test("a new session blocks stale deletion and leaves only rotation editable", as
   expect(saved).not.toHaveProperty("has_history");
   expect(saved).toMatchObject({ title: "验收", kind: "check_in", rotation_seconds: 20 });
   await expect(page.getByTestId("pulse-rotation-summary").last()).toContainText("每 20 秒");
+});
+
+test("a closed checkpoint can be deleted with an audit trail while a paused one cannot", async ({
+  page,
+}) => {
+  const closed = { ...original, has_history: true };
+  const paused = {
+    ...original,
+    id: "66963852-812f-4136-9a68-98f73a7816f4",
+    title: "验收",
+    has_history: true,
+    session_status: "paused",
+  };
+  let deleted = false;
+  await page.route(path, (route) =>
+    route.fulfill({ json: { ...activity, checkpoints: deleted ? [paused] : [closed, paused] } }),
+  );
+  await page.route(`${path}/checkpoints/${closed.id}`, (route) => {
+    expect(route.request().method()).toBe("DELETE");
+    deleted = true;
+    return route.fulfill({ status: 204 });
+  });
+  await page.route(`**/admin/activities/audit?activity_id=${id}`, (route) =>
+    route.fulfill({
+      json: {
+        events: [
+          {
+            id: "f63de85b-d112-4978-b769-7383117f69bf",
+            occurred_at: "2030-06-01T02:00:00Z",
+            operation: "activity.checkpoint.deleted",
+            actor_id: member.account.id,
+            target_id: closed.id,
+            before_state: closed.kind,
+            after_state: "deleted",
+          },
+        ],
+      },
+    }),
+  );
+  await page.getByTestId("admin-act-select").click();
+  await page.getByRole("radio", { name: "签到节点" }).click();
+  const remove = page.getByRole("button", { name: "删除签到节点" });
+  await expect(remove.last()).toBeDisabled();
+  await expect(page.getByText(/请先在现场控制台关闭签到/)).toBeVisible();
+  await remove.first().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("签到记录会保留");
+  await expect(dialog).toContainText("活动审计");
+  await dialog.getByRole("button", { name: "确认删除" }).click();
+  await expect(page.getByText(closed.title, { exact: true })).toHaveCount(0);
+  expect(deleted).toBe(true);
+  await page.getByRole("radio", { name: "活动审计" }).click();
+  await page.getByText("删除签到节点", { exact: true }).click();
+  await expect(page.getByText(`目标 ID: ${closed.id}`)).toBeVisible();
+  await expect(page.getByText(`操作者账号 ID: ${member.account.id}`)).toBeVisible();
 });

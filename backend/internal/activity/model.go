@@ -73,6 +73,7 @@ var (
 	ErrPasskeyRequired    = domain.ErrPasskeyRequired
 	ErrAlreadyCheckedIn   = domain.ErrAlreadyCheckedIn
 	ErrCheckpointHistory  = domain.ErrCheckpointHistory
+	ErrCheckpointActive   = domain.ErrCheckpointActive
 	ErrLastCheckpoint     = domain.ErrLastCheckpoint
 	ErrRateLimited        = domain.ErrRateLimited
 	ErrProjectionExpired  = domain.ErrProjectionExpired

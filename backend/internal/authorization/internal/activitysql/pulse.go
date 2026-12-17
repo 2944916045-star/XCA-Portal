@@ -105,7 +105,7 @@ func OpenPulseSession(ctx context.Context, tx pgx.Tx, pulseKey []byte, publicOri
 		return out, domain.ErrConflict
 	}
 	var rot, grace int
-	if err := tx.QueryRow(ctx, `SELECT rotation_seconds, grace_seconds FROM activity_checkpoints WHERE id = $1 AND activity_id = $2 FOR UPDATE`, checkpointID, activityID).Scan(&rot, &grace); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT rotation_seconds, grace_seconds FROM activity_current_checkpoints WHERE id = $1 AND activity_id = $2 FOR UPDATE`, checkpointID, activityID).Scan(&rot, &grace); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return out, domain.ErrNotFound
 		}
@@ -217,7 +217,7 @@ func LoadPulseStats(ctx context.Context, tx pgx.Tx, aid, cid string) (domain.Pul
 	var actStatus string
 	var now time.Time
 	if err := tx.QueryRow(ctx, `SELECT c.require_registration, c.closes_at, a.status, statement_timestamp()
-		FROM activity_checkpoints c JOIN activities a ON a.id = c.activity_id
+		FROM activity_current_checkpoints c JOIN activities a ON a.id = c.activity_id
 		WHERE c.id = $1 AND c.activity_id = $2`, cid, aid).Scan(&reqReg, &closesAt, &actStatus, &now); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.PulseStats{}, domain.ErrNotFound
@@ -282,7 +282,7 @@ func LoadPulseConsole(ctx context.Context, tx pgx.Tx, pulseKey []byte, publicOri
 		c.allow_qr, c.allow_code, c.require_passkey, c.require_registration,
 		c.rotation_seconds, c.grace_seconds, c.opens_at, c.closes_at, c.late_after,
 		(SELECT s.status FROM activity_checkin_sessions s WHERE s.checkpoint_id = c.id AND s.status IN ('open', 'paused') LIMIT 1)
-	FROM activity_checkpoints c WHERE c.activity_id = $1 ORDER BY c.sort_order ASC, c.created_at ASC, c.id ASC`, aid)
+	FROM activity_current_checkpoints c WHERE c.activity_id = $1 ORDER BY c.sort_order ASC, c.created_at ASC, c.id ASC`, aid)
 	if err != nil {
 		return out, domain.ErrUnavailable
 	}
@@ -311,6 +311,11 @@ func LoadPulseConsole(ctx context.Context, tx pgx.Tx, pulseKey []byte, publicOri
 	}
 	out.ActiveCheckpointID = selected
 	if selected != "" {
+		stats, err := LoadPulseStats(ctx, tx, aid, selected)
+		if err != nil {
+			return out, err
+		}
+		out.Stats = stats
 		row, err := loadLatestCheckpointSession(ctx, tx, aid, selected)
 		if err != nil {
 			return out, err
@@ -331,11 +336,6 @@ func LoadPulseConsole(ctx context.Context, tx pgx.Tx, pulseKey []byte, publicOri
 				}
 			}
 		}
-		stats, err := LoadPulseStats(ctx, tx, aid, selected)
-		if err != nil {
-			return out, err
-		}
-		out.Stats = stats
 	}
 	out.Attendance = []domain.AttendanceRecord{}
 	attRows, err := tx.Query(ctx, `SELECT
@@ -343,7 +343,7 @@ func LoadPulseConsole(ctx context.Context, tx pgx.Tx, pulseKey []byte, publicOri
 		att.user_id::text, u.login_name, u.display_name, att.status, att.verification_method,
 		att.is_late, att.checked_in_at, att.override_reason, att.revoked_at, att.revoke_reason, att.supersedes_id::text
 	FROM activity_attendance att
-	JOIN activity_checkpoints cp ON cp.id = att.checkpoint_id
+	JOIN activity_current_checkpoints cp ON cp.id = att.checkpoint_id
 	JOIN users u ON u.id = att.user_id
 	WHERE att.activity_id = $1 AND ($2 = '' OR att.checkpoint_id = $2::uuid)
 	ORDER BY att.checked_in_at DESC, att.id DESC LIMIT 200`, aid, selected)
@@ -485,7 +485,7 @@ func LoadPulseDisplay(ctx context.Context, tx pgx.Tx, pulseKey []byte, publicOri
 	}
 	if cid == "" {
 		err := tx.QueryRow(ctx, `SELECT c.id::text, c.title, c.kind
-			FROM activity_checkpoints c
+			FROM activity_current_checkpoints c
 			LEFT JOIN activity_checkin_sessions s ON s.checkpoint_id = c.id AND s.status IN ('open', 'paused')
 			WHERE c.activity_id = $1
 			ORDER BY CASE s.status WHEN 'open' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END, c.sort_order ASC, c.created_at ASC LIMIT 1`, aid).Scan(
@@ -498,7 +498,7 @@ func LoadPulseDisplay(ctx context.Context, tx pgx.Tx, pulseKey []byte, publicOri
 			return out, domain.ErrUnavailable
 		}
 	} else {
-		if err := tx.QueryRow(ctx, `SELECT id::text, title, kind FROM activity_checkpoints WHERE id = $1 AND activity_id = $2`, cid, aid).Scan(
+		if err := tx.QueryRow(ctx, `SELECT id::text, title, kind FROM activity_current_checkpoints WHERE id = $1 AND activity_id = $2`, cid, aid).Scan(
 			&out.CheckpointID, &out.CheckpointTitle, &out.CheckpointKind); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return out, domain.ErrNotFound
@@ -618,14 +618,14 @@ func ResolveScanContext(ctx context.Context, tx pgx.Tx, pulseKey []byte, viewer 
 		}
 	}
 	if checkpointID == "" {
-		_ = tx.QueryRow(ctx, `SELECT id::text FROM activity_checkpoints WHERE activity_id = $1 ORDER BY sort_order ASC, created_at ASC LIMIT 1`, out.ActivityID).Scan(&checkpointID)
+		_ = tx.QueryRow(ctx, `SELECT id::text FROM activity_current_checkpoints WHERE activity_id = $1 ORDER BY sort_order ASC, created_at ASC LIMIT 1`, out.ActivityID).Scan(&checkpointID)
 	}
 	if checkpointID == "" {
 		return out, qrToken != "" || code != "", domain.ErrNotFound
 	}
 	var opensAt, closesAt *time.Time
 	if err := tx.QueryRow(ctx, `SELECT id::text, title, kind, allow_qr, allow_code, require_passkey, require_registration, opens_at, closes_at
-		FROM activity_checkpoints WHERE id = $1 AND activity_id = $2`, checkpointID, out.ActivityID).Scan(
+		FROM activity_current_checkpoints WHERE id = $1 AND activity_id = $2`, checkpointID, out.ActivityID).Scan(
 		&out.CheckpointID, &out.CheckpointTitle, &out.CheckpointKind, &out.AllowQR, &out.AllowCode,
 		&out.RequirePasskey, &out.RequireRegistration, &opensAt, &closesAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -707,7 +707,7 @@ func ResolveCheckInChallenge(ctx context.Context, tx pgx.Tx, pulseKey []byte, pu
 	var allowQR, allowCode, requireReg bool
 	var opensAt, closesAt *time.Time
 	if err := tx.QueryRow(ctx, `SELECT allow_qr, allow_code, require_registration, opens_at, closes_at
-		FROM activity_checkpoints WHERE id = $1 AND activity_id = $2 FOR SHARE`, checkpointID, activityID).Scan(
+		FROM activity_current_checkpoints WHERE id = $1 AND activity_id = $2 FOR SHARE`, checkpointID, activityID).Scan(
 		&allowQR, &allowCode, &requireReg, &opensAt, &closesAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", true, domain.ErrNotFound
@@ -787,7 +787,7 @@ func ExecuteCheckIn(
 	var allowQR, allowCode, requirePasskey, requireReg bool
 	var opensAt, closesAt, lateAfter *time.Time
 	if err := tx.QueryRow(ctx, `SELECT allow_qr, allow_code, require_passkey, require_registration, opens_at, closes_at, late_after
-		FROM activity_checkpoints WHERE id = $1 AND activity_id = $2 FOR SHARE`, req.CheckpointID, req.ActivityID).Scan(
+		FROM activity_current_checkpoints WHERE id = $1 AND activity_id = $2 FOR SHARE`, req.CheckpointID, req.ActivityID).Scan(
 		&allowQR, &allowCode, &requirePasskey, &requireReg, &opensAt, &closesAt, &lateAfter); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return pass, true, domain.ErrNotFound
@@ -897,7 +897,7 @@ func ExecuteCheckIn(
 func ManualCheckIn(ctx context.Context, tx pgx.Tx, actorID, activityID, checkpointID, targetUserID string, isLate bool, reason string) (domain.AttendanceRecord, error) {
 	var rec domain.AttendanceRecord
 	var cpTitle, cpKind string
-	if err := tx.QueryRow(ctx, `SELECT title, kind FROM activity_checkpoints WHERE id = $1 AND activity_id = $2`, checkpointID, activityID).Scan(&cpTitle, &cpKind); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT title, kind FROM activity_current_checkpoints WHERE id = $1 AND activity_id = $2`, checkpointID, activityID).Scan(&cpTitle, &cpKind); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return rec, domain.ErrNotFound
 		}
@@ -943,22 +943,23 @@ func ManualCheckIn(ctx context.Context, tx pgx.Tx, actorID, activityID, checkpoi
 
 func RevokeAttendance(ctx context.Context, tx pgx.Tx, actorID, activityID, attendanceID, reason string) (domain.AttendanceRecord, error) {
 	var rec domain.AttendanceRecord
-	err := tx.QueryRow(ctx, `UPDATE activity_attendance SET
+	err := tx.QueryRow(ctx, `UPDATE activity_attendance att SET
 		status = 'revoked', revoked_at = clock_timestamp(), revoked_by = $3, revoke_reason = $4
-	WHERE id = $1 AND activity_id = $2 AND status = 'valid'
-	RETURNING id::text, activity_id::text, checkpoint_id::text, user_id::text, status,
-		verification_method, is_late, checked_in_at, override_reason, revoked_at, revoke_reason, supersedes_id::text`,
+	FROM activity_current_checkpoints cp
+	WHERE att.id = $1 AND att.activity_id = $2 AND att.status = 'valid' AND cp.id = att.checkpoint_id
+	RETURNING att.id::text, att.activity_id::text, att.checkpoint_id::text, att.user_id::text, att.status,
+		att.verification_method, att.is_late, att.checked_in_at, att.override_reason, att.revoked_at, att.revoke_reason,
+		att.supersedes_id::text, cp.title, cp.kind`,
 		attendanceID, activityID, actorID, reason,
 	).Scan(&rec.ID, &rec.ActivityID, &rec.CheckpointID, &rec.UserID, &rec.Status,
 		&rec.VerificationMethod, &rec.IsLate, &rec.CheckedInAt, &rec.OverrideReason,
-		&rec.RevokedAt, &rec.RevokeReason, &rec.SupersedesID)
+		&rec.RevokedAt, &rec.RevokeReason, &rec.SupersedesID, &rec.CheckpointTitle, &rec.CheckpointKind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return rec, domain.ErrNotFound
 	}
 	if err != nil {
 		return rec, domain.ErrUnavailable
 	}
-	_ = tx.QueryRow(ctx, `SELECT title, kind FROM activity_checkpoints WHERE id = $1`, rec.CheckpointID).Scan(&rec.CheckpointTitle, &rec.CheckpointKind)
 	_ = tx.QueryRow(ctx, `SELECT login_name, display_name FROM users WHERE id = $1`, rec.UserID).Scan(&rec.LoginName, &rec.DisplayName)
 	return rec, nil
 }
