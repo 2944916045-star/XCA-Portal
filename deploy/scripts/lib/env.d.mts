@@ -13,7 +13,7 @@ export declare function generateBase64Secret(): string;
 export declare function generateUrlSafeSecret(bytes?: number): string;
 export declare function restrictPermissions(targetPath: string, mode: number): void;
 export declare function writeSecretFile(filePath: string, content: string): void;
-export declare function parseEnvFile(filePath: string): Record<string, string>;
+export declare function parseEnvFile(filePath: string, content?: string): Record<string, string>;
 export declare function promptSecret(
   label: string,
   hasExistingSecret: boolean,

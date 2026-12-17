@@ -1,9 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
-import { executeRollback } from "../../deploy/scripts/deploy.mjs";
 import {
   buildSanitizedDockerEnv,
   initEnvironment,
@@ -17,7 +16,6 @@ import { validateCidrList } from "../../deploy/scripts/lib/validate.mjs";
 
 const DEPLOY_DIR = resolve("deploy");
 const DIGEST_A = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-const DIGEST_B = "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
 
 const tempDirs: string[] = [];
 
@@ -304,46 +302,4 @@ test("buildSanitizedDockerEnv strips host overrides for Compose-managed keys", (
     OTP_DAILY_REQUEST_BUDGET: "999",
   });
   expect(sanitized).toEqual({ PATH: "/usr/bin" });
-});
-
-test("executeRollback leaves env file untouched on docker failure and updates only on success", () => {
-  const dir = makeTempDir();
-  const cert = join(dir, "ca.crt");
-  writeFileSync(cert, "-----BEGIN CERTIFICATE-----\nDEMO\n-----END CERTIFICATE-----\n");
-  const envFile = join(dir, "staging.env");
-  const initial = makeValidValues(cert);
-  writeFileSync(
-    envFile,
-    `${Object.entries(initial)
-      .map(([k, v]) => `${k}=${v}`)
-      .join("\n")}\n`,
-  );
-  const beforeContent = readFileSync(envFile, "utf8");
-
-  expect(() =>
-    executeRollback(
-      [envFile],
-      { envFile, image: `ghcr.io/xaufe-ca/xca-portal-backend@${DIGEST_B}` },
-      () => {
-        throw new Error("simulated container healthcheck failure");
-      },
-    ),
-  ).toThrow(/simulated container healthcheck failure/);
-  expect(readFileSync(envFile, "utf8")).toBe(beforeContent);
-  expect(readdirSync(dir).some((f) => f.includes(".rollback-"))).toBe(false);
-
-  let capturedArgs: string[] = [];
-  executeRollback(
-    [envFile],
-    { envFile, image: `ghcr.io/xaufe-ca/xca-portal-backend@${DIGEST_B}` },
-    (args) => {
-      capturedArgs = args;
-    },
-  );
-  expect(capturedArgs).toContain("up");
-  expect(capturedArgs).toContain("--wait");
-  expect(parseEnvFile(envFile).XCA_BACKEND_IMAGE).toBe(
-    `ghcr.io/xaufe-ca/xca-portal-backend@${DIGEST_B}`,
-  );
-  expect(readdirSync(dir).some((f) => f.includes(".rollback-"))).toBe(false);
 });

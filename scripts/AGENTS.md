@@ -54,7 +54,10 @@ scripts/
 | --- | --- |
 | ci/oci-layout.mjs | 校验多架构 OCI 镜像布局、加载镜像 DiffID 一致性与远端推送摘要一致性 |
 | ci/verify-backend-container.mjs | 验证后端容器的非 root 权限、OCI 标签、四入口、文件系统与 Compose 解析 |
-| deploy/deploy-env.test.ts | 部署结构化校验、无回显密码交互、幂等初始化、宿主机环境隔离与回滚故障测试 |
+| deploy/deploy-env.test.ts | 部署结构化校验、无回显密码交互、幂等初始化与宿主机环境隔离 |
+| deploy/database.test.ts | PostgreSQL 身份、迁移约束、归档校验与恢复前检查 |
+| deploy/deployment.test.ts | 部署命令、更新、停写、互斥、中断恢复、回滚与脱敏 |
+| deploy/release.test.ts | 镜像发布策略、签名证明、镜像源、迁移链与拉取重试 |
 | deploy/deploy-security.test.ts | 域名与 PKI 路径一致性、PostgreSQL 最小权限模板、Compose 与 CI 供应链门禁测试 |
 | deploy/nitro-proxy.test.ts | Nitro 上游目标路径校验、请求头白名单、代理密钥与 `eo-connecting-ip` 信任边界测试 |
 | deploy/oci-layout.test.ts | OCI 镜像布局摘要校验、加载镜像 DiffID 比对与发布摘要一致性单元测试 |

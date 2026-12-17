@@ -113,6 +113,6 @@ v12 在 `invitations` 增加 `roles text[] NOT NULL DEFAULT '{}'`，全部旧邀
 
 ## 部署工具安全、Nitro 与宝塔 Nginx 联调
 
-- 部署 CLI 隔离与原子回滚：[deploy.mjs](../../deploy/scripts/deploy.mjs) 执行 Docker Compose 前剥离全部受管宿主机环境变量，确保 `--config-file` / `--migrate-file` 校验值与 Compose 实际生效值一致；`rollback` 先通过临时 `0600` 覆盖文件启动并等待目标版本健康就绪，成功后才原子写回环境文件，失败时原配置保持不变。交互输入 `SMTP_PASSWORD` 采用无回显终端读取且不展示既有密码。
+- [后端更新与恢复](../../deploy/UPDATE.md)：[部署入口](../../deploy/scripts/deploy.mjs) 隔离宿主机受管变量，按主分支工作流核验签名、构建来源和迁移链。变更前互斥、备份；变更结构须独立审批并停写。新容器、数据库与门户探测均通过后才原子写回镜像。`rollback` 只切换迁移链一致的镜像，不恢复数据。部署记录独立于业务数据库。交互输入 `SMTP_PASSWORD` 不回显，也不展示既有密码。
 - EdgeOne Makers 使用 [SSR 部署配置](../../deploy/README.md#5-宝塔-nginx-与-edgeone-makers-配置)。[Nitro 代理](../../server/utils/backend-proxy.ts) 校验 `/api/v1/` 同源目标、只转发白名单请求头、注入私有共享密钥；受信任时仅采纳经 `isIP()` 校验的 `eo-connecting-ip`。正式 [Nginx 模板](../../deploy/nginx/api.xcac.net.conf.template) 保留浏览器 Origin、阻断健康检查、剥离共享密钥与多余代理头、禁止响应缓存。[EdgeOne 回源请求头文档](https://edgeone.ai/document/zh/54211) 不证明 Makers 会覆盖客户端提供的同名头。在真实入口确认信任链之前，保持 `NUXT_TRUST_EDGEONE_IP=false`。
-- 日志与留存：Go 日志输出 JSON 到标准错误且不记录凭据与正文；Compose 配置 `json-file` 轮换上限，数据库备份保留 30 天并滚动轮换，宿主机与 Nginx 访问及网络安全日志保留不少于 6 个月、其他运行日志保留 30 天，长期归档由部署方配置并验证。
+- 日志与留存：Go 日志输出 JSON 到标准错误且不记录凭据与正文；Compose 配置 `json-file` 轮换上限。部署方负责落实数据库备份保留 30 天及长期归档；部署 CLI 默认不删除历史备份，按数量轮换不能代替按天留存。宿主机与 Nginx 访问及网络安全日志保留不少于 6 个月、其他运行日志保留 30 天。
