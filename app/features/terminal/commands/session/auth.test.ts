@@ -104,7 +104,7 @@ test("login keeps invitation and OTP out of transcript, history, draft and compl
   expect(session.complete("log")).not.toContain("login");
 });
 
-test("linked activation requires the invitation choice and email confirmation before OTP", async () => {
+test("a link asks for the invited email directly and only sends after confirmation", async () => {
   const api = client();
   const token = "a".repeat(43);
   const link = new InvitationLink(token);
@@ -117,14 +117,9 @@ test("linked activation requires the invitation choice and email confirmation be
   const session = sessionWith(createTerminalAuth(api, () => link));
   const login = session.execute("login");
   await tick();
-  const methods = menu(session);
-  expect(methods.items.find((item) => item.id === "invitation")?.label).toContain("link");
+  expect(prompt(session).kind).toBe("email");
   expect(requests).toEqual([]);
-  methods.select("invitation");
-  await tick();
-  expect(prompt(session).kind).toBe("text");
-  expect(requests).toEqual([]);
-  prompt(session).submit("member@example.test");
+  prompt(session).submit(" member@example.test ");
   await tick();
   expect(requests).toEqual([{ email: "member@example.test", invitation: token }]);
   expect(link.pending).toBe(false);
@@ -136,16 +131,45 @@ test("linked activation requires the invitation choice and email confirmation be
   expect(session.history).toEqual(["login"]);
 });
 
-test("cancelling linked activation or choosing another method restores manual invitation entry", async () => {
-  for (const method of ["invitation", "existing"]) {
+test("a mistyped activation code can be corrected without requesting another email", async () => {
+  const api = client();
+  const flows: string[] = [];
+  api.verifyCode = async ({ flow_id, code }) => {
+    flows.push(flow_id);
+    return code === "123456"
+      ? { ok: true, value: identity }
+      : { ok: false, code: "invalid_or_expired_code" };
+  };
+  const link = new InvitationLink("a".repeat(43));
+  const session = sessionWith(createTerminalAuth(api, () => link));
+  const login = session.execute("login");
+  await tick();
+  prompt(session).submit("member@example.test");
+  await tick();
+  prompt(session).submit("654321");
+  await tick();
+  expect(prompt(session).kind).toBe("otp");
+  expect(prompt(session).error).toContain("invalid or expired");
+  expect(session.identity().user).toBe("guest");
+  prompt(session).submit("123456");
+  await login;
+  expect(flows).toEqual(["flow", "flow"]);
+  expect(session.identity().user).toBe("member");
+  expect(JSON.stringify([session.entries, session.history])).not.toContain("654321");
+});
+
+test("cancelling either step of linked activation restores manual invitation entry", async () => {
+  for (const step of ["email", "otp"] as const) {
     const api = client();
     const link = new InvitationLink("a".repeat(43));
     const session = sessionWith(createTerminalAuth(api, () => link));
     const login = session.execute("login");
     await tick();
-    menu(session).select(method);
-    await tick();
-    expect(link.pending).toBe(method === "invitation");
+    if (step === "otp") {
+      prompt(session).submit("member@example.test");
+      await tick();
+    }
+    expect(prompt(session).kind).toBe(step);
     session.cancel();
     await login;
     expect(link.pending).toBe(false);
@@ -185,8 +209,6 @@ test("invalidating a link at the email prompt never sends OTP or takes a replace
   let current = new InvitationLink("a".repeat(43));
   const session = sessionWith(createTerminalAuth(api, () => current));
   const login = session.execute("login");
-  await tick();
-  menu(session).select("invitation");
   await tick();
   current.clear();
   current = new InvitationLink("b".repeat(43));

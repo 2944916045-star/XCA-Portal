@@ -1,3 +1,4 @@
+import { deferred } from "../../../utils/deferred";
 import type { AuthIdentity, AuthResult } from "./http";
 
 type Result = AuthResult<AuthIdentity | null>;
@@ -30,11 +31,11 @@ export class SessionReads {
 
   start(signal?: AbortSignal, foreground = false): SessionRead {
     if (foreground && this.pending) {
-      this.pending.foreground ??= Promise.withResolvers<Result>();
+      this.pending.foreground ??= deferred<Result>();
       return this.pending.foreground.promise;
     }
     const version = ++this.revision;
-    const waiting = foreground ? Promise.withResolvers<Result>() : undefined;
+    const waiting = foreground ? deferred<Result>() : undefined;
     const pending = this.pending ?? { version, foreground: waiting };
     pending.version = version;
     this.pending = pending;

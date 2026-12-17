@@ -1,7 +1,7 @@
 import type { components } from "../../../backend/api/openapi.generated";
 import { normalizedLogin } from "../../utils/login";
 import { isUUID } from "../../utils/uuid";
-import { acceptedFrom, retryAfter } from "../auth/session/http";
+import { acceptedFrom, requestWithTimeout, retryAfter } from "../auth/session/http";
 import { avatarStyle, type ProfileInput, validProgram } from "./profile";
 
 export type AccountProfile = components["schemas"]["AccountProfile"];
@@ -116,18 +116,28 @@ function accountFrom(value: unknown): AccountOverview | undefined {
   };
 }
 
-async function request<T>(
+async function rejectedWrite(response: Response): Promise<AccountReply<never>> {
+  const body: unknown = await response.json();
+  const code = record(body) && record(body.error) && body.error.code;
+  if (response.status === 400)
+    return { ok: false, code: code === "invalid_or_expired_code" ? "invalidCode" : "invalid" };
+  if (code === "profile_version_conflict") return { ok: false, code: "conflict" };
+  if (code === "login_name_unavailable") return { ok: false, code: "loginUnavailable" };
+  return { ok: false, code: "unavailable" };
+}
+
+function request<T>(
   path: "/api/v1/account/me" | "/api/v1/account/profile" | "/api/v1/account/profile/code",
   decode: (value: unknown) => T | undefined,
   signal: AbortSignal,
   input?: ProfileInput | ProfileCodeRequest,
 ): Promise<AccountReply<T>> {
   const sendingCode = path === "/api/v1/account/profile/code";
-  try {
+  return requestWithTimeout<AccountReply<T>>(signal, 15_000, async (requestSignal) => {
     const response = await fetch(path, {
       credentials: "same-origin",
       cache: "no-store",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+      signal: requestSignal,
       ...(input
         ? {
             method: sendingCode ? "POST" : "PUT",
@@ -139,23 +149,15 @@ async function request<T>(
     if (response.status === 401) return { ok: false, code: "unauthenticated" };
     if (response.status === 429)
       return { ok: false, code: "rateLimited", retryAfterSeconds: retryAfter(response.headers) };
-    if (input && (response.status === 400 || response.status === 409)) {
-      const body: unknown = await response.json();
-      const code = record(body) && record(body.error) && body.error.code;
-      if (response.status === 400)
-        return { ok: false, code: code === "invalid_or_expired_code" ? "invalidCode" : "invalid" };
-      if (code === "profile_version_conflict") return { ok: false, code: "conflict" };
-      if (code === "login_name_unavailable") return { ok: false, code: "loginUnavailable" };
-    }
+    if (input && (response.status === 400 || response.status === 409))
+      return rejectedWrite(response);
     if (response.status !== (sendingCode ? 202 : 200)) return { ok: false, code: "unavailable" };
     const value = decode(await response.json());
     if (value === undefined) return { ok: false, code: "unavailable" };
     return sendingCode
       ? { ok: true, value, retryAfterSeconds: retryAfter(response.headers) }
       : { ok: true, value };
-  } catch {
-    return { ok: false, code: "unavailable" };
-  }
+  }).catch(() => ({ ok: false, code: "unavailable" }) as const);
 }
 
 export function requestProfileCode(

@@ -31,6 +31,7 @@ function previewRevision(): string {
 
 const revision = previewRevision();
 const { t } = useSiteLocale();
+const { $invitationLink } = useNuxtApp();
 const ready = ref(false);
 const open = ref(false);
 let intro: MutationObserver | undefined;
@@ -60,7 +61,9 @@ function setOpen(value: boolean): void {
 }
 
 onMounted(() => {
-  if (isDismissed()) return;
+  // Leave activation unobstructed without acknowledging the notice on the visitor's behalf.
+  // 不遮挡邀请激活，也不替访客确认公告。
+  if ($invitationLink.value !== undefined || isDismissed()) return;
   // The home entry releases the same gate on completion, skip and interruption.
   // 首页入场正常结束、跳过或中断时都会解除同一个标记。
   const root = document.documentElement;

@@ -1,4 +1,5 @@
 import type { components } from "../../../../backend/api/openapi.generated";
+import { deferred } from "../../../utils/deferred";
 import { isUUID } from "../../../utils/uuid";
 
 export type AuthIdentity = components["schemas"]["Identity"];
@@ -22,17 +23,14 @@ export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 
 export type HttpResponse = { response: Response; body: unknown } | null;
 
-export async function send(
-  fetcher: Fetcher,
-  path: string,
-  body: object | undefined,
+export async function requestWithTimeout<T>(
   signal: AbortSignal | undefined,
   timeoutMs: number,
-  extraHeaders?: Record<string, string>,
-): Promise<HttpResponse> {
+  request: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   const controller = new AbortController();
-  const { promise: interrupted, reject } = Promise.withResolvers<never>();
+  const { promise: interrupted, reject } = deferred<never>();
   const cancel = () => {
     controller.abort();
     reject(new DOMException("Aborted", "AbortError"));
@@ -43,13 +41,29 @@ export async function send(
     reject(new Error("Request timed out"));
   }, timeoutMs);
   try {
-    const request = async () => {
+    return await Promise.race([request(controller.signal), interrupted]);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
+  }
+}
+
+export async function send(
+  fetcher: Fetcher,
+  path: string,
+  body: object | undefined,
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+  extraHeaders?: Record<string, string>,
+): Promise<HttpResponse> {
+  try {
+    return await requestWithTimeout(signal, timeoutMs, async (requestSignal) => {
       const response = await fetcher(path, {
         method: body === undefined ? "GET" : "POST",
         credentials: "same-origin",
         referrerPolicy: "origin",
         cache: "no-store",
-        signal: controller.signal,
+        signal: requestSignal,
         ...(body === undefined
           ? {}
           : {
@@ -59,14 +73,10 @@ export async function send(
       });
       const parsed: unknown = response.status === 204 ? null : await response.json();
       return { response, body: parsed };
-    };
-    return await Promise.race([request(), interrupted]);
+    });
   } catch {
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     return null;
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", cancel);
   }
 }
 

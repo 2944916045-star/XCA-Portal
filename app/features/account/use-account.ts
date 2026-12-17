@@ -147,7 +147,9 @@ export class AccountController {
   }
 
   private async performRead(owner: Owner, cancellation: AbortController) {
-    const signal = AbortSignal.any([owner.life.signal, cancellation.signal]);
+    // clear() cancels the current read before releasing its owner.
+    // clear() 先取消当前读取，再释放所属账号。
+    const { signal } = cancellation;
     if (signal.aborted) return;
     let result: AccountReply<AccountOverview>;
     try {

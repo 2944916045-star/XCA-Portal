@@ -5,6 +5,7 @@ import type {
 } from "~/features/terminal/components/presentation-contract";
 import type TerminalHost from "~/features/terminal/components/TerminalHost.vue";
 import { useTerminalExpansion } from "~/features/terminal/presentation/useTerminalExpansion";
+import { deferred } from "~/utils/deferred";
 import { refreshGlassDuring as trackGlassMotion } from "~/utils/glass-motion";
 import type CaIntroMark from "../components/CaIntroMark.vue";
 import { createIntroShortcut } from "../core/intro-entry";
@@ -62,7 +63,7 @@ export function waitForVisible(signal: AbortSignal): Promise<void> {
 
 export async function waitForPaint(signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
-  const { promise, resolve } = Promise.withResolvers<void>();
+  const { promise, resolve } = deferred<void>();
   requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
   await promise;
   signal.throwIfAborted();

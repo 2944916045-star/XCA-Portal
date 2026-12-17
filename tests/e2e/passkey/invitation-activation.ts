@@ -125,15 +125,12 @@ async function activate(
   // 通过浏览器打开链接，避免 Playwright 导航诊断记录片段。
   await page.evaluate((href) => location.assign(href), link);
   const command = page.locator("#xca-command-input");
-  await expect(command).toHaveValue("login");
+  const field = page.locator("#xca-interaction-input");
+  await expect(field).toHaveAttribute("type", "email");
+  await expect(field).toBeFocused();
+  await expect(page.getByRole("menuitem")).toHaveCount(0);
   expect(page.url() === `${url.origin}/`).toBe(true);
   await expectSecretGone(page, token);
-  await command.press("Enter");
-  const methods = page.locator(".xca-terminal-menu [data-menu-item]");
-  await methods.first().press("End");
-  await expect(methods.filter({ hasText: "Activate with invitation link" })).toBeFocused();
-  await page.keyboard.press("Enter");
-  const field = page.locator("#xca-interaction-input");
   await field.fill(email);
   expect(submissions).toEqual([]);
   const sent = page.waitForResponse((res) => res.url().endsWith(code));

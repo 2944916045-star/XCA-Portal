@@ -48,6 +48,10 @@ test("an unfinished member profile resumes after reload and closes only after a 
   const fixture = await installAccountFixture(context);
   if (!fixture.account) throw new Error("Missing member");
   fixture.setupPending = true;
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(AbortSignal, "any");
+    Reflect.deleteProperty(AbortSignal, "timeout");
+  });
   fixture.account.profile.real_name = "";
   Object.assign(fixture.account.profile, { college: "", major: "", class_name: "" });
   const codes = await interceptCodes(page);

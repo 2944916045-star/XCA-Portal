@@ -19,9 +19,16 @@ watch(
   },
   { immediate: true },
 );
+// A browser fill can emit change without input. Keep the field in sync across focus changes.
+// 浏览器自动填充可能只触发 change，在焦点切换时也要保留填入的值。
+function syncField(event: Event) {
+  if (event.target instanceof HTMLInputElement) value.value = event.target.value;
+}
 function submit() {
   if (props.interaction.type !== "prompt") return;
-  const answer = value.value;
+  const field = region.value?.querySelector("input");
+  if (!field) return;
+  const answer = field.value;
   value.value = "";
   props.interaction.submit(answer);
 }
@@ -95,21 +102,43 @@ function keydown(event: KeyboardEvent) {
         </UiButton>
       </div>
     </template>
-    <form v-else autocomplete="off" @submit.prevent="submit">
+    <form
+      v-else
+      autocomplete="off"
+      @input.capture="syncField"
+      @change="syncField"
+      @submit.prevent="submit"
+    >
       <UiField
         v-slot="{ controlAttrs }"
         control-id="xca-interaction-input"
         :label="interaction.label"
+        :description="interaction.description"
+        :validation="interaction.error ? 'error' : 'none'"
+        :message="interaction.error"
       >
         <div class="xca-terminal-interaction__input">
           <UiInput
             v-bind="controlAttrs"
-            v-model="value"
-            :type="interaction.kind === 'secret' ? 'password' : 'text'"
-            :inputmode="interaction.kind === 'otp' ? 'numeric' : 'text'"
+            :model-value="value"
+            :type="
+              interaction.kind === 'secret'
+                ? 'password'
+                : interaction.kind === 'email'
+                  ? 'email'
+                  : 'text'
+            "
+            :inputmode="interaction.kind === 'otp' ? 'numeric' : undefined"
+            autocapitalize="none"
+            autocorrect="off"
+            :spellcheck="false"
             :autocomplete="interaction.kind === 'otp' ? 'one-time-code' : 'off'"
+            :pattern="interaction.kind === 'otp' ? '[0-9]{6}' : undefined"
+            :required="interaction.kind === 'email' || interaction.kind === 'otp'"
           />
-          <UiButton type="submit" size="sm">{{ t("interaction.continue") }}</UiButton>
+          <UiButton type="submit" size="sm">{{
+            interaction.submitLabel ?? t("interaction.continue")
+          }}</UiButton>
         </div>
       </UiField>
     </form>

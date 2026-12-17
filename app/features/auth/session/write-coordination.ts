@@ -1,3 +1,4 @@
+import { deferred } from "../../../utils/deferred";
 import type { AuthClientOptions } from "./types";
 
 // Only a cancellation correlation ID is shared across tabs, never session credentials.
@@ -41,7 +42,7 @@ export class WriteCoordinator {
   private async probe(): Promise<boolean> {
     const locks = lockManager();
     if (!locks) return false;
-    const { promise: timedOut, resolve } = Promise.withResolvers<boolean>();
+    const { promise: timedOut, resolve } = deferred<boolean>();
     const timer = setTimeout(() => resolve(false), 3_000);
     try {
       // Probe the API without waiting on an actual portal authentication write.

@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
@@ -151,7 +152,13 @@ func (s *SMTP) Send(ctx context.Context, message Message) error {
 		chineseUnit, englishUnit = "分钟", "minutes"
 	}
 	body := fmt.Sprintf("您的验证码：%s\r\n验证码有效期：%d %s\r\n\r\nYour verification code: %s\r\nIt expires in %d %s.\r\n", message.Code, amount, chineseUnit, message.Code, amount, englishUnit)
-	content := "From: " + s.from + "\r\nTo: " + message.To + "\r\nSubject: " + mime.QEncoding.Encode("UTF-8", "XCA 验证码 / verification code") + "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + wrapBase64(base64.StdEncoding.EncodeToString([]byte(body)))
+	domain := s.from[strings.LastIndexByte(s.from, '@')+1:]
+	content := "Date: " + time.Now().UTC().Format(time.RFC1123Z) +
+		"\r\nMessage-ID: <" + rand.Text() + "@" + domain + ">" +
+		"\r\nFrom: " + s.from + "\r\nTo: " + message.To +
+		"\r\nSubject: " + mime.QEncoding.Encode("UTF-8", "XCA 验证码 / verification code") +
+		"\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" +
+		wrapBase64(base64.StdEncoding.EncodeToString([]byte(body)))
 	if _, err = writer.Write([]byte(content)); err != nil {
 		return sendError(ctx, "submission", err)
 	}

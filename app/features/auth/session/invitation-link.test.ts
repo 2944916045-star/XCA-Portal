@@ -19,7 +19,7 @@ function open(path: string) {
       },
     },
   });
-  let current: InvitationLink | undefined;
+  let current: InvitationLink | null | undefined;
   const stop = listenForInvitationLinks(browser, (link) => {
     if (link) expect(location.hash).toBe("");
     current = link;
@@ -53,7 +53,7 @@ test("scrub malformed or misplaced invitations without accepting them or changin
   ]) {
     const page = open(path);
     expect(page.browser.location.hash).toBe("");
-    expect(page.current()).toBeUndefined();
+    expect(page.current()).toBe(path.startsWith("/account") ? undefined : null);
     expect(JSON.stringify(page.replacements)).not.toContain(token);
     page.stop();
   }
