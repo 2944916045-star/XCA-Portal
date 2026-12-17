@@ -221,7 +221,7 @@ func ListRegistrations(ctx context.Context, tx pgx.Tx, activityID, statusFilter 
 		) END,
 		r.registered_at, r.promoted_at, r.cancelled_at, r.note,
 		u.login_name, u.display_name,
-		(SELECT count(*)::int FROM activity_attendance att WHERE att.activity_id = r.activity_id AND att.user_id = r.user_id AND att.status = 'valid')
+		(SELECT count(*)::int FROM activity_current_attendance att WHERE att.activity_id = r.activity_id AND att.user_id = r.user_id AND att.status = 'valid')
 	FROM activity_registrations r
 	JOIN users u ON u.id = r.user_id
 	WHERE r.activity_id = $1 AND ($2 = '' OR r.status = $2)
@@ -383,6 +383,6 @@ func AdjustRegistration(ctx context.Context, tx pgx.Tx, actorID, activityID, tar
 	out.Registration = *loaded
 	out.LoginName = loginName
 	out.DisplayName = displayName
-	_ = tx.QueryRow(ctx, `SELECT count(*)::int FROM activity_attendance WHERE activity_id = $1 AND user_id = $2 AND status = 'valid'`, activityID, targetUserID).Scan(&out.AttendanceCount)
+	_ = tx.QueryRow(ctx, `SELECT count(*)::int FROM activity_current_attendance WHERE activity_id = $1 AND user_id = $2 AND status = 'valid'`, activityID, targetUserID).Scan(&out.AttendanceCount)
 	return out, nil
 }

@@ -17,6 +17,31 @@ func IsPgCode(err error, code string) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == code
 }
 
+func activityWriteError(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		if pgErr.Code == "23505" {
+			return domain.ErrConflict
+		}
+		if pgErr.ConstraintName == "activities_categories_check" {
+			return domain.ErrInvalid
+		}
+	}
+	return domain.ErrUnavailable
+}
+
+func ListCategories(ctx context.Context, tx pgx.Tx) ([]domain.ActivityCategoryPreset, error) {
+	rows, err := tx.Query(ctx, `SELECT code, name_zh, name_en FROM activity_categories ORDER BY created_at, code`)
+	if err != nil {
+		return nil, domain.ErrUnavailable
+	}
+	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[domain.ActivityCategoryPreset])
+	if err != nil {
+		return nil, domain.ErrUnavailable
+	}
+	return items, nil
+}
+
 func ListPublic(ctx context.Context, tx pgx.Tx, viewer domain.Viewer, userID *string, f domain.PublicFilter) ([]domain.ActivitySummary, error) {
 	items := []domain.ActivitySummary{}
 	orderBy := "a.starts_at ASC, a.id ASC"
@@ -24,7 +49,7 @@ func ListPublic(ctx context.Context, tx pgx.Tx, viewer domain.Viewer, userID *st
 		orderBy = "a.starts_at DESC, a.id DESC"
 	}
 	rows, err := tx.Query(ctx, `SELECT
-		a.id::text, a.slug, a.title, a.summary, a.cover_url, a.category, a.department_slug,
+		a.id::text, a.slug, a.title, a.summary, a.cover_url, a.categories, a.department_slug,
 		a.organizer_label, a.format, a.location, a.starts_at, a.ends_at,
 		a.registration_opens_at, a.registration_closes_at, a.visibility, a.eligibility,
 		a.featured, a.capacity, a.waitlist_enabled, a.status, a.version,
@@ -45,7 +70,7 @@ func ListPublic(ctx context.Context, tx pgx.Tx, viewer domain.Viewer, userID *st
 		OR $2::boolean
 		OR EXISTS (SELECT 1 FROM activity_organizers o WHERE o.activity_id = a.id AND o.user_id = $1::uuid AND o.revoked_at IS NULL AND $3::boolean)
 	  )
-	  AND ($4 = '' OR a.category = $4)
+	  AND ($4 = '' OR a.categories @> ARRAY[$4]::text[])
 	  AND (NOT $5::boolean OR a.featured)
 	  AND ($6 = '' OR strpos(lower(a.title), lower($6)) > 0 OR strpos(lower(a.summary), lower($6)) > 0 OR strpos(lower(a.organizer_label), lower($6)) > 0)
 	  AND (
@@ -63,7 +88,7 @@ func ListPublic(ctx context.Context, tx pgx.Tx, viewer domain.Viewer, userID *st
 		var item domain.ActivitySummary
 		var now time.Time
 		if err := rows.Scan(
-			&item.ID, &item.Slug, &item.Title, &item.Summary, &item.CoverURL, &item.Category, &item.DepartmentSlug,
+			&item.ID, &item.Slug, &item.Title, &item.Summary, &item.CoverURL, &item.Categories, &item.DepartmentSlug,
 			&item.OrganizerLabel, &item.Format, &item.Location, &item.StartsAt, &item.EndsAt,
 			&item.RegistrationOpensAt, &item.RegistrationClosesAt, &item.Visibility, &item.Eligibility,
 			&item.Featured, &item.Capacity, &item.WaitlistEnabled, &item.Status, &item.Version,
@@ -89,7 +114,7 @@ func LoadDetail(ctx context.Context, tx pgx.Tx, whereClause, arg string, viewer 
 	var isOrg bool
 	var now time.Time
 	err := tx.QueryRow(ctx, `SELECT
-		a.id::text, a.slug, a.title, a.summary, a.description_md, a.cover_url, a.category, a.department_slug,
+		a.id::text, a.slug, a.title, a.summary, a.description_md, a.cover_url, a.categories, a.department_slug,
 		a.organizer_label, a.speakers, a.format, a.location, a.online_url, a.online_access_policy,
 		a.starts_at, a.ends_at, a.registration_opens_at, a.registration_closes_at,
 		a.visibility, a.eligibility, a.featured, a.capacity, a.waitlist_enabled,
@@ -97,14 +122,14 @@ func LoadDetail(ctx context.Context, tx pgx.Tx, whereClause, arg string, viewer 
 		a.published_at, a.completed_at, a.cancelled_at, a.archived_at, a.created_at, a.updated_at,
 		(SELECT count(*) FROM activity_registrations r WHERE r.activity_id = a.id AND r.status = 'registered')::int,
 		(SELECT count(*) FROM activity_registrations r WHERE r.activity_id = a.id AND r.status = 'waitlisted')::int,
-		(SELECT count(DISTINCT att.user_id) FROM activity_attendance att WHERE att.activity_id = a.id AND att.status = 'valid')::int,
+		(SELECT count(DISTINCT att.user_id) FROM activity_current_attendance att WHERE att.activity_id = a.id AND att.status = 'valid')::int,
 		EXISTS (SELECT 1 FROM activity_checkin_sessions s WHERE s.activity_id = a.id AND s.status = 'open'),
 		(SELECT r.status FROM activity_registrations r WHERE r.activity_id = a.id AND r.user_id = $2::uuid),
 		EXISTS (SELECT 1 FROM activity_organizers o WHERE o.activity_id = a.id AND o.user_id = $2::uuid AND o.revoked_at IS NULL AND $3::boolean),
 		(SELECT p.expires_at FROM activity_projection_tokens p WHERE p.activity_id = a.id AND p.revoked_at IS NULL AND p.expires_at > statement_timestamp() LIMIT 1),
 		statement_timestamp()
 	FROM activities a WHERE `+whereClause, arg, userID, viewer.IsActiveMember).Scan(
-		&out.ID, &out.Slug, &out.Title, &out.Summary, &out.DescriptionMD, &out.CoverURL, &out.Category, &out.DepartmentSlug,
+		&out.ID, &out.Slug, &out.Title, &out.Summary, &out.DescriptionMD, &out.CoverURL, &out.Categories, &out.DepartmentSlug,
 		&out.OrganizerLabel, &speakersRaw, &out.Format, &out.Location, &onlineURL, &out.OnlineAccessPolicy,
 		&out.StartsAt, &out.EndsAt, &out.RegistrationOpensAt, &out.RegistrationClosesAt,
 		&out.Visibility, &out.Eligibility, &out.Featured, &out.Capacity, &out.WaitlistEnabled,
@@ -155,8 +180,9 @@ func LoadDetail(ctx context.Context, tx pgx.Tx, whereClause, arg string, viewer 
 		c.id::text, c.activity_id::text, c.kind, c.title, c.sort_order, c.required_for_completion,
 		c.allow_qr, c.allow_code, c.require_passkey, c.require_registration,
 		c.rotation_seconds, c.grace_seconds, c.opens_at, c.closes_at, c.late_after,
-		(SELECT s.status FROM activity_checkin_sessions s WHERE s.checkpoint_id = c.id AND s.status IN ('open', 'paused') LIMIT 1)
-	FROM activity_checkpoints c WHERE c.activity_id = $1 ORDER BY c.sort_order ASC, c.created_at ASC, c.id ASC`, out.ID)
+		(SELECT s.status FROM activity_checkin_sessions s WHERE s.checkpoint_id = c.id AND s.status IN ('open', 'paused') LIMIT 1),
+		$2::boolean AND `+checkpointHasHistory+`
+	FROM activity_current_checkpoints c WHERE c.activity_id = $1 ORDER BY c.sort_order ASC, c.created_at ASC, c.id ASC`, out.ID, adminView)
 	if err != nil {
 		return out, domain.ErrUnavailable
 	}
@@ -165,7 +191,7 @@ func LoadDetail(ctx context.Context, tx pgx.Tx, whereClause, arg string, viewer 
 		var cp domain.Checkpoint
 		if err := cpRows.Scan(&cp.ID, &cp.ActivityID, &cp.Kind, &cp.Title, &cp.SortOrder, &cp.RequiredForCompletion,
 			&cp.AllowQR, &cp.AllowCode, &cp.RequirePasskey, &cp.RequireRegistration,
-			&cp.RotationSeconds, &cp.GraceSeconds, &cp.OpensAt, &cp.ClosesAt, &cp.LateAfter, &cp.SessionStatus); err != nil {
+			&cp.RotationSeconds, &cp.GraceSeconds, &cp.OpensAt, &cp.ClosesAt, &cp.LateAfter, &cp.SessionStatus, &cp.HasHistory); err != nil {
 			return out, domain.ErrUnavailable
 		}
 		out.Checkpoints = append(out.Checkpoints, cp)
@@ -225,7 +251,7 @@ func ListManageable(ctx context.Context, tx pgx.Tx, userID string, isGlobalAdmin
 		return nil, domain.ErrForbidden
 	}
 	rows, err := tx.Query(ctx, `SELECT
-		a.id::text, a.slug, a.title, a.summary, a.cover_url, a.category, a.department_slug,
+		a.id::text, a.slug, a.title, a.summary, a.cover_url, a.categories, a.department_slug,
 		a.organizer_label, a.format, a.location, a.starts_at, a.ends_at,
 		a.registration_opens_at, a.registration_closes_at, a.visibility, a.eligibility,
 		a.featured, a.capacity, a.waitlist_enabled, a.status, a.version,
@@ -239,7 +265,7 @@ func ListManageable(ctx context.Context, tx pgx.Tx, userID string, isGlobalAdmin
 		SELECT 1 FROM activity_organizers o WHERE o.activity_id = a.id AND o.user_id = $1::uuid AND o.revoked_at IS NULL AND $3::boolean
 	))
 	  AND ($4 = '' OR a.status = $4)
-	  AND ($5 = '' OR a.category = $5)
+	  AND ($5 = '' OR a.categories @> ARRAY[$5]::text[])
 	  AND ($6 = '' OR strpos(lower(a.title), lower($6)) > 0 OR strpos(lower(a.slug), lower($6)) > 0)
 	ORDER BY a.updated_at DESC, a.id DESC LIMIT $7`,
 		userID, isGlobalAdmin, isActiveMember, f.Status, f.Category, strings.TrimSpace(f.Q), f.Limit)
@@ -251,7 +277,7 @@ func ListManageable(ctx context.Context, tx pgx.Tx, userID string, isGlobalAdmin
 		var item domain.ActivitySummary
 		var now time.Time
 		if err := rows.Scan(
-			&item.ID, &item.Slug, &item.Title, &item.Summary, &item.CoverURL, &item.Category, &item.DepartmentSlug,
+			&item.ID, &item.Slug, &item.Title, &item.Summary, &item.CoverURL, &item.Categories, &item.DepartmentSlug,
 			&item.OrganizerLabel, &item.Format, &item.Location, &item.StartsAt, &item.EndsAt,
 			&item.RegistrationOpensAt, &item.RegistrationClosesAt, &item.Visibility, &item.Eligibility,
 			&item.Featured, &item.Capacity, &item.WaitlistEnabled, &item.Status, &item.Version,
@@ -277,7 +303,7 @@ func ListAudit(ctx context.Context, tx pgx.Tx, activityID, operation string, lim
 		activity_id::text, target_type, target_id::text, target_user_id::text,
 		before_state, after_state, reason
 	FROM activity_audit_events
-	WHERE ($1 = '' OR activity_id = $1::uuid)
+	WHERE ($1 = '' OR activity_id = NULLIF($1, '')::uuid)
 	  AND ($2 = '' OR operation = $2)
 	ORDER BY occurred_at DESC, id DESC LIMIT $3`, activityID, operation, limit)
 	if err != nil {
@@ -330,7 +356,7 @@ func LoadUserCheckpointMarks(ctx context.Context, tx pgx.Tx, activityID, userID 
 		COALESCE(v.verification_method, rev.verification_method),
 		COALESCE(v.checked_in_at, rev.checked_in_at),
 		COALESCE(v.is_late, false)
-	FROM activity_checkpoints c
+	FROM activity_current_checkpoints c
 	LEFT JOIN LATERAL (
 		SELECT status, verification_method, checked_in_at, is_late
 		FROM activity_attendance
@@ -377,11 +403,11 @@ func LoadUserCheckpointMarks(ctx context.Context, tx pgx.Tx, activityID, userID 
 
 func LoadActivityPass(ctx context.Context, tx pgx.Tx, activityID, userID string) (domain.ActivityPass, error) {
 	var pass domain.ActivityPass
-	if err := tx.QueryRow(ctx, `SELECT a.id::text, a.slug, a.title, a.category, a.location, a.starts_at, a.ends_at, a.status,
+	if err := tx.QueryRow(ctx, `SELECT a.id::text, a.slug, a.title, a.categories, a.location, a.starts_at, a.ends_at, a.status,
 		u.id::text, u.display_name, u.login_name,
 		(SELECT r.status FROM activity_registrations r WHERE r.activity_id = a.id AND r.user_id = u.id)
 	FROM activities a, users u WHERE a.id = $1 AND u.id = $2 AND a.status <> 'draft'`, activityID, userID).Scan(
-		&pass.ActivityID, &pass.ActivitySlug, &pass.ActivityTitle, &pass.Category, &pass.Location,
+		&pass.ActivityID, &pass.ActivitySlug, &pass.ActivityTitle, &pass.Categories, &pass.Location,
 		&pass.StartsAt, &pass.EndsAt, &pass.ActivityStatus,
 		&pass.UserID, &pass.DisplayName, &pass.LoginName, &pass.RegistrationStatus); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -418,7 +444,7 @@ func GetActivityPass(ctx context.Context, tx pgx.Tx, activityID, userID string) 
 	var hasParticipation bool
 	if err := tx.QueryRow(ctx, `SELECT
 		EXISTS (SELECT 1 FROM activity_registrations WHERE activity_id = $1 AND user_id = $2)
-		OR EXISTS (SELECT 1 FROM activity_attendance WHERE activity_id = $1 AND user_id = $2)`,
+		OR EXISTS (SELECT 1 FROM activity_current_attendance WHERE activity_id = $1 AND user_id = $2)`,
 		activityID, userID).Scan(&hasParticipation); err != nil {
 		return domain.ActivityPass{}, domain.ErrUnavailable
 	}
@@ -435,7 +461,7 @@ func GetPassport(ctx context.Context, tx pgx.Tx, userID string) (domain.Passport
 		return summary, domain.ErrUnavailable
 	}
 	rows, err := tx.Query(ctx, `SELECT
-		a.id::text, a.slug, a.title, a.category, a.location, a.format, a.starts_at, a.ends_at, a.status,
+		a.id::text, a.slug, a.title, a.categories, a.location, a.format, a.starts_at, a.ends_at, a.status,
 		r.status,
 		CASE WHEN r.status = 'waitlisted' THEN (
 			SELECT count(*)::int FROM activity_registrations w
@@ -447,7 +473,7 @@ func GetPassport(ctx context.Context, tx pgx.Tx, userID string) (domain.Passport
 	LEFT JOIN activity_registrations r ON r.activity_id = a.id AND r.user_id = $1
 	WHERE a.status <> 'draft' AND (
 		r.id IS NOT NULL
-		OR EXISTS (SELECT 1 FROM activity_attendance att WHERE att.activity_id = a.id AND att.user_id = $1)
+		OR EXISTS (SELECT 1 FROM activity_current_attendance att WHERE att.activity_id = a.id AND att.user_id = $1)
 	)
 	ORDER BY a.starts_at DESC, a.id DESC`, userID)
 	if err != nil {
@@ -456,7 +482,7 @@ func GetPassport(ctx context.Context, tx pgx.Tx, userID string) (domain.Passport
 	items := []domain.PassportItem{}
 	for rows.Next() {
 		var item domain.PassportItem
-		if err := rows.Scan(&item.ActivityID, &item.ActivitySlug, &item.ActivityTitle, &item.Category,
+		if err := rows.Scan(&item.ActivityID, &item.ActivitySlug, &item.ActivityTitle, &item.Categories,
 			&item.Location, &item.Format, &item.StartsAt, &item.EndsAt, &item.ActivityStatus,
 			&item.RegistrationStatus, &item.WaitlistPosition, &item.RegisteredAt); err != nil {
 			rows.Close()

@@ -33,7 +33,7 @@ cosign verify \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
   "$IMAGE_REF"
 
-# 校验 GitHub SLSA 构建来源证明（可选，已安装 gh CLI 时执行）
+# 校验 GitHub SLSA 构建来源证明，受管更新要求安装 gh 并通过此项验证
 gh attestation verify "oci://${IMAGE_REF}" --repo XAUFE-CA/XCA-Portal
 
 # 拉取并确认目标架构与非 root 用户
@@ -220,6 +220,8 @@ nginx -t && nginx -s reload
 先由 GHCR 摘要发布包含 Passkey 能力接口的 Go 镜像，再部署兼容该接口的门户。验证能力接口结果与 Go 开关一致。初次接入可先关闭验证页，完成 OTP 与代理检查后，显式开放需要验证的管理、登录开关及验证页；真实验收结束后按上线决策关闭验证页或回退相关 Go 开关。
 
 ## D1-12：升级现有 Staging
+
+已使用签名摘要、数据库结构与当前镜像一致的环境，优先按[后端更新与恢复](UPDATE.md)执行 `plan` 和 `update`。下面的分步命令用于首次接入或维护窗口内的人工演练，不能与受管更新并行。
 
 沿用第 8 节的配置校验、备份、TLS 检查和健康检查，不重复初始化 PostgreSQL 或修改生效的 HBA。只选择可验证的新后端镜像摘要，保留既有来源、RP ID、密钥和证书。`up` 会执行全部待用迁移。升级到 v12 前先停写、备份并核对有效全局管理员，按 [正式环境操作手册](RUNBOOK-D4.2.md) 的版本限制处理旧分配，再迁移并切换同版服务和门户。预览环境只使用预览配置。
 

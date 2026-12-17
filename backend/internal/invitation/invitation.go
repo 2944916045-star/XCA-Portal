@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"time"
 
@@ -103,7 +104,26 @@ func CreateInTx(ctx context.Context, tx pgx.Tx, input CreateInput, requestID *st
 	return insert(ctx, tx, input, requestID)
 }
 
+// Resolve names only on write so the identity locks and the stored invitation use the same login.
+// 仅在写入时补全名称，确保身份锁与入库邀请使用同一个登录名。
+func (input *CreateInput) resolveNames() error {
+	if input.LoginName == "" {
+		var random [8]byte
+		if _, err := rand.Read(random[:]); err != nil {
+			return err
+		}
+		input.LoginName = "user-" + hex.EncodeToString(random[:])
+	}
+	if input.DisplayName == "" {
+		input.DisplayName = input.LoginName
+	}
+	return nil
+}
+
 func insert(ctx context.Context, tx pgx.Tx, input CreateInput, requestID *string) (Invitation, string, error) {
+	if err := input.resolveNames(); err != nil {
+		return Invitation{}, "", err
+	}
 	if err := LockKeys(ctx, tx, input.Email, input.LoginName); err != nil {
 		return Invitation{}, "", err
 	}

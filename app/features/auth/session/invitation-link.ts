@@ -34,7 +34,9 @@ export class InvitationLink {
   }
 }
 
-function readLink({ location, history }: LinkWindow): InvitationLink | undefined {
+// Null reports a malformed home link without handing its contents to the page.
+// 用 null 表示首页链接格式有误，不将片段内容交给页面。
+function readLink({ location, history }: LinkWindow): InvitationLink | null | undefined {
   const { hash, pathname, search, origin } = location;
   if (!/(?:^#|[&?])invite(?:=|%3d|&|$)/i.test(hash)) return;
   const clean = origin + pathname + search;
@@ -46,16 +48,16 @@ function readLink({ location, history }: LinkWindow): InvitationLink | undefined
     location.replace(clean);
     throw new Error("Could not remove the invitation fragment.");
   }
-  if (pathname !== "/" || search) return;
-  const token = /^#invite=([A-Za-z0-9_-]{43})$/.exec(hash)?.[1];
-  return token ? new InvitationLink(token) : undefined;
+  if (pathname !== "/") return;
+  const token = !search && /^#invite=([A-Za-z0-9_-]{43})$/.exec(hash)?.[1];
+  return token ? new InvitationLink(token) : null;
 }
 
 export function listenForInvitationLinks(
   browser: LinkWindow,
-  receive: (link: InvitationLink | undefined) => void,
+  receive: (link: InvitationLink | null | undefined) => void,
 ): () => void {
-  let current: InvitationLink | undefined;
+  let current: InvitationLink | null | undefined;
   function capture() {
     current?.clear();
     current = readLink(browser);

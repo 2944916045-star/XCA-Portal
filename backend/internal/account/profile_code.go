@@ -32,11 +32,11 @@ type ProfileCodes interface {
 type ProfileCodeRequest struct {
 	Version  int64
 	Target   string
-	NewEmail *string
+	NewEmail string
 }
 
-// Binding both proofs to the intended address prevents an academic edit from authorizing an email change.
-// 两个验证码都绑定目标邮箱，避免用修改学院等资料的验证码换绑邮箱。
+// Both proofs apply only to the same address change, session and profile version.
+// 两个验证码仅对同一次邮箱更换、会话和资料版本有效。
 func profileBinding(digest []byte, version int64, current, next string) []byte {
 	h := sha256.New()
 	h.Write(digest)
@@ -47,11 +47,8 @@ func profileBinding(digest []byte, version int64, current, next string) []byte {
 	return h.Sum(nil)
 }
 
-func newAddress(requested *string, current string) (string, error) {
-	if requested == nil {
-		return "", nil
-	}
-	next, err := NormalizeEmail(*requested)
+func newAddress(requested, current string) (string, error) {
+	next, err := NormalizeEmail(requested)
 	if err != nil || next == current {
 		return "", ErrInvalidProfile
 	}
@@ -64,7 +61,7 @@ func (s *Service) RequestProfileCode(ctx context.Context, token string, input Pr
 		return ProfileChallenge{}, err
 	}
 	if input.Version < 1 || input.Version > MaxProfileVersion ||
-		(input.Target != "current" && input.Target != "new") || (input.Target == "new" && input.NewEmail == nil) {
+		(input.Target != "current" && input.Target != "new") || input.NewEmail == "" {
 		return ProfileChallenge{}, ErrInvalidProfile
 	}
 	var id, email string
@@ -93,66 +90,34 @@ func (s *Service) RequestProfileCode(ctx context.Context, token string, input Pr
 
 // Only challenge attempt counters may change before verification succeeds.
 // 验证通过前只允许变更验证码尝试次数。
-func (s *Service) verifyProfileChange(ctx context.Context, tx pgx.Tx, id string, digest []byte, input ProfileUpdate) (string, error) {
-	var email string
-	var version int64
-	var programChanged, classChanged bool
-	err := tx.QueryRow(ctx, `SELECT u.email, COALESCE(p.version, 1),
-		(COALESCE(p.college, ''), COALESCE(p.major, '')) <> ($2, $3), COALESCE(p.class_name, '') <> $4
-		FROM users u LEFT JOIN account_profiles p ON p.user_id = u.id WHERE u.id = $1`,
-		id, input.College, input.Major, input.ClassName).Scan(&email, &version, &programChanged, &classChanged)
-	if err != nil {
-		return "", ErrUnavailable
-	}
-	if version != input.Version {
-		return "", ErrProfileVersionConflict
-	}
-	if version == MaxProfileVersion {
-		return "", ErrUnavailable
-	}
-	// Keep an existing free-text class intact when editing other profile fields.
-	// 仅校验变更后的班级，避免旧版手填内容阻止用户修改其他资料。
-	if classChanged && !validClassName(input.ClassName, time.Now()) {
+func (s *Service) verifyEmailChange(ctx context.Context, tx pgx.Tx, id string, digest []byte, current *Profile, input *ProfileUpdate) (string, error) {
+	if input.LoginName != current.LoginName || input.RealName != current.RealName || input.Bio != current.Bio || input.AvatarStyle != current.AvatarStyle ||
+		input.College != current.College || input.Major != current.Major || input.ClassName != current.ClassName {
 		return "", ErrInvalidProfile
 	}
-	next, err := newAddress(input.NewEmail, email)
+	next, err := newAddress(*input.NewEmail, current.Email)
 	if err != nil {
 		return "", err
 	}
-	if next == "" && (input.NewFlowID != "" || input.NewCode != "") {
-		return "", ErrInvalidProfile
-	}
-	if !programChanged && !classChanged && next == "" {
-		if input.FlowID != "" || input.Code != "" {
-			return "", ErrInvalidProfile
-		}
-		return email, nil
-	}
-	if input.FlowID == "" || input.Code == "" || (next != "" && (input.NewFlowID == "" || input.NewCode == "")) {
+	if input.FlowID == "" || input.Code == "" || input.NewFlowID == "" || input.NewCode == "" {
 		return "", ErrInvalidProfileCode
 	}
 	if s.codes == nil {
 		return "", ErrUnavailable
 	}
-	var proofs [2]ProfileProof
-	proofs[0] = ProfileProof{Email: email, FlowID: input.FlowID, Code: input.Code}
-	count := 1
-	if next != "" {
-		if err := LockIdentities(ctx, tx, []string{next}, nil, nil); err != nil {
-			return "", ErrUnavailable
-		}
-		proofs[1] = ProfileProof{Email: next, FlowID: input.NewFlowID, Code: input.NewCode}
-		count++
+	if err := LockIdentities(ctx, tx, []string{next}, nil, nil); err != nil {
+		return "", ErrUnavailable
 	}
-	valid, err := s.codes.VerifyProfileCodes(ctx, tx, id, profileBinding(digest, version, email, next), proofs[:count])
+	proofs := []ProfileProof{
+		{Email: current.Email, FlowID: input.FlowID, Code: input.Code},
+		{Email: next, FlowID: input.NewFlowID, Code: input.NewCode},
+	}
+	valid, err := s.codes.VerifyProfileCodes(ctx, tx, id, profileBinding(digest, current.Version, current.Email, next), proofs)
 	if err != nil {
 		return "", err
 	}
 	if !valid {
 		return "", ErrInvalidProfileCode
-	}
-	if next == "" {
-		return email, nil
 	}
 	// A new account or invitation may have reserved the address since delivery.
 	// 发信后到提交前，其他账户或新邀请可能已占用目标邮箱。

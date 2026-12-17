@@ -61,7 +61,7 @@ function resetMonth() {
   <UiCard class="activity-panel" surface="auto" data-testid="activity-calendar">
     <div class="activity-toolbar">
       <strong>{{ monthLabel }}</strong>
-      <div class="activity-inline-actions">
+      <div class="activity-inline-actions activity-calendar-nav">
         <UiButton size="sm" variant="secondary" @click="shiftMonth(-1)">{{
           t("activity.calendarPrev")
         }}</UiButton>

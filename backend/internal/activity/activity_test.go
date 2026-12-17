@@ -10,6 +10,42 @@ import (
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/activity/domain"
 )
 
+func TestActivityCategoryValidation(t *testing.T) {
+	start := time.Date(2026, 1, 1, 8, 0, 0, 0, time.UTC)
+	in := ActivityInput{
+		Slug: "category-test", Title: "Category test", Format: FormatOffline,
+		Visibility: VisibilityPublic, Eligibility: EligibilityAuthenticated,
+		StartsAt: start, EndsAt: start.Add(time.Hour),
+	}
+	for i := range 12 {
+		in.Categories = append(in.Categories, fmt.Sprintf("cat_%d", i))
+	}
+	if err := ValidateInput(&in, true); err != nil {
+		t.Fatalf("12 distinct codes: %v", err)
+	}
+	for _, codes := range [][]string{
+		nil, {}, {""}, {"bad code"}, {"workshop", "other", "workshop"}, append(in.Categories, "other"),
+	} {
+		in.Categories = codes
+		if err := ValidateInput(&in, true); err != ErrInvalid {
+			t.Fatalf("categories %v: %v", codes, err)
+		}
+	}
+
+	limit := strings.Repeat("研", 48)
+	names := ActivityCategoryInput{NameZH: "　" + limit + " ", NameEN: "   Seminar  "}
+	if err := names.Validate(); err != nil || names.NameZH != limit || names.NameEN != "Seminar" {
+		t.Fatalf("trimmed Unicode names: %+v, %v", names, err)
+	}
+	for _, invalid := range []string{"", "　 ", "line\nbreak", limit + "讨"} {
+		for _, names := range []ActivityCategoryInput{{NameZH: invalid, NameEN: "Seminar"}, {NameZH: "研讨", NameEN: invalid}} {
+			if err := names.Validate(); err != ErrInvalid {
+				t.Fatalf("preset names %+v: %v", names, err)
+			}
+		}
+	}
+}
+
 func TestValidationAndBindings(t *testing.T) {
 	if !ValidSlug("spring-workshop-2026") || ValidSlug("Bad_Slug") || ValidSlug("ab") {
 		t.Fatal("unexpected slug validation")

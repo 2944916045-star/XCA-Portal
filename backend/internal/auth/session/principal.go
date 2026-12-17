@@ -20,6 +20,11 @@ const PrincipalSourceSQL = ` FROM sessions AS s JOIN users AS u ON u.id = s.user
 const ActivePrincipalWhereSQL = ` WHERE s.session_digest = $1 AND s.revoked_at IS NULL
 	AND s.expires_at > clock_timestamp() AND u.status = 'active'`
 
+// Suspension hides the request without clearing an unfinished setup on the account.
+// 暂停成员资格时隐藏提示，不清除账户尚未完成的初始化标记。
+const ProfileSetupRequiredSQL = `(u.profile_setup_pending AND EXISTS (
+	SELECT FROM memberships AS m WHERE m.user_id = u.id AND m.status = 'active'))`
+
 type principalQuerier interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }

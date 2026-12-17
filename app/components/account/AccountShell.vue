@@ -1,14 +1,24 @@
 <script setup lang="ts">
-import { UiAvatar, UiButton, UiCard, UiDrawer, UiIconButton, UiSidebar } from "@neoverse-ui/vue";
+import {
+  UiAvatar,
+  UiButton,
+  UiCard,
+  UiDrawer,
+  UiIconButton,
+  UiSidebar,
+  UiSkeleton,
+} from "@neoverse-ui/vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import AccountNavigation from "~/components/account/AccountNavigation.vue";
+import AccountReveal from "~/components/account/AccountReveal.vue";
 import SiteIcon from "~/components/site/SiteIcon.vue";
-import type { AccountSection } from "~/features/account/sections";
+import { type AccountSection, accountSections } from "~/features/account/sections";
 import type { AdminModule } from "~/features/admin/modules";
 import type { Permission } from "~/features/authorization/client";
 import "./account-shell.css";
 
 const props = defineProps<{
+  checking: boolean;
   section?: AccountSection;
   module?: AdminModule;
   identity?: { label: string; user: string } | null;
@@ -52,10 +62,23 @@ watch(
 </script>
 
 <template>
-  <div class="account-shell" :class="{ 'account-shell--single': !identity }">
-    <template v-if="identity">
-      <UiCard v-if="!mobile" class="workspace-sidebar" surface="auto">
+  <div class="account-shell" :class="{ 'account-shell--single': !identity && !checking }">
+    <UiCard v-if="!mobile && (checking || identity)" class="workspace-sidebar" surface="auto">
+      <AccountReveal :loading="checking" :label="t('accountCenter.navigation')">
+        <template #skeleton>
+          <div class="workspace-rail workspace-placeholder" :data-collapsed="compact || undefined">
+            <div class="workspace-user">
+              <UiSkeleton variant="avatar" width="var(--neoverse-avatar-size-sm)" />
+              <UiSkeleton v-if="!compact" width="55%" :lines="2" />
+            </div>
+            <div v-for="item in accountSections" :key="item" class="workspace-placeholder__item">
+              <UiSkeleton variant="rect" width="1.2em" height="1.2em" />
+              <UiSkeleton v-if="!compact" width="54%" />
+            </div>
+          </div>
+        </template>
         <UiSidebar
+          v-if="identity"
           v-model:collapsed="compact"
           class="workspace-rail"
           :aria-label="t('accountCenter.navigation')"
@@ -73,49 +96,57 @@ watch(
           </template>
           <AccountNavigation :section="section" :module="module" :can="can" :compact="compact" />
         </UiSidebar>
-      </UiCard>
-      <UiDrawer
-        v-else
-        v-model:open="open"
-        id="account-drawer"
-        :aria-label="t('accountCenter.navigation')"
-      >
-        <div class="workspace-drawer">
-          <div class="workspace-heading">
-            <div class="workspace-user">
-              <UiAvatar :name="identity.label" size="sm" shape="circle" />
-              <div>
-                <strong>{{ identity.label }}</strong>
-                <small>@{{ identity.user }}</small>
-              </div>
+      </AccountReveal>
+    </UiCard>
+    <UiDrawer
+      v-if="mobile && identity"
+      v-model:open="open"
+      id="account-drawer"
+      :aria-label="t('accountCenter.navigation')"
+    >
+      <div class="workspace-drawer">
+        <div class="workspace-heading">
+          <div class="workspace-user">
+            <UiAvatar :name="identity.label" size="sm" shape="circle" />
+            <div>
+              <strong>{{ identity.label }}</strong>
+              <small>@{{ identity.user }}</small>
             </div>
-            <UiIconButton variant="ghost" :label="t('accountCenter.close')" @click="open = false">
-              <SiteIcon name="close" />
-            </UiIconButton>
           </div>
-          <AccountNavigation
-            :section="section"
-            :module="module"
-            :can="can"
-            @navigate="open = false"
-          />
+          <UiIconButton variant="ghost" :label="t('accountCenter.close')" @click="open = false">
+            <SiteIcon name="close" />
+          </UiIconButton>
         </div>
-      </UiDrawer>
-    </template>
+        <AccountNavigation
+          :section="section"
+          :module="module"
+          :can="can"
+          @navigate="open = false"
+        />
+      </div>
+    </UiDrawer>
     <section ref="content" class="workspace-main" tabindex="-1" aria-labelledby="workspace-title">
       <header class="workspace-heading">
         <h1 id="workspace-title">{{ title }}</h1>
-        <UiButton
-          v-if="mobile && identity"
-          variant="secondary"
-          aria-controls="account-drawer"
-          aria-haspopup="dialog"
-          :aria-expanded="open"
-          @click="open = true"
+        <AccountReveal
+          v-if="mobile && (checking || identity)"
+          :loading="checking"
+          :label="t('accountCenter.navigation')"
         >
-          <template #leading><SiteIcon name="sidebar" /></template>
-          {{ t("accountCenter.navigation") }}
-        </UiButton>
+          <template #skeleton>
+            <UiSkeleton variant="rect" width="5rem" height="var(--neoverse-button-height-md)" />
+          </template>
+          <UiButton
+            variant="secondary"
+            aria-controls="account-drawer"
+            aria-haspopup="dialog"
+            :aria-expanded="open"
+            @click="open = true"
+          >
+            <template #leading><SiteIcon name="sidebar" /></template>
+            {{ t("accountCenter.navigation") }}
+          </UiButton>
+        </AccountReveal>
       </header>
       <slot />
     </section>

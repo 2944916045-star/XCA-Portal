@@ -10,6 +10,7 @@ import {
 } from "@neoverse-ui/vue";
 import { computed } from "vue";
 import { NuxtLink } from "#components";
+import AccountReveal from "~/components/account/AccountReveal.vue";
 import AuditEvents from "~/components/admin/AuditEvents.vue";
 import RoleCatalog from "~/components/admin/RoleCatalog.vue";
 import { useSiteLocale } from "~/composables/useSiteLocale";
@@ -36,7 +37,12 @@ const largest = computed(() =>
 </script>
 
 <template>
-  <div class="admin-stack admin-overview">
+  <AccountReveal
+    class="admin-stack admin-overview"
+    :loading="state === 'loading'"
+    :label="t('adminAudit.loading')"
+    variant="cards"
+  >
     <section v-if="membership" aria-labelledby="membership-overview" class="admin-stack">
       <header class="admin-actions">
         <h2 id="membership-overview">{{ t("adminOverview.membership") }}</h2>
@@ -149,14 +155,13 @@ const largest = computed(() =>
         :label="t('adminOverview.rbacRecent')"
       />
     </UiCard>
-    <p v-if="state === 'loading'" role="status">{{ t("adminAudit.loading") }}</p>
     <UiNotice v-if="state === 'denied' || state === 'error'" variant="warning" role="status">{{
       t(state === "denied" ? "admin.denied" : "adminOverview.error")
     }}</UiNotice>
     <div v-if="state === 'error'" class="admin-actions">
       <UiButton variant="secondary" @click="refresh()">{{ t("accountCenter.retry") }}</UiButton>
     </div>
-  </div>
+  </AccountReveal>
 </template>
 
 <style scoped>

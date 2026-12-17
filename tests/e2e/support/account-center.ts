@@ -8,18 +8,18 @@ export const loginName = "member-example";
 export const member: AccountCenter = {
   account: {
     id: "db150477-8c7d-41a7-b5e5-c13e6bbfe112",
-    login_name: loginName,
     status: "active",
     authentication_method: "passkey",
     created_at: "2026-01-01T00:00:00Z",
   },
   profile: {
-    display_name: "Portal Member",
+    login_name: loginName,
+    real_name: "Portal Member",
     bio: "A local browser fixture.",
     avatar_style: "ocean",
-    college: "",
-    major: "",
-    class_name: "",
+    college: "信息学院",
+    major: "软件工程",
+    class_name: "2016级2班",
     email: "member@example.test",
     updated_at: "2026-01-01T00:00:00Z",
     version: 1,
@@ -37,11 +37,11 @@ export const alternate: AccountCenter = {
   account: {
     ...member.account,
     id: "25699a7b-00da-49ae-a2c2-538ce2c4029c",
-    login_name: "alternate",
   },
   profile: {
     ...member.profile,
-    display_name: "Alternate Member",
+    login_name: "alternate",
+    real_name: "Alternate Member",
     bio: "Alternate profile",
     email: "alternate@example.test",
   },
@@ -53,6 +53,7 @@ function createState() {
   return {
     account: structuredClone(member) as AccountCenter | null,
     sessionDown: false,
+    setupPending: false,
     profileDown: false,
     credentialDown: false,
     credentialPresent: true,
@@ -76,8 +77,11 @@ async function mockAuthentication(context: BrowserContext, fixture: FixtureState
         identity: current
           ? {
               user_id: current.account.id,
-              user: current.account.login_name,
-              label: current.profile.display_name,
+              user: current.profile.login_name,
+              label: current.profile.login_name,
+              ...(fixture.setupPending && current.membership?.status === "active"
+                ? { profile_setup_required: true }
+                : {}),
             }
           : null,
       },
@@ -152,8 +156,10 @@ async function mockAccount(context: BrowserContext, fixture: FixtureState) {
     fixture.writes.push(input);
     if (input.version !== current.profile.version)
       return route.fulfill({ status: 409, json: { error: { code: "profile_version_conflict" } } });
+    fixture.setupPending = false;
     current.profile = {
-      display_name: input.display_name,
+      login_name: input.login_name,
+      real_name: input.real_name,
       avatar_style: input.avatar_style,
       bio: input.bio,
       college: input.college,
@@ -201,7 +207,7 @@ export function bio(page: Page) {
   return page.getByTestId("profile-bio");
 }
 export function name(page: Page) {
-  return page.getByTestId("profile-display-name");
+  return page.getByTestId("profile-real-name");
 }
 export function save(page: Page) {
   return page.getByTestId("profile-save");

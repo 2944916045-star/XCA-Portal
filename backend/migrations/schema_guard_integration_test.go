@@ -15,6 +15,7 @@ func TestLegacyGalleryVersionsUpgradeWithoutLosingData(t *testing.T) {
 	t.Run("version 3", func(t *testing.T) { testLegacyGalleryUpgrade(t, 2, 3) })
 	t.Run("version 6", func(t *testing.T) { testLegacyGalleryUpgrade(t, 4, 6) })
 	t.Run("version 11", func(t *testing.T) { testLegacyGalleryUpgrade(t, 10, 11) })
+	t.Run("version 14", func(t *testing.T) { testLegacyGalleryUpgrade(t, 13, 14) })
 }
 
 func testLegacyGalleryUpgrade(t *testing.T, sharedVersion uint, legacyVersion int) {
@@ -25,7 +26,7 @@ func testLegacyGalleryUpgrade(t *testing.T, sharedVersion uint, legacyVersion in
 	}
 	conn := connect(t, dsn)
 	assertMigrationVersion(t, conn, int(sharedVersion))
-	gallerySQL, err := os.ReadFile("000014_gallery.up.sql")
+	gallerySQL, err := os.ReadFile("000018_gallery.up.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,10 +175,24 @@ func TestSquashedAccountMigrationRejectsIncompatibleRecordedSchemas(t *testing.T
 		{"unsafe class default", "ALTER TABLE account_profiles ALTER COLUMN class_name SET DEFAULT 'unknown'", "without the expected activity rotation and account profile schema", 13, 13, true},
 		{"missing profile education check", "ALTER TABLE account_profiles DROP CONSTRAINT account_profiles_education_check", "without the expected activity rotation and account profile schema", 13, 13, true},
 		{"mixed profile code purpose", "ALTER TABLE email_challenges DROP CONSTRAINT email_challenges_profile_purpose, ADD CONSTRAINT email_challenges_profile_purpose CHECK (profile_request IS NULL OR octet_length(profile_request) = 32)", "without the expected activity rotation and account profile schema", 13, 13, true},
-		{"mislabelled 000014", "UPDATE schema_migrations SET version = 14", "without the expected gallery tables", 13, 14, true},
-		{"incomplete gallery", "ALTER TABLE gallery.reviews DROP COLUMN reason", "without the expected gallery tables", 14, 14, true},
+		{"mislabelled 000014", "UPDATE schema_migrations SET version = 14", "without the expected activity category schema", 13, 14, true},
+		{"missing category validation", "ALTER TABLE activities DISABLE TRIGGER activities_validate_categories", "without the expected activity category schema", 14, 14, true},
+		{"missing checkpoint deletion audit", "ALTER TABLE activity_checkpoints DISABLE TRIGGER audit_activity_checkpoint_delete", "without the expected checkpoint deletion schema", 15, 15, true},
+		{"mislabelled 000016", "UPDATE schema_migrations SET version = 16", "without the expected profile setup schema", 15, 16, true},
+		{"partial profile setup", "ALTER TABLE users ADD COLUMN profile_setup_pending boolean NOT NULL DEFAULT false", "without the expected checkpoint deletion schema", 15, 15, true},
+		{"downgraded profile setup version only", "UPDATE schema_migrations SET version = 15", "without the expected checkpoint deletion schema", 16, 15, true},
+		{"unsafe profile setup default", "ALTER TABLE users ALTER COLUMN profile_setup_pending SET DEFAULT true", "without the expected profile setup schema", 16, 16, true},
+		{"nullable real name", "ALTER TABLE account_profiles ALTER COLUMN real_name DROP NOT NULL", "without the expected profile setup schema", 16, 16, true},
+		{"weak real name check", "ALTER TABLE account_profiles DROP CONSTRAINT account_profiles_real_name_check, ADD CONSTRAINT account_profiles_real_name_check CHECK (char_length(real_name) <= 64)", "without the expected profile setup schema", 16, 16, true},
+		{"nonunique login name", "ALTER TABLE users DROP CONSTRAINT users_login_name_key", "without the expected profile setup schema", 16, 16, true},
+		{"mislabelled 000017", "UPDATE schema_migrations SET version = 17", "without the expected checkpoint history schema", 16, 17, true},
+		{"downgraded checkpoint history version only", "UPDATE schema_migrations SET version = 16", "without the expected profile setup schema", 17, 16, true},
+		{"missing checkpoint history audit", "ALTER TABLE activity_checkpoints DISABLE TRIGGER audit_activity_checkpoint_retire", "without the expected checkpoint history schema", 17, 17, true},
+		{"missing current attendance", "DROP VIEW activity_current_attendance", "without the expected checkpoint history schema", 17, 17, true},
+		{"mislabelled 000018", "UPDATE schema_migrations SET version = 18", "without the expected gallery tables", 17, 18, true},
+		{"incomplete gallery", "ALTER TABLE gallery.reviews DROP COLUMN reason", "without the expected gallery tables", 18, 18, true},
 		{"partial legacy gallery", "CREATE SCHEMA gallery; CREATE TABLE gallery.access(user_id uuid); UPDATE schema_migrations SET version=11", "without the expected gallery tables", 10, 11, true},
-		{"future 000015", "UPDATE schema_migrations SET version = 15", "no migration found for version 15", 14, 15, true},
+		{"future 000019", "UPDATE schema_migrations SET version = 19", "no migration found for version 19", 18, 19, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

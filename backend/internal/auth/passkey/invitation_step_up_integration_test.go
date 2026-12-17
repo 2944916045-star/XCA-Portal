@@ -122,7 +122,7 @@ func TestGlobalInvitationBatchRequiresBoundPasskey(t *testing.T) {
 	device := f.registerLogin(t, token, testpasskey.Options{})
 	batch := az.InvitationBatch{Reason: "New term", TTLUS: 3600000000, Recipients: []az.InvitationRecipient{
 		{Email: "guest@example.invalid", LoginName: "visitor", DisplayName: "Guest", RequestID: actor},
-		{Email: "next@example.invalid", LoginName: "next", DisplayName: "Next", RequestID: "7386dc83-8446-41ed-a315-498da37c771d",
+		{Email: "next@example.invalid", RequestID: "7386dc83-8446-41ed-a315-498da37c771d",
 			Preset: invitation.Preset{AccountType: invitation.Member, DepartmentSlugs: []string{"ai"}}, RolePreset: "full_admin"},
 	}}
 	bind := func(target az.InvitationTarget) az.InvitationIntent {
@@ -150,7 +150,11 @@ func TestGlobalInvitationBatchRequiresBoundPasskey(t *testing.T) {
 	options, err := f.keys.BoundStepUpOptions(f.ctx, token, intent.Purpose, intent.Binding)
 	passkeyError(t, err, nil)
 	assertion := device.assertion(t, options, testpasskey.AssertionOptions{SignCount: 1})
-	passkeyError(t, f.keys.VerifyBoundStepUp(f.ctx, token, intent.Purpose, intent.Binding, options.FlowID, assertion), nil)
+	verification := bind(batch)
+	passkeyError(t, f.keys.VerifyBoundStepUp(f.ctx, token, verification.Purpose, verification.Binding, options.FlowID, assertion), nil)
+	batch.Recipients[1].LoginName = "replacement"
+	create(options.FlowID, ErrPasskeyInvalidStepUp)
+	batch.Recipients[1].LoginName = ""
 	batch.Recipients[1].RolePreset = "operations_admin"
 	create(options.FlowID, ErrPasskeyInvalidStepUp)
 	batch.Recipients[1].RolePreset = "full_admin"

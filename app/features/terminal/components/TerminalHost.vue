@@ -128,6 +128,13 @@ function updateFromSession() {
   if ((hadApp || hadInteraction) && !application.value && !interaction.value)
     void nextTick(focusInput);
 }
+watch(
+  [interaction, running],
+  ([prompt, busy]) => {
+    if (prompt || !busy) scrollToLatest();
+  },
+  { flush: "post" },
+);
 watch(input, (value) => {
   props.session.draft = value;
 });
@@ -171,13 +178,8 @@ async function submit() {
   resetCompletion();
   input.value = "";
   historyIndex.value = -1;
-  const execution = props.session.execute(value);
+  void props.session.execute(value);
   await nextTick();
-  scrollToLatest();
-  await execution;
-  await nextTick();
-  // Each new submission resumes following output, even after reading older history.
-  // 每次新提交都会在用户回看旧历史后恢复自动跟随输出。
   scrollToLatest();
 }
 function resetCompletion() {

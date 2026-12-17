@@ -51,6 +51,21 @@ export function restrictPermissions(targetPath, mode) {
   chmodSync(targetPath, mode);
 }
 
+// Windows readers can briefly deny replacement. Retry only the same rename, never unlink the target.
+// Windows 读者可能短暂阻止替换；仅重试同一次重命名，绝不先删除目标。
+function replaceFile(source, target) {
+  for (let delay = 10; ; delay *= 2) {
+    try {
+      renameSync(source, target);
+      return;
+    } catch (error) {
+      if (process.platform !== "win32" || !["EPERM", "EBUSY"].includes(error.code) || delay > 160)
+        throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
+    }
+  }
+}
+
 // Atomically writes a secret file with 0600 permissions so partial writes never corrupt config.
 // 以 0600 权限原子写入敏感配置文件，避免中途失败留下残缺文件。
 export function writeSecretFile(filePath, content) {
@@ -65,9 +80,9 @@ export function writeSecretFile(filePath, content) {
     `.${basename(absPath)}.tmp-${process.pid}-${randomBytes(6).toString("hex")}`,
   );
   try {
-    writeFileSync(tmpPath, content, { encoding: "utf8", mode: 0o600 });
+    writeFileSync(tmpPath, content, { encoding: "utf8", mode: 0o600, flag: "wx", flush: true });
     restrictPermissions(tmpPath, 0o600);
-    renameSync(tmpPath, absPath);
+    replaceFile(tmpPath, absPath);
     restrictPermissions(absPath, 0o600);
   } catch (error) {
     try {
@@ -81,12 +96,8 @@ export function writeSecretFile(filePath, content) {
 
 // Parses KEY=VALUE lines without invoking a shell or printing secret values.
 // 解析 KEY=VALUE 配置行，不经过 shell 也不输出敏感值。
-export function parseEnvFile(filePath) {
-  if (!existsSync(filePath)) {
-    throw new Error(`Environment file does not exist: ${filePath}`);
-  }
+export function parseEnvFile(filePath, content = readFileSync(filePath, "utf8")) {
   const values = {};
-  const content = readFileSync(filePath, "utf8");
   for (const [index, raw] of content.split(/\r?\n/).entries()) {
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
@@ -320,24 +331,17 @@ export async function initEnvironment(deployDir, options) {
   }
 }
 
-// Atomically updates XCA_BACKEND_IMAGE in an env file for controlled rollbacks without touching other secrets.
-// 在不改动其余密钥的前提下原子更新环境文件中的 XCA_BACKEND_IMAGE，用于受控回滚。
+// Keep line endings and every other setting intact during rollout and rollback.
+// 更新及回滚只改镜像，保留原换行符和其余配置。
 export function updateImageReference(envFile, newImage) {
   const absPath = resolve(envFile);
   const content = readFileSync(absPath, "utf8");
-  let replaced = false;
-  const updated = content
-    .split(/\r?\n/)
-    .map((line) => {
-      if (line.trim().startsWith("XCA_BACKEND_IMAGE=")) {
-        replaced = true;
-        return `XCA_BACKEND_IMAGE=${newImage}`;
-      }
-      return line;
-    })
-    .join("\n");
-  if (!replaced) {
+  const entry = /^[ \t]*XCA_BACKEND_IMAGE=[^\r\n]*/m;
+  if (!entry.test(content)) {
     throw new Error(`XCA_BACKEND_IMAGE entry not found in ${absPath}`);
   }
-  writeSecretFile(absPath, updated);
+  writeSecretFile(
+    absPath,
+    content.replace(entry, () => `XCA_BACKEND_IMAGE=${newImage}`),
+  );
 }

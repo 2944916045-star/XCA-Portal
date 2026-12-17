@@ -13,10 +13,17 @@ async function skipIntro(page: Page) {
   await expect(page.locator(".xca-terminal-hero--intro")).toHaveCount(0);
 }
 
+// Playwright serializes page callbacks separately; the capture helpers own this page-local state.
+// Playwright 单独序列化页面回调，以下窗口状态仅由快照辅助函数维护。
+type CaptureWindow = {
+  routeCaptures: { transition: ViewTransition; paused: boolean }[];
+  returnSnapshot: { peak: number; sampling: boolean };
+};
+
 async function pauseRouteCaptures(page: Page) {
   await page.addInitScript(() => {
     const native = document.startViewTransition?.bind(document);
-    const captures: { transition: ViewTransition; paused: boolean }[] = [];
+    const captures: CaptureWindow["routeCaptures"] = [];
     Object.assign(window, { routeCaptures: captures });
     if (!native) throw new Error("View Transitions are required for this regression");
     document.startViewTransition = (update) => {
@@ -53,12 +60,8 @@ async function pauseRouteCaptures(page: Page) {
  */
 async function expectInterruptedCaptureRetired(page: Page, index: number) {
   const retired = await page.evaluate(async (captureIndex) => {
-    // The init script owns this test-only window state; its shape is fixed at creation.
-    // 该窗口状态由初始化脚本创建，形状固定。
-    const observed = window as unknown as {
-      routeCaptures?: { transition: ViewTransition }[];
-    };
-    const capture = observed.routeCaptures?.[captureIndex];
+    const observed = window as unknown as CaptureWindow;
+    const capture = observed.routeCaptures[captureIndex];
     if (!capture) throw new Error(`Missing route capture ${captureIndex}`);
     const timeout = Promise.withResolvers<boolean>();
     const timer = window.setTimeout(() => timeout.resolve(false), 500);
@@ -92,55 +95,72 @@ async function expectNoRouteSnapshot(page: Page) {
   await expect.poll(() => routeAnimationCount(page)).toBe(0);
 }
 
-/**
- * Sample every frame for route snapshots while a navigation reverses; a peak above zero means
- * the page just left is still being animated over the destination.
- * 反向导航期间逐帧采样路由快照；峰值大于零说明所离开的页面仍在目的页上播放。
- */
-async function startReturnSnapshotSampling(page: Page) {
-  await page.evaluate(() => {
+async function returnAfterForwardCapture(page: Page) {
+  const home = page.getByRole("tab", { name: "门户首页", exact: true });
+  await home.evaluate(async (tab: HTMLElement) => {
+    const observed = window as unknown as CaptureWindow;
+    const forward = observed.routeCaptures[0];
+    if (!forward) throw new Error("Missing forward route capture");
+    await forward.transition.ready;
+    const snapshots = () =>
+      document.getAnimations().filter((animation) => {
+        const effect = animation.effect;
+        return (
+          effect instanceof KeyframeEffect &&
+          effect.pseudoElement?.startsWith("::view-transition") === true
+        );
+      });
+    // Resolve the tab before finishing the paused fade. Driver round trips and actionability
+    // checks after settlement can consume the entire quick-return window on a slow renderer.
+    // 在结束暂停的淡出前定位标签，避免慢速渲染器上的驱动往返与可点击性检查耗尽快速返回窗口。
+    for (const animation of snapshots()) animation.finish();
+    await forward.transition.finished;
+    const root = document.documentElement;
+    const marker = "data-neoverse-view-transitioning";
+    if (root.hasAttribute(marker)) {
+      const cleared = Promise.withResolvers<void>();
+      const observer = new MutationObserver(() => {
+        if (root.hasAttribute(marker)) return;
+        observer.disconnect();
+        cleared.resolve();
+      });
+      observer.observe(root, { attributeFilter: [marker] });
+      await cleared.promise;
+    }
+
     const state = { peak: 0, sampling: true };
-    Object.assign(window, { returnSnapshot: state });
+    observed.returnSnapshot = state;
     const tick = () => {
       if (!state.sampling) return;
-      state.peak = Math.max(
-        state.peak,
-        document.getAnimations().filter((animation) => {
-          const effect = animation.effect;
-          return (
-            effect instanceof KeyframeEffect &&
-            effect.pseudoElement?.startsWith("::view-transition") === true
-          );
-        }).length,
-      );
+      state.peak = Math.max(state.peak, snapshots().length);
       requestAnimationFrame(tick);
     };
-    requestAnimationFrame(tick);
+    tick();
+    tab.click();
   });
 }
 
 async function stopReturnSnapshotSampling(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const state = Reflect.get(window, "returnSnapshot");
-    if (
-      typeof state !== "object" ||
-      state === null ||
-      !("sampling" in state) ||
-      typeof state.sampling !== "boolean" ||
-      !("peak" in state) ||
-      typeof state.peak !== "number"
-    ) {
-      throw new Error("The return snapshot sampler is missing");
-    }
-    state.sampling = false;
-    return state.peak;
+  return page.evaluate(async () => {
+    const { routeCaptures, returnSnapshot } = window as unknown as CaptureWindow;
+    // Skipped captures reject ready; a painted one stays paused through the next sample.
+    // 跳过的快照会拒绝 ready；实际绘制的快照会保持暂停，直到下一帧采样。
+    await Promise.allSettled(routeCaptures.map(({ transition }) => transition.ready));
+    const sample = Promise.withResolvers<number>();
+    requestAnimationFrame(sample.resolve);
+    await sample.promise;
+    returnSnapshot.sampling = false;
+    return returnSnapshot.peak;
   });
 }
 
 async function expectSubsequentRouteCapture(page: Page) {
-  const previousCaptures = await page.evaluate(
-    () => (window as unknown as { routeCaptures: unknown[] }).routeCaptures.length,
-  );
+  const captureCount = () =>
+    page.evaluate(() => {
+      const observed = window as unknown as CaptureWindow;
+      return observed.routeCaptures.length;
+    });
+  const previousCaptures = await captureCount();
   await page.evaluate(() => {
     for (const animation of document.getAnimations()) {
       const pseudo = (animation.effect as KeyframeEffect | null)?.pseudoElement;
@@ -152,11 +172,7 @@ async function expectSubsequentRouteCapture(page: Page) {
   // 快速反向窗口须先过期，之后恢复截取才符合预期。
   await page.waitForTimeout(1100);
   await page.getByRole("tab", { name: "关于学社", exact: true }).click();
-  await expect
-    .poll(() =>
-      page.evaluate(() => (window as unknown as { routeCaptures: unknown[] }).routeCaptures.length),
-    )
-    .toBeGreaterThan(previousCaptures);
+  await expect.poll(captureCount).toBeGreaterThan(previousCaptures);
 }
 
 for (const mode of [
@@ -180,10 +196,10 @@ for (const mode of [
     await page.goto("/");
     await skipIntro(page);
     await page.getByRole("tab", { name: "关于学社", exact: true }).click();
-    await page.waitForFunction(
-      () =>
-        (window as unknown as { routeCaptures: { paused: boolean }[] }).routeCaptures[0]?.paused,
-    );
+    await page.waitForFunction(() => {
+      const observed = window as unknown as CaptureWindow;
+      return observed.routeCaptures[0]?.paused;
+    });
     await expect(page.locator(".about-card")).toHaveAttribute("aria-busy", "false");
     await expect(page.locator(".about-card__content--skeleton")).toHaveCount(0);
     await expect(page.locator(`.about-card__banner-${mode.scheme}`)).toHaveJSProperty(
@@ -212,28 +228,15 @@ for (const mode of [
 test("a quick return after the forward transition settles commits without a snapshot", async ({
   page,
 }) => {
+  await pauseRouteCaptures(page);
   await page.goto("/");
   await skipIntro(page);
   await page.getByRole("tab", { name: "关于学社", exact: true }).click();
   await expect(page.locator(".about-card")).toHaveAttribute("aria-busy", "false");
-  // Finish the forward capture by animation time; waiting out its wall clock on a software
-  // renderer exhausts the product's quick-reversal window before the return can be clicked.
-  // 按动画时间结束进入快照；软件渲染器按墙钟等完时，产品的快速返回窗口已经过期。
-  await page.evaluate(() => {
-    for (const animation of document.getAnimations()) {
-      const pseudo = (animation.effect as KeyframeEffect | null)?.pseudoElement;
-      if (pseudo?.startsWith("::view-transition")) animation.finish();
-    }
-  });
-  await expect.poll(() => routeAnimationCount(page)).toBe(0);
-  await expect(page.locator("html")).not.toHaveAttribute("data-neoverse-view-transitioning");
 
-  await startReturnSnapshotSampling(page);
-  await page.getByRole("tab", { name: "门户首页", exact: true }).click();
+  await returnAfterForwardCapture(page);
   await expect(page).toHaveURL(/\/$/);
-  // A quick return must not animate a snapshot of the page it leaves behind.
-  // 快速返回不得播放所离开页面的快照。
-  await page.waitForTimeout(600);
+  await expect(page.locator(".xca-terminal-hero")).toBeVisible();
   expect(await stopReturnSnapshotSampling(page)).toBe(0);
   await expect(page.locator(".about-card")).toHaveCount(0);
   await expect(page.locator("html")).not.toHaveAttribute("data-neoverse-view-transitioning");

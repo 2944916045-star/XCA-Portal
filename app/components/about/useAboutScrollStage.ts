@@ -425,8 +425,8 @@ function mountScrollStage(
       measureAndPaint();
     });
   };
-  // Scroll events run before frame callbacks: the queued glass pass reads the new geometry.
-  // 滚动事件早于帧回调，已排队的玻璃绘制可采样更新后的几何。
+  // Apply parallax in the scroll event so the surface and its local rim move in the same frame.
+  // 在滚动事件中更新视差，使表面和本地玻璃边缘在同一帧移动。
   const handleScroll = () => {
     if (frameId === 0) paint();
   };

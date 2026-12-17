@@ -37,7 +37,10 @@ func (batch InvitationBatch) prepare() (invitationDecision, error) {
 		if err != nil || emails[row.input.Email] || logins[row.input.LoginName] || ids[row.id] {
 			return invitationDecision{}, ErrInvalid
 		}
-		emails[row.input.Email], logins[row.input.LoginName], ids[row.id] = true, true, true
+		emails[row.input.Email], ids[row.id] = true, true
+		if row.input.LoginName != "" {
+			logins[row.input.LoginName] = true
+		}
 		result.batch = append(result.batch, invitation.BatchEntry{Input: row.input, RequestID: row.id})
 		result.reason = row.reason
 		if row.purpose == invitationFullAdminPurpose {

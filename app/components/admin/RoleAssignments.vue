@@ -10,6 +10,7 @@ import {
   UiTable,
 } from "@neoverse-ui/vue";
 import { computed, ref, watch } from "vue";
+import AccountReveal from "~/components/account/AccountReveal.vue";
 import { useSiteLocale } from "~/composables/useSiteLocale";
 import { useAdmin } from "~/features/admin/context";
 import type { RoleSelection } from "~/features/admin/role-change";
@@ -109,97 +110,109 @@ function filterAccount() {
         >
         <UiCheckbox v-model="unrevoked">{{ t("adminRoles.onlyUnrevoked") }}</UiCheckbox>
       </div>
-      <UiTable v-if="rows?.length" class="admin-table" aria-labelledby="role-assignments">
-        <thead>
-          <tr>
-            <th scope="col">{{ t("adminRoles.record") }}</th>
-            <th scope="col">{{ t("adminRoles.state") }}</th>
-            <th scope="col">{{ t("adminRoles.granted") }}</th>
-            <th scope="col">{{ t("adminRoles.revoked") }}</th>
-            <th scope="col">{{ t("adminRoles.action") }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in rows" :key="row.id">
-            <td :data-label="t('adminRoles.record')">
-              <strong>{{ t(`accountPermissions.${row.role}`) }}</strong><br>{{
-                t("adminRoles.accountId")
-              }}:
-              {{ row.user_id }}<br>{{ t("adminRoles.assignmentId") }}: {{ row.id }}
-            </td>
-            <td :data-label="t('adminRoles.state')">
-              {{ t(row.revoked_at ? "adminRoles.revoked" : "adminRoles.unrevoked") }}<br><UiBadge>{{
-                t(row.effective ? "adminRoles.effective" : "adminRoles.ineffective")
-              }}</UiBadge>
-            </td>
-            <td :data-label="t('adminRoles.granted')">
-              <time :datetime="row.granted_at">{{
-                dates.format(Date.parse(row.granted_at))
-              }}</time><br>
-              {{
-                t("adminRoles.operator", {
-                  actor: row.granted_by ?? row.grant_operator ?? t("adminRoles.notRecorded"),
-                })
-              }} · {{ t(`adminRoles.source.${row.grant_source}`) }}<br>
-              {{ t("adminRoles.recordReason", { reason: row.grant_reason }) }}
-            </td>
-            <td :data-label="t('adminRoles.revoked')">
-              <template v-if="row.revoked_at">
-                <time :datetime="row.revoked_at">{{
-                  dates.format(Date.parse(row.revoked_at))
+      <AccountReveal
+        v-if="state !== 'idle'"
+        :loading="state === 'loading'"
+        :label="t('adminRoles.loading')"
+        variant="table"
+      >
+        <UiTable v-if="rows?.length" class="admin-table" aria-labelledby="role-assignments">
+          <thead>
+            <tr>
+              <th scope="col">{{ t("adminRoles.record") }}</th>
+              <th scope="col">{{ t("adminRoles.state") }}</th>
+              <th scope="col">{{ t("adminRoles.granted") }}</th>
+              <th scope="col">{{ t("adminRoles.revoked") }}</th>
+              <th scope="col">{{ t("adminRoles.action") }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in rows" :key="row.id">
+              <td :data-label="t('adminRoles.record')">
+                <strong>{{ t(`accountPermissions.${row.role}`) }}</strong><br>{{
+                  t("adminRoles.accountId")
+                }}:
+                {{ row.user_id }}<br>{{ t("adminRoles.assignmentId") }}: {{ row.id }}
+              </td>
+              <td :data-label="t('adminRoles.state')">
+                {{ t(row.revoked_at ? "adminRoles.revoked" : "adminRoles.unrevoked") }}<br><UiBadge
+                  >{{
+                    t(row.effective ? "adminRoles.effective" : "adminRoles.ineffective")
+                  }}</UiBadge
+                >
+              </td>
+              <td :data-label="t('adminRoles.granted')">
+                <time :datetime="row.granted_at">{{
+                  dates.format(Date.parse(row.granted_at))
                 }}</time><br>
                 {{
                   t("adminRoles.operator", {
-                    actor:
-                      row.revoked_by ??
-                      row.revoke_operator ??
-                      t(
-                        row.revoke_source === "membership_lifecycle"
-                          ? "adminRoles.system"
-                          : "adminRoles.notRecorded",
-                      ),
+                    actor: row.granted_by ?? row.grant_operator ?? t("adminRoles.notRecorded"),
                   })
-                }}
-                <template v-if="row.revoke_source">
-                  · {{ t(`adminRoles.source.${row.revoke_source}`) }}</template
-                ><br>
-                {{
-                  t("adminRoles.recordReason", {
-                    reason: row.revoke_reason ?? t("adminRoles.unknownReason"),
-                  })
-                }}
-              </template>
-              <template v-else>{{ t("adminRoles.unrevoked") }}</template>
-            </td>
-            <td :data-label="t('adminRoles.action')">
-              <UiButton
-                v-if="
-                  admin.can('rbac.assignment.revoke') &&
-                  isDelegableRole(row.role) &&
-                  row.user_id !== admin.actor.value &&
-                  row.effective &&
-                  !row.revoked_at
-                "
-                size="sm"
-                variant="secondary"
-                @click="
-                  emit('select', {
-                    action: 'revoke',
-                    userId: row.user_id,
-                    role: row.role,
-                    assignmentId: row.id,
-                  })
-                "
-                >{{
-                  t("adminRoles.revoke")
-                }}</UiButton
-              >
-              <span v-else>{{ t("adminRoles.readOnly") }}</span>
-            </td>
-          </tr>
-        </tbody>
-      </UiTable>
-      <p v-else-if="data" role="status">{{ t("adminRoles.noAssignments") }}</p>
+                }} · {{ t(`adminRoles.source.${row.grant_source}`) }}<br>
+                {{ t("adminRoles.recordReason", { reason: row.grant_reason }) }}
+              </td>
+              <td :data-label="t('adminRoles.revoked')">
+                <template v-if="row.revoked_at">
+                  <time :datetime="row.revoked_at">{{
+                    dates.format(Date.parse(row.revoked_at))
+                  }}</time><br>
+                  {{
+                    t("adminRoles.operator", {
+                      actor:
+                        row.revoked_by ??
+                        row.revoke_operator ??
+                        t(
+                          row.revoke_source === "membership_lifecycle"
+                            ? "adminRoles.system"
+                            : "adminRoles.notRecorded",
+                        ),
+                    })
+                  }}
+                  <template v-if="row.revoke_source">
+                    · {{ t(`adminRoles.source.${row.revoke_source}`) }}</template
+                  ><br>
+                  {{
+                    t("adminRoles.recordReason", {
+                      reason: row.revoke_reason ?? t("adminRoles.unknownReason"),
+                    })
+                  }}
+                </template>
+                <template v-else>{{ t("adminRoles.unrevoked") }}</template>
+              </td>
+              <td :data-label="t('adminRoles.action')">
+                <UiButton
+                  v-if="
+                    admin.can('rbac.assignment.revoke') &&
+                    isDelegableRole(row.role) &&
+                    row.user_id !== admin.actor.value &&
+                    row.effective &&
+                    !row.revoked_at
+                  "
+                  size="sm"
+                  variant="secondary"
+                  @click="
+                    emit('select', {
+                      action: 'revoke',
+                      userId: row.user_id,
+                      role: row.role,
+                      assignmentId: row.id,
+                    })
+                  "
+                  >{{
+                    t("adminRoles.revoke")
+                  }}</UiButton
+                >
+                <span v-else>{{ t("adminRoles.readOnly") }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </UiTable>
+        <p v-else-if="data" role="status">{{ t("adminRoles.noAssignments") }}</p>
+        <p v-else role="status">
+          {{ t(state === "denied" ? "accountPermissions.denied" : "adminRoles.readError") }}
+        </p>
+      </AccountReveal>
       <RoleReadControls
         :state="state"
         :page="page"

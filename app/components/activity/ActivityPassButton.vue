@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { UiButton, UiDialog, UiNotice, UiSpinner } from "@neoverse-ui/vue";
+import { UiButton, UiDialog, UiNotice } from "@neoverse-ui/vue";
 import { ref } from "vue";
+import AccountReveal from "~/components/account/AccountReveal.vue";
 import { getMyActivityPass } from "~/features/activity/api";
 import { type ActivityPass, activityErrorKey } from "~/features/activity/types";
 import type { MessageKey } from "~/i18n";
@@ -32,16 +33,18 @@ async function show() {
   <UiDialog
     v-if="open"
     open
+    class="activity-pass-dialog"
     close-on-backdrop
     :title="t('activity.pass.dialog')"
     @update:open="open = $event"
   >
-    <ActivityPassCard v-if="pass" :pass="pass" />
-    <div v-else-if="error" class="activity-stack">
-      <UiNotice role="alert" variant="warning">{{ t(error) }}</UiNotice>
-      <UiButton variant="secondary" @click="show">{{ t("activity.retry") }}</UiButton>
-    </div>
-    <UiSpinner v-else :label="t('activity.loading')" />
+    <AccountReveal :loading="!pass && !error" :label="t('activity.loading')" variant="details">
+      <ActivityPassCard v-if="pass" :pass="pass" />
+      <div v-else-if="error" class="activity-stack">
+        <UiNotice role="alert" variant="warning">{{ t(error) }}</UiNotice>
+        <UiButton variant="secondary" @click="show">{{ t("activity.retry") }}</UiButton>
+      </div>
+    </AccountReveal>
     <template #footer>
       <UiButton variant="secondary" @click="open = false">{{ t("activity.pass.close") }}</UiButton>
     </template>

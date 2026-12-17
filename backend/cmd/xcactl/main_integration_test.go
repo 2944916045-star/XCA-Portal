@@ -57,7 +57,7 @@ func TestCLIInvitationLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	create := []string{"create", "--email", "cli@example.invalid", "--login", "cli-user", "--display-name", "CLI User", "--ttl", "24h",
+	create := []string{"create", "--email", "cli@example.invalid", "--ttl", "24h",
 		"--operator", "  shift-one  ", "--reason", "  Approved application  "}
 	rejectAtCommit(create)
 	if err := run(ctx, create, lookup, &out, &diagnostics); err != nil {
@@ -74,6 +74,11 @@ func TestCLIInvitationLifecycle(t *testing.T) {
 	}
 	if id == "" || len(token) != 43 || strings.Contains(diagnostics.String(), token) {
 		t.Fatal("create did not return a one-time token safely")
+	}
+	var login string
+	if err := db.QueryRow(ctx, `SELECT login_name FROM invitations WHERE id=$1 AND display_name=login_name AND login_name ~ '^user-[0-9a-f]{16}$'`, id).Scan(&login); err != nil ||
+		!strings.Contains(out.String(), "login: "+login+"\ndisplay-name: "+login+"\n") {
+		t.Fatal("email-only creation did not return the stored initial names")
 	}
 	out.Reset()
 	diagnostics.Reset()

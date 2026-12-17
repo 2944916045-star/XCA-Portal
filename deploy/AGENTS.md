@@ -6,6 +6,7 @@
 deploy/
   AGENTS.md                  本文件：目录结构、文件职责与维护约束
   README.md                  部署操作手册索引、初始化、PQC PKI、回滚与运维命令
+  UPDATE.md                  日常更新、变更审批、备份、回滚与中断恢复
   RUNBOOK-D1.md              D1 首次真实部署（Staging）11 步可执行手册
   RUNBOOK-D4.1.md            v11 历史操作手册，不用于现行发布
   RUNBOOK-D4.2.md            正式环境 v12 升级、全局管理员初始化与受控恢复
@@ -22,6 +23,14 @@ deploy/
   scripts/
     deploy.mjs               统一跨平台部署入口（剥离宿主机覆盖、防不一致回滚）
     lib/
+      deployment.mjs         部署阶段、失败处理与人工核销
+      plan.mjs               受管命令预检、发布选择与迁移审批
+      release.mjs            GHCR、Cosign、发布证明与迁移链
+      journal.mjs            互斥锁、本机记录与归档轮换
+      runtime.mjs            Compose 配置、容器与健康检查
+      terminal.mjs           终端、命令隔离与诊断脱敏
+      database.mjs           PostgreSQL 身份、迁移前提与归档校验
+      *.d.mts                测试使用的模块类型声明
       validate.mjs           结构化配置校验、不可变镜像摘要策略、CIDR 解析与日志脱敏
       env.mjs                原子写入、无回显密码交互、幂等初始化与密钥轮换
       pki.mjs                基于 OpenSSL 3.5 的私有 CA、PQC 证书签发、续期与校验备份恢复

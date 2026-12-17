@@ -1,6 +1,6 @@
 import { reactive } from "vue";
 import type { CodeReply, CodeTarget } from "./client";
-import type { ProfileInput, Verification } from "./profile";
+import type { ProfileInput } from "./profile";
 import type { SaveAttempt } from "./profile-draft";
 
 interface CodeField {
@@ -44,31 +44,28 @@ export class ProfileCodes {
     return this.fields.current.sending || this.fields.new.sending;
   }
 
-  ready(verification: Verification) {
+  ready() {
     return (
       !this.sending &&
       !this.save.cooldown &&
-      (!verification ||
-        (complete(this.fields.current) &&
-          (verification === "current" || complete(this.fields.new))))
+      complete(this.fields.current) &&
+      complete(this.fields.new)
     );
   }
 
-  input(attempt: SaveAttempt, verification: Verification): ProfileInput | undefined {
-    if (!this.ready(verification)) return;
-    const { email, ...fields } = attempt.prepared;
-    const input: ProfileInput = { ...fields, version: attempt.version };
+  input({ prepared, version, newEmail }: SaveAttempt): ProfileInput | undefined {
+    if (!newEmail) return { ...prepared, version };
+    if (!this.ready()) return;
     const { current, new: replacement } = this.fields;
-    if (verification) {
-      input.flow_id = current.flowId;
-      input.code = current.code;
-    }
-    if (verification === "both") {
-      input.new_email = email;
-      input.new_flow_id = replacement.flowId;
-      input.new_code = replacement.code;
-    }
-    return input;
+    return {
+      ...prepared,
+      version,
+      flow_id: current.flowId,
+      code: current.code,
+      new_email: newEmail,
+      new_flow_id: replacement.flowId,
+      new_code: replacement.code,
+    };
   }
 
   edit(target: CodeTarget, code: string) {

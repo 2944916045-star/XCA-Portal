@@ -3,11 +3,13 @@ import { UiCard, UiProgress } from "@neoverse-ui/vue";
 import AccountWave from "~/components/account/AccountWave.vue";
 import SiteIcon from "~/components/site/SiteIcon.vue";
 import { SITE } from "~/config/site";
+import { useActivityCategories } from "~/features/activity/categories";
 import { type ActivityPass, formatDateRange, formatDateTime } from "~/features/activity/types";
 import "./activity-pass.css";
 
 defineProps<{ pass: ActivityPass }>();
 const { locale, t } = useSiteLocale();
+const { categoryNames } = useActivityCategories();
 </script>
 
 <template>
@@ -19,7 +21,7 @@ const { locale, t } = useSiteLocale();
           <img :src="SITE.brand.mark" alt="">
           {{ t("activity.pass.title") }}
         </span>
-        <span>{{ t(`activity.category.${pass.category}`) }}</span>
+        <span>{{ categoryNames(pass.categories) }}</span>
       </div>
       <h3>{{ pass.activity_title }}</h3>
       <div class="pass-event">

@@ -3,7 +3,7 @@ document: privacy
 locale: en
 title: Privacy Policy
 description: How XCA Portal processes personal information in public browsing, accounts, authentication, the account center, membership and permissions, unified identity authorization, and external resource requests.
-updated: "2026-12-14"
+updated: "2026-12-16"
 status: effective
 ---
 
@@ -57,8 +57,9 @@ Passkey verification is performed by the authenticator on the user's device. The
 | Data | Source | Purpose |
 | --- | --- | --- |
 | Email address | Invitation or sign-in request | Identify the account and deliver verification codes |
-| Login name and display name | Specified by an administrator when creating an invitation; the display name can later be changed in the account center | Terminal identity display and account identification |
-| Profile | Entered by the user in the account center | Store the bio and site avatar preset for the account center and site identity display |
+| Username and display name | Both are optional on invitations. If omitted, the Portal generates a random username and uses the username as the display name. The display name matches the username after member setup or a username change. | Identify the account in the terminal, activities, and authorized apps |
+| Real name and academic details | Newly invited members enter their own real name and academic details at first sign-in. All users must select a college, major, entry year and class to save profile changes. | Create a personal profile. These fields are not used as the terminal label or shared with connected apps. |
+| Bio and avatar | Users may write a bio and choose a preset avatar. | Display the profile in the account center |
 | Account status and timestamps | Server records | Determine account availability, audit, and security |
 | Invitation records | Administrator creates an invitation | Bind the target email, activate the account, revoke and expire the invitation; the database stores only the invitation token digest |
 | Verification-code flow | Sign-in, activation, or reauthentication request | Verify the email and limit resends and wrong attempts; stores the HMAC digest of the code and the key version |

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { UiCard } from "@neoverse-ui/vue";
+import AccountReveal from "~/components/account/AccountReveal.vue";
 import ManagementRoleList from "~/components/account/ManagementRoleList.vue";
 import { useSiteLocale } from "~/composables/useSiteLocale";
 import { useAdmin } from "~/features/admin/context";
@@ -27,19 +28,29 @@ const { data, state, refresh } = useAdminQuery(
       <h2 id="roles-catalog">{{ t("adminRoles.catalog") }}</h2>
       <RoleReadControls :state="state" @refresh="refresh" />
     </header>
-    <template v-if="data">
-      <ManagementRoleList :roles="data.roles" />
-      <section class="role-bundles" aria-labelledby="role-groups">
-        <h3 id="role-groups">{{ t("adminRoles.bundles") }}</h3>
-        <dl>
-          <div v-for="(roles, bundle) in roleBundles" :key="bundle">
-            <dt>{{ t(`accountPermissions.${bundle}`) }}</dt>
-            <dd>{{ roles.map((role) => t(`accountPermissions.${role}`)).join(" + ") }}</dd>
-          </div>
-        </dl>
-        <p>{{ t("adminRoles.bundleHint") }}</p>
-      </section>
-    </template>
+    <AccountReveal
+      v-if="state !== 'idle'"
+      :loading="state === 'loading'"
+      :label="t('adminRoles.loading')"
+      variant="cards"
+    >
+      <template v-if="data">
+        <ManagementRoleList :roles="data.roles" />
+        <section class="role-bundles" aria-labelledby="role-groups">
+          <h3 id="role-groups">{{ t("adminRoles.bundles") }}</h3>
+          <dl>
+            <div v-for="(roles, bundle) in roleBundles" :key="bundle">
+              <dt>{{ t(`accountPermissions.${bundle}`) }}</dt>
+              <dd>{{ roles.map((role) => t(`accountPermissions.${role}`)).join(" + ") }}</dd>
+            </div>
+          </dl>
+          <p>{{ t("adminRoles.bundleHint") }}</p>
+        </section>
+      </template>
+      <p v-else role="status">
+        {{ t(state === "denied" ? "accountPermissions.denied" : "adminRoles.readError") }}
+      </p>
+    </AccountReveal>
   </UiCard>
 </template>
 

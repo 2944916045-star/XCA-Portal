@@ -20,6 +20,25 @@ func marshalArray[T any](items []T) string {
 	return string(raw)
 }
 
+func SaveCategory(ctx context.Context, tx pgx.Tx, code string, in domain.ActivityCategoryInput) (domain.ActivityCategoryPreset, error) {
+	var row pgx.Row
+	if code == "" {
+		row = tx.QueryRow(ctx, `INSERT INTO activity_categories (name_zh, name_en)
+			VALUES ($1, $2) RETURNING code, name_zh, name_en`, in.NameZH, in.NameEN)
+	} else {
+		row = tx.QueryRow(ctx, `UPDATE activity_categories SET name_zh = $1, name_en = $2
+			WHERE code = $3 RETURNING code, name_zh, name_en`, in.NameZH, in.NameEN, code)
+	}
+	var out domain.ActivityCategoryPreset
+	if err := row.Scan(&out.Code, &out.NameZH, &out.NameEN); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return out, domain.ErrNotFound
+		}
+		return out, activityWriteError(err)
+	}
+	return out, nil
+}
+
 func CreateActivity(ctx context.Context, tx pgx.Tx, viewer domain.Viewer, actorID string, in domain.ActivityInput) (domain.ActivityDetail, error) {
 	var detail domain.ActivityDetail
 	speakersJSON := marshalArray(in.Speakers)
@@ -28,7 +47,7 @@ func CreateActivity(ctx context.Context, tx pgx.Tx, viewer domain.Viewer, actorI
 
 	var id string
 	err := tx.QueryRow(ctx, `INSERT INTO activities (
-		slug, title, summary, description_md, cover_url, category, department_slug,
+		slug, title, summary, description_md, cover_url, categories, department_slug,
 		organizer_label, speakers, format, location, online_url, online_access_policy,
 		starts_at, ends_at, registration_opens_at, registration_closes_at,
 		visibility, eligibility, featured, capacity, waitlist_enabled,
@@ -40,17 +59,14 @@ func CreateActivity(ctx context.Context, tx pgx.Tx, viewer domain.Viewer, actorI
 		$18, $19, $20, $21, $22,
 		$23::jsonb, $24::jsonb, $25, 'draft', $26, $26
 	) RETURNING id::text`,
-		in.Slug, in.Title, in.Summary, in.DescriptionMD, in.CoverURL, in.Category, in.DepartmentSlug,
+		in.Slug, in.Title, in.Summary, in.DescriptionMD, in.CoverURL, in.Categories, in.DepartmentSlug,
 		in.OrganizerLabel, string(speakersJSON), in.Format, in.Location, in.OnlineURL, in.OnlineAccessPolicy,
 		in.StartsAt, in.EndsAt, in.RegistrationOpensAt, in.RegistrationClosesAt,
 		in.Visibility, in.Eligibility, in.Featured, in.Capacity, in.WaitlistEnabled,
 		string(agendaJSON), string(resourcesJSON), in.RecapMD, actorID,
 	).Scan(&id)
-	if IsPgCode(err, "23505") {
-		return detail, domain.ErrConflict
-	}
 	if err != nil {
-		return detail, domain.ErrUnavailable
+		return detail, activityWriteError(err)
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO activity_checkpoints (
 		activity_id, kind, title, sort_order, required_for_completion, allow_qr, allow_code, require_registration
@@ -103,23 +119,20 @@ func UpdateActivity(ctx context.Context, tx pgx.Tx, viewer domain.Viewer, actorI
 
 	tag, err := tx.Exec(ctx, `UPDATE activities SET
 		slug = $2, title = $3, summary = $4, description_md = $5, cover_url = $6,
-		category = $7, department_slug = $8, organizer_label = $9, speakers = $10::jsonb,
+		categories = $7, department_slug = $8, organizer_label = $9, speakers = $10::jsonb,
 		format = $11, location = $12, online_url = $13, online_access_policy = $14,
 		starts_at = $15, ends_at = $16, registration_opens_at = $17, registration_closes_at = $18,
 		visibility = $19, eligibility = $20, featured = $21, capacity = $22, waitlist_enabled = $23,
 		agenda = $24::jsonb, resources = $25::jsonb, recap_md = $26, updated_by = $27
 	WHERE id = $1 AND version = $28`,
 		activityID, slug, in.Title, in.Summary, in.DescriptionMD, in.CoverURL,
-		in.Category, in.DepartmentSlug, in.OrganizerLabel, string(speakersJSON),
+		in.Categories, in.DepartmentSlug, in.OrganizerLabel, string(speakersJSON),
 		in.Format, in.Location, in.OnlineURL, in.OnlineAccessPolicy,
 		in.StartsAt, in.EndsAt, in.RegistrationOpensAt, in.RegistrationClosesAt,
 		in.Visibility, in.Eligibility, in.Featured, in.Capacity, in.WaitlistEnabled,
 		string(agendaJSON), string(resourcesJSON), in.RecapMD, actorID, expectedVersion)
-	if IsPgCode(err, "23505") {
-		return detail, domain.ErrConflict
-	}
 	if err != nil {
-		return detail, domain.ErrUnavailable
+		return detail, activityWriteError(err)
 	}
 	if tag.RowsAffected() != 1 {
 		return detail, domain.ErrVersionConflict
@@ -292,17 +305,69 @@ func RevokeOrganizer(ctx context.Context, tx pgx.Tx, actorID, activityID, target
 	return nil
 }
 
-func UpsertCheckpoint(ctx context.Context, tx pgx.Tx, activityID, checkpointID string, in domain.CheckpointInput) (domain.Checkpoint, error) {
-	var cp domain.Checkpoint
+// Closed sessions and revoked manual marks still refer to the checkpoint's original rules.
+// 已关闭的场次和已撤销的补签仍关联节点的原始规则。
+const checkpointHasHistory = `(EXISTS (
+	SELECT FROM activity_checkin_sessions s WHERE s.activity_id = c.activity_id AND s.checkpoint_id = c.id
+) OR EXISTS (
+	SELECT FROM activity_attendance m WHERE m.activity_id = c.activity_id AND m.checkpoint_id = c.id
+))`
+
+// RunActivityWrite holds the activity lock across validation and mutation, including concurrent session opens.
+// RunActivityWrite 持有活动行锁，校验与写入期间其他事务不能开启签到场次。
+func checkpointWriteState(ctx context.Context, tx pgx.Tx, activityID, checkpointID string, deleting bool) (bool, error) {
 	var status string
-	if err := tx.QueryRow(ctx, `SELECT status FROM activities WHERE id = $1`, activityID).Scan(&status); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return cp, domain.ErrNotFound
-		}
-		return cp, domain.ErrUnavailable
+	var history, active, last bool
+	err := tx.QueryRow(ctx, `SELECT a.status,
+		c.id IS NOT NULL AND `+checkpointHasHistory+`,
+		$3::boolean AND EXISTS (SELECT FROM activity_checkin_sessions s WHERE s.checkpoint_id = c.id AND s.status IN ('open', 'paused')),
+		$3::boolean AND NOT EXISTS (SELECT FROM activity_current_checkpoints other WHERE other.activity_id = a.id AND other.id <> c.id)
+	FROM activities a
+	LEFT JOIN activity_current_checkpoints c ON c.activity_id = a.id AND c.id = NULLIF($2, '')::uuid
+	WHERE a.id = $1 AND ($2 = '' OR c.id IS NOT NULL)`, activityID, checkpointID, deleting).Scan(&status, &history, &active, &last)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, domain.ErrNotFound
+	}
+	if err != nil {
+		return false, domain.ErrUnavailable
 	}
 	if status == domain.StatusArchived || status == domain.StatusCancelled {
-		return cp, domain.ErrConflict
+		return false, domain.ErrConflict
+	}
+	if active {
+		return false, domain.ErrCheckpointActive
+	}
+	if last {
+		return false, domain.ErrLastCheckpoint
+	}
+	return history, nil
+}
+
+func DeleteCheckpoint(ctx context.Context, tx pgx.Tx, activityID, checkpointID string) error {
+	history, err := checkpointWriteState(ctx, tx, activityID, checkpointID, true)
+	if err != nil {
+		return err
+	}
+	query := `DELETE FROM activity_checkpoints WHERE id = $1 AND activity_id = $2`
+	if history {
+		query = `UPDATE activity_checkpoints SET deleted_at = clock_timestamp(), updated_at = clock_timestamp()
+			WHERE id = $1 AND activity_id = $2 AND deleted_at IS NULL`
+	}
+	tag, err := tx.Exec(ctx, query, checkpointID, activityID)
+	if err != nil {
+		return domain.ErrUnavailable
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func UpsertCheckpoint(ctx context.Context, tx pgx.Tx, activityID, checkpointID string, in domain.CheckpointInput) (domain.Checkpoint, error) {
+	var cp domain.Checkpoint
+	history, err := checkpointWriteState(ctx, tx, activityID, checkpointID, false)
+	if err != nil {
+		return cp, err
 	}
 	if checkpointID == "" {
 		err := tx.QueryRow(ctx, `INSERT INTO activity_checkpoints (
@@ -324,26 +389,30 @@ func UpsertCheckpoint(ctx context.Context, tx pgx.Tx, activityID, checkpointID s
 		}
 		return cp, nil
 	}
-	err := tx.QueryRow(ctx, `UPDATE activity_checkpoints SET
+	err = tx.QueryRow(ctx, `UPDATE activity_checkpoints SET
 		kind = $3, title = $4, sort_order = $5, required_for_completion = $6,
 		allow_qr = $7, allow_code = $8, require_passkey = $9, require_registration = $10,
 		rotation_seconds = $11, grace_seconds = $12, opens_at = $13, closes_at = $14, late_after = $15,
 		updated_at = clock_timestamp()
-	WHERE id = $1 AND activity_id = $2
+	WHERE id = $1 AND activity_id = $2 AND (NOT $16 OR
+		(kind, title, sort_order, required_for_completion, allow_qr, allow_code, require_passkey,
+			require_registration, grace_seconds, opens_at, closes_at, late_after)
+		IS NOT DISTINCT FROM ($3, $4, $5, $6, $7, $8, $9, $10, $12, $13, $14, $15))
 	RETURNING id::text, activity_id::text, kind, title, sort_order, required_for_completion,
 		allow_qr, allow_code, require_passkey, require_registration,
 		rotation_seconds, grace_seconds, opens_at, closes_at, late_after`,
 		checkpointID, activityID, in.Kind, in.Title, in.SortOrder, in.RequiredForCompletion,
 		in.AllowQR, in.AllowCode, in.RequirePasskey, in.RequireRegistration,
-		in.RotationSeconds, in.GraceSeconds, in.OpensAt, in.ClosesAt, in.LateAfter,
+		in.RotationSeconds, in.GraceSeconds, in.OpensAt, in.ClosesAt, in.LateAfter, history,
 	).Scan(&cp.ID, &cp.ActivityID, &cp.Kind, &cp.Title, &cp.SortOrder, &cp.RequiredForCompletion,
 		&cp.AllowQR, &cp.AllowCode, &cp.RequirePasskey, &cp.RequireRegistration,
 		&cp.RotationSeconds, &cp.GraceSeconds, &cp.OpensAt, &cp.ClosesAt, &cp.LateAfter)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return cp, domain.ErrNotFound
+		return cp, domain.ErrCheckpointHistory
 	}
 	if err != nil {
 		return cp, domain.ErrUnavailable
 	}
+	cp.HasHistory = history
 	return cp, nil
 }

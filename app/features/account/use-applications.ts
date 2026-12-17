@@ -59,13 +59,15 @@ export class ApplicationsController {
     this.revoking.value = false;
   }
 
-  private async load(verify: boolean, notice?: RevocationResult) {
+  private async load(verify: boolean, notice?: RevocationResult, background = false) {
     const userId = this.userId;
     if (!userId || this.revoking.value) return;
-    this.clear();
+    if (!background) {
+      this.clear();
+      this.state.value = { status: "loading" };
+    }
     const request = new AbortController();
     this.request = request;
-    this.state.value = { status: "loading" };
     this.notice.value = notice;
     const { signal } = request;
     try {
@@ -82,15 +84,36 @@ export class ApplicationsController {
         await this.auth.revalidateSession();
         return;
       }
+      const target = this.target.value;
+      if (target) {
+        this.target.value =
+          result.status === "ready"
+            ? result.items.find(
+                (item) =>
+                  item.client_id === target.client_id &&
+                  item.granted_at === target.granted_at &&
+                  item.name === target.name &&
+                  item.scopes.length === target.scopes.length &&
+                  item.scopes.every((scope, index) => scope === target.scopes[index]),
+              )
+            : undefined;
+      }
       this.state.value = result;
     } catch {
-      if (!signal.aborted) this.state.value = { status: "unavailable" };
+      if (!signal.aborted) {
+        this.target.value = undefined;
+        this.state.value = { status: "unavailable" };
+      }
     } finally {
       if (this.request === request) this.request = undefined;
     }
   }
 
   refresh = () => this.load(true);
+
+  foreground() {
+    if (!this.request) return this.load(true, this.notice.value, true);
+  }
 
   select = (app: AuthorizedApp) => {
     const state = this.state.value;
@@ -129,6 +152,7 @@ export class ApplicationsController {
       return;
     this.notice.value = undefined;
     this.revoking.value = true;
+    this.request?.abort();
     const request = new AbortController();
     this.request = request;
     const notice = await this.revoke(userId, target.client_id, request.signal);
@@ -148,7 +172,7 @@ export class ApplicationsController {
 export function useApplications(userId: () => string, writesReady: Ref<boolean | undefined>) {
   const apps = new ApplicationsController(getAuthClient(), writesReady);
   const foreground = () => {
-    if (document.visibilityState === "visible") void apps.refresh();
+    if (document.visibilityState === "visible") void apps.foreground();
   };
   const restore = (event: PageTransitionEvent) => {
     if (event.persisted) void apps.start(userId(), true);

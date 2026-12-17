@@ -20,7 +20,7 @@ func (s *Sessions) ReadBrowser(ctx context.Context, token string) (*auth.Identit
 	}
 	var id auth.Identity
 	err := s.pool.QueryRow(ctx, `WITH current_identity AS MATERIALIZED (
-		SELECT s.id AS session_id, u.id AS user_id, u.login_name, u.display_name`+
+		SELECT s.id AS session_id, `+identityFieldsSQL+
 		PrincipalSourceSQL+ActivePrincipalWhereSQL+`
 	), touch AS (
 		UPDATE sessions AS s SET last_used_at = statement_timestamp()
@@ -29,8 +29,8 @@ func (s *Sessions) ReadBrowser(ctx context.Context, token string) (*auth.Identit
 		AND s.last_used_at <= statement_timestamp() - interval '1 minute'
 		RETURNING s.id
 	)
-	SELECT user_id, login_name, display_name FROM current_identity`, digest).
-		Scan(&id.UserID, &id.LoginName, &id.DisplayName)
+	SELECT user_id, login_name, display_name, profile_setup_required FROM current_identity`, digest).
+		Scan(&id.UserID, &id.LoginName, &id.DisplayName, &id.ProfileSetupRequired)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

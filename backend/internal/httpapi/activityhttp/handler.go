@@ -20,10 +20,14 @@ const (
 	PublicBasePath  = "/api/v1/activities"
 	AdminBasePath   = "/api/v1/admin/activities"
 	AccountBasePath = "/api/v1/account/activities"
+
+	categoryPath      = "/api/v1/activity-categories"
+	adminCategoryPath = "/api/v1/admin/activity-categories"
 )
 
 func Matches(path string) bool {
-	return path == PublicBasePath || strings.HasPrefix(path, PublicBasePath+"/") ||
+	return path == categoryPath || path == adminCategoryPath || strings.HasPrefix(path, adminCategoryPath+"/") ||
+		path == PublicBasePath || strings.HasPrefix(path, PublicBasePath+"/") ||
 		path == AdminBasePath || strings.HasPrefix(path, AdminBasePath+"/") ||
 		strings.HasPrefix(path, AccountBasePath+"/")
 }
@@ -94,6 +98,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	token := h.cookie.Token(r)
 
 	switch {
+	case r.URL.Path == categoryPath || strings.HasPrefix(r.URL.Path, adminCategoryPath):
+		h.serveCategories(w, r, token)
 	case strings.HasPrefix(r.URL.Path, AdminBasePath):
 		if token == "" {
 			writeErr(w, activity.ErrUnauthenticated)
@@ -109,6 +115,53 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		h.servePublic(w, r, token, ip)
 	}
+}
+
+func (h *handler) serveCategories(w http.ResponseWriter, r *http.Request, token string) {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+		writeErr(w, activity.ErrInvalid)
+		return
+	}
+	if r.URL.Path == categoryPath {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			transport.WriteError(w, http.StatusMethodNotAllowed, "invalid_request")
+			return
+		}
+		if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+			writeErr(w, activity.ErrInvalid)
+			return
+		}
+		items, err := h.service.ListCategories(r.Context())
+		respond(w, http.StatusOK, struct {
+			Categories []activity.ActivityCategoryPreset `json:"categories"`
+		}{items}, err)
+		return
+	}
+	if token == "" {
+		writeErr(w, activity.ErrUnauthenticated)
+		return
+	}
+	code, method, status := "", http.MethodPost, http.StatusCreated
+	if r.URL.Path != adminCategoryPath {
+		code = strings.TrimPrefix(r.URL.Path, adminCategoryPath+"/")
+		if code == "" || strings.Contains(code, "/") {
+			writeErr(w, activity.ErrNotFound)
+			return
+		}
+		method, status = http.MethodPut, http.StatusOK
+	}
+	if r.Method != method {
+		w.Header().Set("Allow", method)
+		transport.WriteError(w, http.StatusMethodNotAllowed, "invalid_request")
+		return
+	}
+	var in activity.ActivityCategoryInput
+	if !decodeJSON(w, r, h.maxBody, &in) {
+		return
+	}
+	data, err := h.service.SaveCategory(r.Context(), token, code, in)
+	respond(w, status, data, err)
 }
 
 func (h *handler) serveAccount(w http.ResponseWriter, r *http.Request, token string) {

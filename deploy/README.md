@@ -1,10 +1,12 @@
 # Go 后端安全部署操作手册
 
+已完成首次部署的环境，日常执行 `node deploy/scripts/deploy.mjs update -c "$APP" -m "$MIG"`。选版、审批、备份、回滚和中断处理见[后端更新与恢复](UPDATE.md)。首次安装仍需配置数据库、证书和反向代理。
+
 本手册提供 XCA-Portal Go 认证后端与周边基础设施（PostgreSQL 18.4、私有 PKI/PQC、宝塔 Nginx 与 EdgeOne Makers）的初始化、发布、验证与回滚命令。首次真实部署的 11 步可执行清单见 [D1 首次部署操作手册](RUNBOOK-D1.md)，架构背景、供应链策略与 PQC 评估结论见 [Go 后端部署](../docs/architecture/backend-deployment.md)，后端配置说明见 [Go 后端](../docs/architecture/backend.md)。
 
 正式门户使用 `portal.xcac.net`，由 EdgeOne Makers 同源代理至 `api.xcac.net`。`xca.shenshijun.space` 是过渡域名，正式 HTTPS 验收后再配置永久重定向。涉及实际云服务器、DNS、既有 PostgreSQL 配置、宝塔 Nginx 或真实凭据的操作，须先完成变更评审与授权。
 
-正式 v11 至 v13 升至 v14、升级前只读核对与受控恢复、首个账户激活、全局管理员初始化及角色组授权见 [D4.2 正式环境操作手册](RUNBOOK-D4.2.md)。下列预览示例不替代正式环境的停写、备份和版本核对。`up` 会执行全部待用迁移，不能用于探测升级条件。
+正式 v11 至 v17 升至 v18、升级前只读核对与受控恢复、首个账户激活、全局管理员初始化及角色组授权见 [D4.2 正式环境操作手册](RUNBOOK-D4.2.md)。下列预览示例不替代正式环境的停写、备份和版本核对。`up` 会执行全部待用迁移，不能用于探测升级条件。
 
 ## 服务器受控目录规范
 
@@ -120,7 +122,7 @@ node deploy/scripts/deploy.mjs logs --config-file /etc/xca/api-staging.env --mig
 node deploy/scripts/deploy.mjs xcactl --config-file /etc/xca/api-staging.env --migrate-file /etc/xca/api-staging.migrate.env -- create --allow-production --email member@example.com --login member-name --display-name Member --ttl 168h --operator shift-a --reason "Approved application"
 ```
 
-`rollback` 只切换镜像，不回退数据库。停写并确认目标镜像兼容现有结构、个人资料与验证码用途、签到换码间隔、全部邀请与授权规则后才可执行。不得直接切回旧版，见 [升级与恢复限制](RUNBOOK-D4.2.md#故障与恢复)。
+`rollback --image` 仍可指定固定摘要，现与 `rollback --digest` 共用验签、迁移链比对、备份及健康检查。回滚不执行迁移、不回退数据库。停写并确认目标镜像兼容现有结构、个人资料与验证码用途、签到换码间隔、全部邀请与授权规则后才可执行，见[升级与恢复限制](RUNBOOK-D4.2.md#故障与恢复)。
 
 ## 5. 宝塔 Nginx 与 EdgeOne Makers 配置
 

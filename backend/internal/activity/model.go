@@ -72,12 +72,18 @@ var (
 	ErrChallengeInvalid   = domain.ErrChallengeInvalid
 	ErrPasskeyRequired    = domain.ErrPasskeyRequired
 	ErrAlreadyCheckedIn   = domain.ErrAlreadyCheckedIn
+	ErrCheckpointHistory  = domain.ErrCheckpointHistory
+	ErrCheckpointActive   = domain.ErrCheckpointActive
+	ErrLastCheckpoint     = domain.ErrLastCheckpoint
 	ErrRateLimited        = domain.ErrRateLimited
 	ErrProjectionExpired  = domain.ErrProjectionExpired
 	ErrProjectionRevoked  = domain.ErrProjectionRevoked
 )
 
 type (
+	ActivityCategoryInput  = domain.ActivityCategoryInput
+	ActivityCategoryPreset = domain.ActivityCategoryPreset
+
 	Speaker               = domain.Speaker
 	AgendaItem            = domain.AgendaItem
 	ResourceLink          = domain.ResourceLink

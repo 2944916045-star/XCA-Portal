@@ -1,6 +1,8 @@
 import { createPasskeyBrowser } from "../auth/passkey/browser";
 import type {
   ActivityAuditEvent,
+  ActivityCategoryInput,
+  ActivityCategoryPreset,
   ActivityCheckpoint,
   ActivityCheckpointInput,
   ActivityDetail,
@@ -52,6 +54,25 @@ async function requestJSON<T>(
   } catch {
     return { ok: false, status: 0, code: "service_unavailable" };
   }
+}
+
+export function listActivityCategories(signal: AbortSignal) {
+  return requestJSON<{ categories: ActivityCategoryPreset[] }>("/api/v1/activity-categories", {
+    signal,
+  });
+}
+
+export function saveActivityCategory(
+  names: ActivityCategoryInput,
+  expectedUser: string,
+  code?: string,
+) {
+  const path = "/api/v1/admin/activity-categories";
+  return requestJSON<ActivityCategoryPreset>(
+    code ? `${path}/${encodeURIComponent(code)}` : path,
+    { method: code ? "PUT" : "POST", body: JSON.stringify(names) },
+    expectedUser,
+  );
 }
 
 export async function listPublicActivities(params: {
@@ -267,18 +288,33 @@ export function createActivityCheckpoint(
   );
 }
 
+export function updateActivityCheckpoint(
+  checkpoint: ActivityCheckpoint,
+  changes: Partial<ActivityCheckpointInput>,
+  expectedUser: string,
+) {
+  // PUT replaces the full checkpoint; keep its access rules, timing windows and grace period.
+  // PUT 会替换整个节点，保留原有资格、时间窗口和容错设置。
+  const { id, activity_id, session_status: _status, has_history: _history, ...input } = checkpoint;
+  return requestJSON<ActivityCheckpoint>(
+    `/api/v1/admin/activities/${activity_id}/checkpoints/${id}`,
+    { method: "PUT", body: JSON.stringify(Object.assign(input, changes)) },
+    expectedUser,
+  );
+}
+
 export function updateCheckpointRotation(
   checkpoint: ActivityCheckpoint,
   seconds: number,
   expectedUser: string,
 ) {
-  // PUT replaces the full checkpoint; keep its access rules, timing windows and grace period.
-  // PUT 会替换整个节点，保留原有资格、时间窗口和容错设置。
-  const { id, activity_id, session_status: _status, ...input } = checkpoint;
-  input.rotation_seconds = seconds;
-  return requestJSON<ActivityCheckpoint>(
-    `/api/v1/admin/activities/${activity_id}/checkpoints/${id}`,
-    { method: "PUT", body: JSON.stringify(input) },
+  return updateActivityCheckpoint(checkpoint, { rotation_seconds: seconds }, expectedUser);
+}
+
+export function deleteActivityCheckpoint(id: string, checkpointId: string, expectedUser: string) {
+  return requestJSON<void>(
+    `/api/v1/admin/activities/${id}/checkpoints/${checkpointId}`,
+    { method: "DELETE" },
     expectedUser,
   );
 }

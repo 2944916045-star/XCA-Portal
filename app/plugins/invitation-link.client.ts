@@ -10,7 +10,7 @@ export default defineNuxtPlugin({
   // 在 Nuxt 创建浏览器历史记录并保存初始地址前处理邀请。
   order: -60,
   setup(nuxtApp) {
-    const invitationLink = shallowRef<InvitationLink>();
+    const invitationLink = shallowRef<InvitationLink | null>();
     const stop = listenForInvitationLinks(window, (link) => {
       invitationLink.value = link;
     });

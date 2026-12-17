@@ -34,8 +34,15 @@ export interface TerminalMenuItem {
   label: string;
   description?: string;
 }
+interface TerminalPrompt {
+  label: string;
+  kind: "text" | "email" | "secret" | "otp";
+  description?: string;
+  submitLabel?: string;
+  error?: string;
+}
 export type TerminalInteraction =
-  | { type: "prompt"; label: string; kind: "text" | "secret" | "otp"; submit(value: string): void }
+  | (TerminalPrompt & { type: "prompt"; submit(value: string): void })
   | { type: "menu"; title: string; items: readonly TerminalMenuItem[]; select(id: string): void };
 /**
  * Framework-neutral TUI surface; keyboard and resize events reach only the active app.
@@ -99,11 +106,7 @@ export interface CommandContext {
   identity(): PromptIdentity;
   setIdentity(identity: AuthIdentity | null): boolean;
   write(...entries: EntryInput[]): void;
-  ask(request: {
-    label: string;
-    kind: "text" | "secret" | "otp";
-    timeoutMs?: number;
-  }): Promise<string>;
+  ask(request: TerminalPrompt & { timeoutMs?: number }): Promise<string>;
   choose(title: string, items: readonly TerminalMenuItem[]): Promise<string>;
   openApplication(application: TerminalApplication): void;
   closeApplication(): void;

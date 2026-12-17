@@ -32,12 +32,12 @@ export async function identity(
   expect(response.status()).toBe(200);
   const me: components["schemas"]["AccountCenter"] = await response.json();
   expect(me.account.authentication_method).toBe(method);
-  expect(me.account.login_name).toBe(user.login);
+  expect(me.profile.login_name).toBe(user.login);
   expect(me.account.id).toMatch(/^[a-f0-9-]{36}$/);
   return {
     sub: me.account.id,
     login: user.login,
-    name: me.profile.display_name,
+    name: "Passkey QA",
     email: user.email,
   };
 }

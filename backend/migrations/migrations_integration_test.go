@@ -20,7 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const latestMigration = 14
+const latestMigration = 18
 
 func connect(t *testing.T, dsn string) *pgx.Conn {
 	t.Helper()
@@ -288,11 +288,17 @@ func TestPasskeyMigrationPreservesLegacySessionsAndFences(t *testing.T) {
 	}
 	defer pool.Close()
 	sessions := session.NewSessions(pool, time.Hour)
-	if id, err := sessions.Get(ctx, token); err != nil || id == nil || id.LoginName != "legacy" {
-		t.Fatalf("legacy session did not survive upgrade and rollback: %v %v", id, err)
+	if active, err := sessions.Active(ctx, token); err != nil || !active {
+		t.Fatalf("legacy session did not survive upgrade and rollback: %v", err)
 	}
 	if err := sessions.RevokeWithOperation(ctx, token, manageID); !errors.Is(err, auth.ErrOperationAbandoned) {
 		t.Fatalf("rolled-back management operation no longer fences its ID: %v", err)
+	}
+	if err := migrations.Up(dsn); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := sessions.Get(ctx, token); err != nil || id == nil || id.LoginName != "legacy" || id.ProfileSetupRequired {
+		t.Fatalf("upgrading to the current identity schema changed a legacy session: %v %v", id, err)
 	}
 	if _, err := sessions.Abandon(ctx, verifyID, "", false); err != nil {
 		t.Fatal(err)

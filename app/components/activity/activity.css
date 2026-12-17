@@ -227,6 +227,10 @@ form.activity-stack:has(> .activity-section) {
   grid-row: 1;
 }
 
+.activity-detail-picker {
+  display: none;
+}
+
 .activity-calendar-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -399,23 +403,54 @@ form.activity-stack:has(> .activity-section) {
 }
 
 @media (max-width: 40rem) {
+  body:has(.activity-page) > .xca-document-scrollbar {
+    visibility: hidden;
+  }
   .activity-page {
     gap: var(--neoverse-space-4);
   }
+  .activity-hero p {
+    text-wrap: balance;
+  }
+  .activity-switches {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    --neoverse-control-segmented-option-padding-inline-sm: var(--neoverse-space-0);
+  }
+  .activity-switches .ui-segmented-control__options {
+    inline-size: 100%;
+    grid-template-columns: repeat(var(--segment-count), auto);
+  }
+  .activity-detail-grid .activity-tabs {
+    display: none;
+  }
+  .activity-detail-picker {
+    display: block;
+  }
   .activity-row {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .activity-search {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.75rem), 1fr));
   }
   .activity-date {
     display: none;
   }
   .activity-row > .activity-inline-actions {
     grid-column: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
   .activity-control-row > :not(button, .activity-inline-actions) {
     flex-basis: 10rem;
+  }
+  .activity-calendar-nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    inline-size: 100%;
+    --neoverse-button-height-sm: var(--neoverse-space-10);
+    --neoverse-button-padding-inline-sm: var(--neoverse-space-1);
+  }
+  .activity-calendar-nav button {
+    block-size: auto;
+    text-wrap: balance;
   }
   .activity-calendar-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -443,5 +478,11 @@ form.activity-stack:has(> .activity-section) {
   .pulse-attendance td {
     padding-block: var(--neoverse-space-1);
     border: none;
+  }
+}
+
+@media (max-width: 32rem) {
+  .activity-search {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.25rem), 1fr));
   }
 }

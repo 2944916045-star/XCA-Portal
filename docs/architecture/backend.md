@@ -118,19 +118,19 @@ Compose 固定镜像版本和摘要，数据库使用独立持久卷，两个服
 
 `migrations/` 使用 `golang-migrate` 的 PostgreSQL 驱动，迁移版本和中断状态保存在数据库中。发布步骤在新进程接收流量前运行 `go run ./cmd/migrate up`，API 进程不会自动执行迁移。并发迁移依赖数据库锁。迁移失败后检查备份、数据库结构和版本状态，再由受控管理员修复；不能用强制重置版本掩盖中断。失败输出在固定提示后附带底层原因，例如 `no migration found for version 3` 表示数据库记录的版本已不存在于 `migrations/`；连接串与密码在输出前被替换，不打印凭据。
 
-v12 升级前须核对旧角色管理员分配与有效全局管理员。`go run ./cmd/migrate down --confirm` 只回退一个版本，可能删除当前迁移中的数据表。v9 回退条件见 [OIDC 运维](oidc-operations.md)。v11、v12 的历史邀请与授权限制见 [邀请预设升级检查](backend-deployment.md#邀请预设升级检查)。v13 同时调整签到换码间隔、学籍资料与验证码用途，见[升级和回退限制](backend-deployment.md#个人资料升级检查)。生产数据恢复依赖事先验证的备份，不依赖破坏性回退。
+v12 升级前须核对旧角色管理员分配与有效全局管理员。`go run ./cmd/migrate down --confirm` 只回退一个版本，可能删除当前迁移中的数据表。v9 回退条件见 [OIDC 运维](oidc-operations.md)。v11、v12 的历史邀请与授权限制见 [邀请预设升级检查](backend-deployment.md#邀请预设升级检查)。v13 同时调整签到换码间隔、学籍资料与验证码用途，见[升级和回退限制](backend-deployment.md#个人资料升级检查)。v14、v15 的多分类和节点删除审计限制见[活动升级检查](activities.md#运维与回退交接)。生产数据恢复依赖事先验证的备份，不依赖破坏性回退。
 
 邀请命令读取同一份进程环境。CLI 创建的邀请仅激活普通门户账户，不能预先审批成员资格。`xcactl revoke` 不能撤销任何带角色的邀请，须由全局管理员在 Web 撤销。生产环境的所有操作额外要求 `--allow-production`，数据库访问权限和命令执行环境由部署方控制。
 
 `xcactl rbac bootstrap` 与 `xcactl rbac recover` 在一次事务内处理成员资格和三项授权。适用条件与正式环境命令见 [正式环境操作手册](../../deploy/RUNBOOK-D4.2.md)。以下为非生产环境邀请示例：
 
 ```sh
-go run ./cmd/xcactl create --email member@example.invalid --login member-name --display-name Member --ttl 168h --operator shift-a --reason "Approved application"
+go run ./cmd/xcactl create --email member@example.invalid --ttl 168h --operator shift-a --reason "Approved application"
 go run ./cmd/xcactl show --id INVITATION_ID
 go run ./cmd/xcactl revoke --id INVITATION_ID --operator shift-a --reason "Application withdrawn"
 ```
 
-邀请默认有效 7 天，可指定 `1us` 至 `8760h` 的有效期。邮箱去除首尾空白并转换为小写，登录名限制为小写字母、数字、连字符和下划线，首字符必须为字母或数字，`guest` 等系统名称被保留。显示名不能包含控制字符。CLI 创建和撤销需要可追溯的运维标识与业务原因。邀请凭据由安全随机数生成，数据库只保存 SHA-256 摘要。CLI 创建成功后仅在标准输出显示一次，不得记录输出或写入命令历史。[Web 邀请管理](admin.md#邀请和激活)使用同一服务，只在创建响应中返回一次凭据。
+邀请默认有效 7 天，可指定 `1us` 至 `8760h` 的有效期。邮箱去除首尾空白并转换为小写。`--login` 和 `--display-name` 均选填，分别默认为随机用户名和对应的用户名，不填写真实姓名。用户名限制为小写字母、数字、连字符和下划线，首字符必须为字母或数字，`guest` 等系统名称被保留。公开展示名不能包含控制字符。CLI 创建和撤销需要可追溯的运维标识与业务原因。邀请凭据由安全随机数生成，数据库只保存 SHA-256 摘要。CLI 创建成功后仅在标准输出显示一次，不得记录输出或写入命令历史。[Web 邀请管理](admin.md#邀请和激活)使用同一服务，只在创建响应中返回一次凭据。
 
 账户的邮箱与登录名分别唯一，有效邀请的邮箱与登录名分别由部分唯一索引保护。过期邀请的占位在新邀请创建时释放，撤销不改变已激活账户。
 
@@ -138,7 +138,7 @@ go run ./cmd/xcactl revoke --id INVITATION_ID --operator shift-a --reason "Appli
 
 同一账户允许在不同设备建立独立会话。OTP 和 Passkey 登录入口收到有效会话时返回 `409 already_authenticated`，不生成登录流程或替换会话。切换账户须明确注销，浏览器在会话未确认时不发起登录。每次登录生成独立随机凭证。数据库保存会话凭证的 SHA-256 摘要，不保存原文。邮件 OTP 登录与邀请激活签发会话时，在同一事务写入 `otp_verified_at`；迁移前的会话保留空值，不补写认证时间。浏览器查询每次验证会话是否有效，最近使用时间最多每分钟更新一次，不延长会话或 OTP 认证时间。停用账户使全部会话不能通过校验。门户注销撤销当前会话与关联的提供方会话，不影响其他设备；应用本地会话由各应用处理[后通道退出通知](oidc.md)后撤销。
 
-会话读取、OTP 验证及 Passkey 登录成功均返回同一身份结构。`identity.user_id` 是该账户的 UUID，`user` 与 `label` 用于展示，不用作资源归属依据。游客的 `identity` 为 `null`。前端与 Go 应配套升级；缺少 UUID 的旧响应不能作为已验证身份。
+会话读取、OTP 验证及 Passkey 登录成功均返回同一身份结构。`identity.user_id` 是该账户的 UUID，`user` 与 `label` 用于展示，不用作资源归属依据。需要[首次填写成员档案](accounts.md#首次填写成员档案)时返回 `profile_setup_required: true`，不返回真实姓名或学籍。游客的 `identity` 为 `null`。前端与 Go 应配套升级；缺少 UUID 的旧响应不能作为已验证身份。
 
 `GET /api/v1/auth/session` 在访问 PostgreSQL 前独立限流，不占用邮件 OTP 或 Passkey 的额度。每来源每秒 6 次，允许短时 24 次；每进程每秒 150 次，允许短时 300 次。IPv4 按地址、IPv6 按 `/64` 计；仅使用可信代理传递的来源，不能确认时回退至连接地址。计数留在进程内且来源表有上限，不对数据库写入限流记录。超限返回 `429 rate_limited`、`Retry-After` 与 `Cache-Control: no-store`。多实例不共享此额度，部署时仍需在入口配置整体防护并核对真实客户端地址传递。
 
@@ -215,7 +215,7 @@ Passkey 登录经既有 `AuthClient` 的 Web Locks、操作标识、状态通知
 
 ## 创意大厅
 
-创意大厅复用门户 Go 进程、会话和 PostgreSQL 连接池。迁移 `000014` 在同一数据库创建 `gallery` 模式，用户标识引用 `public.users.id`。投稿署名只用于展示。登录不会自动授予投稿或审核权限，操作人员需[单独授权](backend-deployment.md#创意大厅授权)。
+创意大厅复用门户 Go 进程、会话和 PostgreSQL 连接池。迁移 `000018` 在同一数据库创建 `gallery` 模式，用户标识引用 `public.users.id`。投稿署名只用于展示。登录不会自动授予投稿或审核权限，操作人员需[单独授权](backend-deployment.md#创意大厅授权)。
 
 | 路径 | 读取 | 写入 |
 | --- | --- | --- |
@@ -233,7 +233,7 @@ Passkey 登录经既有 `AuthClient` 的 Web Locks、操作标识、状态通知
 
 `OTP_DAILY_REQUEST_BUDGET` 每 UTC 日限制获准申请数，默认 3000，不区分账户或邀请码是否有效。`OTP_DAILY_MAIL_BUDGET` 和 `OTP_MONTHLY_MAIL_BUDGET` 分别限制每 UTC 日、每 UTC 月的投递预占，默认 100 和 3000。只有符合投递条件的后台任务会原子预占两个窗口；SMTP 失败不返还预占额度，以覆盖服务商已接受但确认丢失的情况。邮件预算用尽不改变公开 `202`、冷却窗口或任务占用时长。日志分别记录申请和投递预占用量，任一窗口达到 80% 发出警告。配置值是本服务的上限，不是邮件服务商的实时用量。
 
-真实和不可验证流程均先通过相同限流并创建不可预测的流程标识。验证码摘要使用绑定流程标识和密钥版本的 HMAC。登录与邀请激活、OIDC 重新认证、[个人资料变更](accounts.md#接口与数据边界)的验证码按用途隔离，重发不会使其他用途的验证码失效。不可验证流程不发送邮件，也不能成功验证。来源地址的代理信任依据见 [配置](#配置)。
+真实和不可验证流程均先通过相同限流并创建不可预测的流程标识。验证码摘要使用绑定流程标识和密钥版本的 HMAC。登录与邀请激活、OIDC 重新认证、[更换登录邮箱](accounts.md#接口与数据边界)的验证码按用途隔离，重发不会使其他用途的验证码失效。不可验证流程不发送邮件，也不能成功验证。来源地址的代理信任依据见 [配置](#配置)。
 
 邮件由进程内有界容量限制并在事务提交后异步发送。独立的 `SMTP_TIMEOUT` 覆盖从解析主机到邮件获服务商接受的过程，默认 `15s`，允许 `1s` 至 `60s` 的整数秒。数据库确认使用独立的 `DEPENDENCY_TIMEOUT`，HTTP 时限不受影响。真实和不可验证流程占用相同的容量窗口，时长为 SMTP 超时加投递额度预占与数据库确认各自的依赖超时，服务关闭时提前取消。这降低了通过后续容量状态区分流程的风险。
 

@@ -34,15 +34,19 @@ func WriteDecodeError(w http.ResponseWriter, err error) {
 }
 
 type publicIdentity struct {
-	UserID string `json:"user_id"`
-	User   string `json:"user"`
-	Label  string `json:"label"`
+	UserID               string `json:"user_id"`
+	User                 string `json:"user"`
+	Label                string `json:"label"`
+	ProfileSetupRequired bool   `json:"profile_setup_required,omitempty"`
 }
 
 func WriteIdentity(w http.ResponseWriter, id *auth.Identity) {
 	var identity *publicIdentity
 	if id != nil {
-		identity = &publicIdentity{UserID: id.UserID, User: id.LoginName, Label: id.DisplayName}
+		identity = &publicIdentity{
+			UserID: id.UserID, User: id.LoginName, Label: id.DisplayName,
+			ProfileSetupRequired: id.ProfileSetupRequired,
+		}
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(struct {

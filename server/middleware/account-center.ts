@@ -9,6 +9,7 @@ export default defineEventHandler((event) => {
     !interaction &&
     !privateActivity &&
     path !== "/account" &&
+    path !== "/account/setup" &&
     path !== "/admin" &&
     !path?.startsWith("/admin/")
   ) {

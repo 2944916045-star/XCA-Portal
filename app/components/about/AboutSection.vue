@@ -253,7 +253,6 @@ watch(
     :data-about-locale="page?.locale"
     :data-about-enter="clientEntry || undefined"
     :data-about-from-skeleton="enteredWithSkeleton || undefined"
-    data-neoverse-glass-occlusion="surfaces"
   >
     <AboutBackdrop />
     <ContextMenuHost :menu="menu" />
@@ -262,6 +261,7 @@ watch(
         as="div"
         surface="auto"
         class="about-rail__panel"
+        data-neoverse-glass-edge-pass="css"
         :aria-hidden="busy || undefined"
         :inert="busy || undefined"
       >
@@ -290,6 +290,7 @@ watch(
               as="div"
               surface="auto"
               class="about-card__banner"
+              data-neoverse-glass-edge-pass="css"
               data-about-depth="foreground"
             >
               <div v-if="page && !busy" ref="banner" class="about-card__banner-media">

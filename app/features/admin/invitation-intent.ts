@@ -1,4 +1,5 @@
 import type { components } from "../../../backend/api/openapi.generated";
+import { normalizedLogin } from "../../utils/login";
 import { isUUID } from "../../utils/uuid";
 import { validAdminReason } from "../authorization/reason";
 import {
@@ -29,7 +30,7 @@ export interface InvitationDraft extends RecipientDraft {
 type Creation = Readonly<{
   kind: "create";
   actor: string;
-  target: Readonly<Schema["InvitationCreateTarget"] & InvitationPreset>;
+  target: Readonly<Required<Schema["InvitationCreateTarget"]>>;
   duration: string;
   unit: LifetimeUnit;
 }>;
@@ -38,7 +39,7 @@ type Batch = Readonly<{
   actor: string;
   target: Readonly<
     Omit<Schema["InvitationBatchTarget"], "recipients"> & {
-      recipients: (Schema["InvitationRecipient"] & InvitationPreset)[];
+      recipients: Readonly<Required<Schema["InvitationRecipient"]>>[];
     }
   >;
   duration: string;
@@ -69,16 +70,6 @@ export function invitationScope(intent: InvitationIntent) {
   return role_preset === "full_admin" ? "full" : role_preset === "none" ? "none" : "managed";
 }
 
-const reserved = [
-  "guest",
-  "anonymous",
-  "admin",
-  "administrator",
-  "root",
-  "system",
-  "support",
-  "null",
-];
 const factors = {
   hours: 3600000000,
   days: 86400000000,
@@ -110,15 +101,16 @@ function validEmail(email: string) {
   );
 }
 
+// Empty names are valid until review; undefined marks an invalid field.
+// 名称留空时在核对邀请时补齐，undefined 表示输入不合法。
 function recipientFields(draft: RecipientDraft) {
   const email = draft.email.trim().toLowerCase();
-  const login = draft.login.trim().toLowerCase();
+  const login = draft.login.trim();
   const display = draft.display.trim();
   return {
     email: validEmail(email) ? email : undefined,
-    login:
-      /^[a-z0-9][a-z0-9_-]{0,127}$/.test(login) && !reserved.includes(login) ? login : undefined,
-    display: /^[^\p{Cc}\p{Cf}\p{Cs}]{1,128}$/u.test(display) ? display : undefined,
+    login: login && normalizedLogin(login),
+    display: /^[^\p{Cc}\p{Cf}\p{Cs}]{0,128}$/u.test(display) ? display : undefined,
   };
 }
 
@@ -157,11 +149,13 @@ function checkIdentity(
   if (!email) issues.push({ line, problem: "email" });
   else if (emails.has(email)) issues.push({ line, problem: "duplicateEmail" });
   else emails.add(email);
-  if (!login) issues.push({ line, problem: "login" });
-  else if (logins.has(login)) issues.push({ line, problem: "duplicateLogin" });
-  else logins.add(login);
-  if (!display) issues.push({ line, problem: "display" });
-  if (email && login && display && issues.at(-1)?.line !== line)
+  if (login === undefined) issues.push({ line, problem: "login" });
+  else if (login) {
+    if (logins.has(login)) issues.push({ line, problem: "duplicateLogin" });
+    else logins.add(login);
+  }
+  if (display === undefined) issues.push({ line, problem: "display" });
+  if (email && login !== undefined && display !== undefined && issues.at(-1)?.line !== line)
     return { email, login_name: login, display_name: display };
 }
 
@@ -187,7 +181,7 @@ export function parseRecipients(source: Source, defaults = portalPreset()) {
     let input: RecipientDraft;
     if (typeof raw === "string") {
       const parts = raw.split(raw.includes("\t") ? "\t" : /[,，]/);
-      if (parts.length !== 3) {
+      if (parts.length > 3) {
         issues.push({ line, problem: "columns" });
         continue;
       }
@@ -204,6 +198,22 @@ export function parseRecipients(source: Source, defaults = portalPreset()) {
   return { count, rows, issues, inputs, valid: count > 0 && rows.length === count };
 }
 
+function initialLogin() {
+  const id = crypto.randomUUID();
+  return `user-${id.slice(0, 8)}${id.slice(-8)}`;
+}
+
+function captureRecipient(email: string, login: string, display: string, preset: InvitationPreset) {
+  const login_name = login || initialLogin();
+  return {
+    email,
+    login_name,
+    display_name: display || login_name,
+    ...capturePreset(preset),
+    request_id: crypto.randomUUID(),
+  };
+}
+
 export function captureBatch(
   actor: string,
   draft: InvitationDraft,
@@ -213,13 +223,7 @@ export function captureBatch(
   const { rows, valid } = parseRecipients(source, draft.preset);
   if (!isUUID(actor) || !valid || !ttl || !reason || !preset) return;
   const recipients = rows.map(({ email, login_name, display_name, preset }) =>
-    Object.freeze({
-      email,
-      login_name,
-      display_name,
-      ...capturePreset(preset),
-      request_id: crypto.randomUUID(),
-    }),
+    Object.freeze(captureRecipient(email, login_name, display_name, preset)),
   );
   Object.freeze(recipients);
   return Object.freeze({
@@ -234,15 +238,12 @@ export function captureBatch(
 
 export function captureCreation(actor: string, draft: InvitationDraft): Creation | undefined {
   const { email, login, display, ttl, reason, preset } = invitationFields(draft);
-  if (!isUUID(actor) || !email || !login || !display || !ttl || !reason || !preset) return;
+  if (!isUUID(actor) || !email || login === undefined || display === undefined) return;
+  if (!ttl || !reason || !preset) return;
   const target = Object.freeze({
-    email,
-    login_name: login,
-    display_name: display,
-    ...capturePreset(draft.preset),
+    ...captureRecipient(email, login, display, draft.preset),
     ttl_us: ttl.us,
     reason,
-    request_id: crypto.randomUUID(),
   });
   return Object.freeze({
     kind: "create",

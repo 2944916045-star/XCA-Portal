@@ -50,6 +50,29 @@ func (f adminFixture) postInvitation(t *testing.T, draft string) az.InvitationCr
 	return result
 }
 
+func TestInvitationHTTPEmailOnlyProof(t *testing.T) {
+	f := adminSetup(t)
+	const draft = `{"email":"private@example.invalid","ttl_us":3600000000,"request_id":"` + inviteRequestID + `","reason":"New participant","account_type":"member"}`
+	for _, invalid := range []string{`"real_name":"Private"`, `"login_name":null`, `"display_name":null`,
+		`"login_name":"one","login_name":"two"`, `"display_name":42`, `"login_name":"guest"`} {
+		options := `{"method":"email_otp","target":` + withPreset(draft, invalid) + `}`
+		f.request(t, f.manager, f.managerID, "POST", inviteOptions, options, adminOrigin, 400)
+	}
+	proof := f.inviteProof(t, draft)
+	for _, changed := range []string{`"login_name":"replacement"`, `"display_name":"Replacement"`} {
+		body := f.request(t, f.manager, f.managerID, "POST", invitePath, inviteWrite(withPreset(draft, changed), proof), adminOrigin, 400)
+		if !strings.Contains(body, "invalid_or_expired_step_up") {
+			t.Fatal("an unapproved name did not invalidate the proof")
+		}
+	}
+	body := f.request(t, f.manager, f.managerID, "POST", invitePath, inviteWrite(draft, proof), adminOrigin, 201)
+	var created az.InvitationCreated
+	if json.Unmarshal([]byte(body), &created) != nil || created.Invitation.AccountType != invitation.Member ||
+		!strings.HasPrefix(created.Invitation.LoginName, "user-") || strings.Contains(body, `"display_name"`) || strings.Contains(body, `"real_name"`) {
+		t.Fatal("email-only invitation lost the preset, initial login or directory privacy")
+	}
+}
+
 func TestInvitationHTTPPrivacyRecoveryAndAuditIsolation(t *testing.T) {
 	f := adminSetup(t)
 	created := f.postInvitation(t, inviteDraft)

@@ -22,6 +22,7 @@ const selectedPath = computed(() => {
     : route.path;
   if (path === SITE.routes.vibeSubmit) return SITE.routes.vibe;
   if (path.startsWith(`${SITE.routes.activities}/`)) return SITE.routes.activities;
+  if (path.startsWith(`${ACCOUNT_ROUTE}/`)) return ACCOUNT_ROUTE;
   return path === "/admin" || path.startsWith("/admin/") ? ACCOUNT_ROUTE : path;
 });
 const menu = useNavigationMenu();

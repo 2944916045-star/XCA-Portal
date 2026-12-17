@@ -126,7 +126,7 @@ func TestActivityHTTPAPIOriginNoStoreAndProjectionIsolation(t *testing.T) {
 		"slug":                 "http-pulse-demo",
 		"title":                "HTTP Pulse Demo",
 		"summary":              "End-to-end HTTP security check",
-		"category":             "workshop",
+		"categories":           []string{"workshop", "tech_talk"},
 		"format":               "offline",
 		"location":             "Lab 101",
 		"starts_at":            now.Add(time.Hour).Format(time.RFC3339),
@@ -220,7 +220,8 @@ func TestActivityHTTPAPIOriginNoStoreAndProjectionIsolation(t *testing.T) {
 	display := doReq(http.MethodGet, "/api/v1/activities/"+detail.ID+"/pulse/display", "", "", nil, map[string]string{
 		"X-XCA-Pulse-Display": tokResp.DisplayToken,
 	})
-	if display.Code != http.StatusOK || strings.Contains(display.Body.String(), "http-member") || strings.Contains(display.Body.String(), "@example.invalid") {
+	if display.Code != http.StatusOK || !strings.Contains(display.Body.String(), `"categories":["workshop","tech_talk"]`) ||
+		strings.Contains(display.Body.String(), "http-member") || strings.Contains(display.Body.String(), "@example.invalid") {
 		t.Fatalf("projection display failed or leaked PII: %d %s", display.Code, display.Body.String())
 	}
 	var projection struct {

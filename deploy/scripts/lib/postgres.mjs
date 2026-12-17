@@ -1,86 +1,55 @@
 import { spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
-import { parseEnvFile, parsePostgresURL, redactSecrets, restrictPermissions } from "./env.mjs";
-
-function assertSafeIdentifier(value, label) {
-  if (!/^[a-z][a-z0-9_]{0,62}$/.test(value)) {
-    throw new Error(`Unsafe PostgreSQL identifier for ${label}: ${value}`);
-  }
-}
+  adminExec,
+  assertSafeIdentifier,
+  discover,
+  postgresAdmin,
+  runArchive,
+  verifyArchive,
+} from "./database.mjs";
+import {
+  buildSanitizedDockerEnv,
+  parseEnvFile,
+  parsePostgresURL,
+  redactSecrets,
+  restrictPermissions,
+} from "./env.mjs";
 
 function escapeSqlLiteral(value) {
   return value.replaceAll("'", "''");
 }
 
-function postgresAdmin(options) {
-  const adminUser = options.adminUser ?? "postgres";
-  const adminDatabase = options.adminDatabase ?? "postgres";
-  assertSafeIdentifier(adminUser, "database admin role");
-  assertSafeIdentifier(adminDatabase, "management database");
-  return {
-    container: options.container ?? "postgresql_18_xca-postgresql_18_xca-1",
-    osUser: options.osUser ?? "postgres",
-    adminUser,
-    adminDatabase,
-  };
+// Provisioning can precede the database's attachment to the application network.
+// 初始化时数据库可能尚未接入应用网络。
+function manualAdmin(options, env) {
+  let container = options.container || env.DEPLOY_PG_CONTAINER;
+  if (!container) {
+    const { host } = parsePostgresURL(env.API_DATABASE_URL, "API_DATABASE_URL");
+    container = discover({ options, env, run: (_, args) => runDockerExec(args).trim() }, host);
+  }
+  return postgresAdmin({
+    ...options,
+    container,
+    adminUser: options.adminUser || env.DEPLOY_PG_ADMIN_USER || undefined,
+    osUser: options.osUser || env.DEPLOY_PG_OS_USER || undefined,
+  });
 }
 
-function adminExec(admin, command, { input = false, database = admin.adminDatabase } = {}) {
-  const args = ["exec", "-u", admin.osUser];
-  if (input) args.push("-i");
-  args.push(admin.container, command);
-  if (command === "psql") args.push("-X");
-  if (database !== null) args.push("-U", admin.adminUser, "-d", database);
-  return args;
-}
-
-function runDockerExec(args, input = undefined, binaryStdout = false, secrets = []) {
+function runDockerExec(args, input = undefined, secrets = []) {
   const res = spawnSync("docker", args, {
     input,
-    encoding: binaryStdout ? undefined : "utf8",
+    env: buildSanitizedDockerEnv(),
+    encoding: "utf8",
     windowsHide: true,
-    maxBuffer: 64 * 1024 * 1024,
   });
   if (res.error || res.status !== 0) {
-    const rawErr = (binaryStdout ? res.stderr?.toString("utf8") : res.stderr) || res.error?.message;
-    throw new Error(`docker ${args[0]} failed: ${redactSecrets(rawErr, secrets)}`);
+    throw new Error(
+      `docker ${args[0]} failed: ${redactSecrets(res.stderr || res.error?.message, secrets)}`,
+    );
   }
   return res.stdout;
-}
-
-function writeBinarySecretAtomic(outPath, buffer) {
-  const absPath = resolve(outPath);
-  const parent = dirname(absPath);
-  const created = !existsSync(parent);
-  mkdirSync(parent, { recursive: true });
-  if (created) restrictPermissions(parent, 0o700);
-  const tmpPath = join(
-    parent,
-    `.${basename(absPath)}.tmp-${process.pid}-${randomBytes(6).toString("hex")}`,
-  );
-  try {
-    writeFileSync(tmpPath, buffer, { mode: 0o600 });
-    restrictPermissions(tmpPath, 0o600);
-    renameSync(tmpPath, absPath);
-    restrictPermissions(absPath, 0o600);
-  } catch (error) {
-    try {
-      if (existsSync(tmpPath)) unlinkSync(tmpPath);
-    } catch {
-      // Best-effort temp cleanup.
-    }
-    throw error;
-  }
 }
 
 // Inspects the IPv4 subnet assigned to a Docker network for tight pg_hba.conf scoping.
@@ -156,6 +125,11 @@ BEGIN
   IF to_regclass('public.audit_events') IS NOT NULL THEN
     REVOKE ALL ON TABLE public.audit_events FROM PUBLIC, "${appRole}";
     GRANT SELECT ON TABLE public.audit_events TO "${appRole}";
+  END IF;
+  IF to_regclass('public.activity_categories') IS NOT NULL THEN
+    REVOKE ALL ON TABLE public.activity_categories FROM PUBLIC, "${appRole}";
+    GRANT SELECT, INSERT (name_zh, name_en), UPDATE (name_zh, name_en)
+      ON TABLE public.activity_categories TO "${appRole}";
   END IF;
   IF to_regclass('public.activity_audit_events') IS NOT NULL THEN
     REVOKE ALL ON TABLE public.activity_audit_events FROM PUBLIC, "${appRole}";
@@ -297,7 +271,7 @@ function assertAppDatabase(admin, migrator, app) {
 // 在既有 PostgreSQL 容器上幂等初始化独立数据库及分离的迁移/运行角色，不破坏既有数据库。
 export function initPostgresDatabase(deployDir, envFiles, options) {
   const { merged, migrator, app } = loadDatabaseRoles(envFiles);
-  const admin = postgresAdmin(options);
+  const admin = manualAdmin(options, merged);
   assertAppDatabase(admin, migrator, app);
   if (options.writeHba && existsSync(resolve(options.writeHba))) {
     throw new Error("Refusing to overwrite an existing HBA file; choose a fresh candidate path");
@@ -328,17 +302,12 @@ export function initPostgresDatabase(deployDir, envFiles, options) {
     (placeholder) => replacements[placeholder],
   );
 
-  runDockerExec(
-    [...adminExec(admin, "psql", { input: true }), "-v", "ON_ERROR_STOP=1"],
-    sql,
-    false,
-    [
-      migrator.password,
-      app.password,
-      escapeSqlLiteral(migrator.password),
-      escapeSqlLiteral(app.password),
-    ],
-  );
+  runDockerExec([...adminExec(admin, "psql", { input: true }), "-v", "ON_ERROR_STOP=1"], sql, [
+    migrator.password,
+    app.password,
+    escapeSqlLiteral(migrator.password),
+    escapeSqlLiteral(app.password),
+  ]);
 
   if (options.writeHba) {
     if (!subnet) throw new Error(`Unable to determine subnet for Docker network ${network}`);
@@ -364,114 +333,44 @@ export function initPostgresDatabase(deployDir, envFiles, options) {
   );
 }
 
-// Creates a verified custom-format logical dump with 0600 permissions and SHA-256 sidecar.
-// 生成经过 pg_restore --list 完整性校验的逻辑备份（0600 权限）与 SHA-256 校验文件。
-export function backupDatabase(envFiles, options) {
-  const merged = {};
-  for (const file of envFiles) Object.assign(merged, parseEnvFile(file));
-  const target = parsePostgresURL(
-    merged.MIGRATE_DATABASE_URL || merged.API_DATABASE_URL,
-    "DATABASE_URL",
-    true,
-  );
-  const admin = postgresAdmin(options);
-  const outPath = resolve(options.out);
-
-  const dump = runDockerExec(
-    [
-      ...adminExec(admin, "pg_dump", { database: target.dbName }),
-      "-Fc",
-      "--no-owner",
-      "--no-privileges",
-    ],
-    undefined,
-    true,
-    [target.password],
-  );
-  if (!dump || dump.length === 0) {
-    throw new Error(`pg_dump produced an empty archive for ${target.dbName}`);
-  }
-  const toc = runDockerExec(
-    [...adminExec(admin, "pg_restore", { input: true, database: null }), "--list"],
-    dump,
-  );
-  const entries = toc
-    .split(/\r?\n/)
-    .filter((line) => line.trim() && !line.trim().startsWith(";")).length;
-  if (entries === 0) {
-    throw new Error(`Backup archive integrity verification failed: empty TOC for ${target.dbName}`);
-  }
-
-  writeBinarySecretAtomic(outPath, dump);
-  const sha256 = createHash("sha256").update(dump).digest("hex");
-  writeBinarySecretAtomic(
-    `${outPath}.sha256`,
-    Buffer.from(`${sha256}  ${basename(outPath)}\n`, "utf8"),
-  );
-  console.log(
-    `Backup verified (${entries} TOC entries) and written to ${outPath} (${dump.length} bytes, sha256=${sha256})`,
-  );
-}
-
 // Verifies archive integrity and checksum before restoring, then reconciles ownership and least-privilege grants.
 // 恢复前先验证校验和与归档完整性，恢复后立即修复对象属主、默认权限与业务角色最小权限。
 export function restoreDatabase(envFiles, options) {
   if (!options.confirm) {
     throw new Error("Database restore is destructive; pass --confirm to proceed");
   }
-  const { migrator, app } = loadDatabaseRoles(envFiles);
-  const admin = postgresAdmin(options);
+  const { merged, migrator, app } = loadDatabaseRoles(envFiles);
+  const admin = manualAdmin(options, merged);
   assertAppDatabase(admin, migrator, app);
   const inPath = resolve(options.in);
   if (!existsSync(inPath)) throw new Error(`Backup dump file not found: ${inPath}`);
 
-  const dumpBytes = readFileSync(inPath);
-  const actualSha = createHash("sha256").update(dumpBytes).digest("hex");
   const expectedSha =
     options.sha256 ||
     (existsSync(`${inPath}.sha256`)
       ? readFileSync(`${inPath}.sha256`, "utf8").trim().split(/\s+/)[0]
       : "");
-  if (expectedSha && actualSha !== expectedSha.toLowerCase()) {
-    throw new Error(
-      `Backup checksum mismatch for ${inPath}: expected ${expectedSha}, got ${actualSha}`,
+  const target = { input: true, database: migrator.dbName, port: migrator.port };
+  verifyArchive(admin, inPath, runArchive, expectedSha, (fd) => {
+    runArchive(
+      [
+        ...adminExec(admin, "pg_restore", target),
+        "--clean",
+        "--if-exists",
+        "--no-owner",
+        "--no-privileges",
+        "--exit-on-error",
+      ],
+      fd,
+      null,
     );
-  }
-
-  // Verify dump archive integrity before touching the live database.
-  const toc = runDockerExec(
-    [...adminExec(admin, "pg_restore", { input: true, database: null }), "--list"],
-    dumpBytes,
-  );
-  if (!toc.split(/\r?\n/).some((line) => line.trim() && !line.trim().startsWith(";"))) {
-    throw new Error(`Backup archive ${inPath} contains no restorable TOC entries`);
-  }
-
-  runDockerExec(
-    [
-      ...adminExec(admin, "pg_restore", { input: true, database: migrator.dbName }),
-      "--clean",
-      "--if-exists",
-      "--no-owner",
-      "--no-privileges",
-      "--exit-on-error",
-    ],
-    dumpBytes,
-    false,
-    [migrator.password, app.password],
-  );
+  });
 
   const postSql = buildPostRestorePrivilegeSql(migrator.dbName, migrator.role, app.role);
-  runDockerExec(
-    [
-      ...adminExec(admin, "psql", { input: true, database: migrator.dbName }),
-      "-v",
-      "ON_ERROR_STOP=1",
-    ],
-    postSql,
-    false,
-    [migrator.password, app.password],
-  );
+  runDockerExec([...adminExec(admin, "psql", target), "-v", "ON_ERROR_STOP=1"], postSql, [
+    migrator.password,
+    app.password,
+  ]);
   console.log(
     `Restored ${inPath} into ${migrator.dbName} on ${admin.container} and reconciled ownership (${migrator.role}) and least-privilege grants (${app.role})`,
   );

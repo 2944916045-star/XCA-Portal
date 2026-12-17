@@ -1,3 +1,25 @@
+/* The preview notice stays mounted for its exit, uses the standard exit duration and trades
+   the scale pop for a soft rise on phones so a full-width surface never snaps into place.
+   预览公告保持挂载以播完出场，采用标准出场时长；手机端以柔和上浮替代缩放弹出，
+   避免整宽面板突然弹入。 */
+@media (prefers-reduced-motion: no-preference) {
+  .ui-overlay-portal:has(> .site-preview-notice) {
+    --neoverse-motion-enter-duration: var(--neoverse-motion-duration-standard);
+    --neoverse-motion-exit-duration: var(--neoverse-motion-duration-standard);
+    --neoverse-motion-exit-easing: var(--neoverse-motion-easing-standard);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (max-width: 38rem) {
+  .ui-overlay-portal:has(> .site-preview-notice) {
+    --neoverse-motion-enter-duration: calc(var(--neoverse-motion-duration-standard) * 1.25);
+  }
+  .site-preview-notice {
+    --neoverse-motion-from-scale: 1;
+    --neoverse-motion-from-translate: 0 var(--neoverse-motion-distance-near);
+  }
+}
+
 /* Keep the scrollport outside the shadows and focus rings, but clear of the fixed header/footer.
    滚动区给投影和焦点环留出空间，不与固定标题和操作区重叠。 */
 .ui-dialog__body {
@@ -24,6 +46,17 @@
     -webkit-mask-image: var(--dialog-edge);
     mask-image: var(--dialog-edge);
   }
+}
+
+/* Keep one glass layer on the header tray and none on standalone segmented controls.
+   分段控件下方面板重绘时避免 Chromium 留下横纹，页头偏好设置仅保留外层玻璃。 */
+.site-segmented-control {
+  --neoverse-material-filter: none;
+  --neoverse-material-background: var(--neoverse-material-background-fallback);
+}
+.site-segmented-control,
+.site-preference-group {
+  --neoverse-control-segmented-active-filter: none;
 }
 
 /* Neoverse Playground, styles/chrome.css: Chromium can retain strips of old backdrop tiles

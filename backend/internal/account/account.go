@@ -16,6 +16,7 @@ var (
 	ErrUnauthenticated        = errors.New("authentication_required")
 	ErrInvalidProfile         = errors.New("invalid_profile")
 	ErrProfileVersionConflict = errors.New("profile_version_conflict")
+	ErrLoginNameUnavailable   = errors.New("login_name_unavailable")
 	ErrUnavailable            = auth.ErrUnavailable
 )
 
@@ -32,14 +33,14 @@ func NewWithProfileCodes(pool *pgxpool.Pool, codes ProfileCodes) *Service {
 
 type Account struct {
 	ID                   string    `json:"id"`
-	LoginName            string    `json:"login_name"`
 	Status               string    `json:"status"`
 	AuthenticationMethod string    `json:"authentication_method"`
 	CreatedAt            time.Time `json:"created_at"`
 }
 
 type Profile struct {
-	DisplayName string    `json:"display_name"`
+	LoginName   string    `json:"login_name"`
+	RealName    string    `json:"real_name"`
 	Bio         string    `json:"bio"`
 	AvatarStyle string    `json:"avatar_style"`
 	College     string    `json:"college"`
@@ -51,7 +52,8 @@ type Profile struct {
 }
 
 type ProfileUpdate struct {
-	DisplayName string  `json:"display_name"`
+	LoginName   string  `json:"login_name"`
+	RealName    string  `json:"real_name"`
 	Bio         string  `json:"bio"`
 	AvatarStyle string  `json:"avatar_style"`
 	College     string  `json:"college"`
@@ -83,7 +85,7 @@ type Me struct {
 	Membership *Membership `json:"membership"`
 }
 
-const profileFieldsSQL = `u.display_name, COALESCE(p.bio, ''), COALESCE(p.avatar_style, 'default'),
+const profileFieldsSQL = `u.login_name, COALESCE(p.real_name, ''), COALESCE(p.bio, ''), COALESCE(p.avatar_style, 'default'),
 	COALESCE(p.college, ''), COALESCE(p.major, ''), COALESCE(p.class_name, ''), u.email,
 	COALESCE(p.updated_at, u.updated_at), COALESCE(p.version, 1)`
 const membershipFieldsSQL = `CASE WHEN m.user_id IS NOT NULL THEN jsonb_build_object(
@@ -122,12 +124,11 @@ func (s *Service) Me(ctx context.Context, token string) (Me, error) {
 		return result, err
 	}
 	var membership []byte
-	a, p := &result.Account, &result.Profile
-	err = s.pool.QueryRow(ctx, `SELECT u.id::text, u.login_name, u.status,
-		COALESCE(s.authentication_method, 'unknown'), u.created_at, `+profileFieldsSQL+`, `+membershipFieldsSQL+
+	a := &result.Account
+	err = result.Profile.scan(s.pool.QueryRow(ctx, `SELECT `+profileFieldsSQL+`, u.id::text, u.status,
+		COALESCE(s.authentication_method, 'unknown'), u.created_at, `+membershipFieldsSQL+
 		session.PrincipalSourceSQL+`LEFT JOIN account_profiles AS p ON p.user_id = u.id LEFT JOIN memberships AS m ON m.user_id = u.id`+
-		session.ActivePrincipalWhereSQL, digest).Scan(&a.ID, &a.LoginName, &a.Status, &a.AuthenticationMethod, &a.CreatedAt,
-		&p.DisplayName, &p.Bio, &p.AvatarStyle, &p.College, &p.Major, &p.ClassName, &p.Email, &p.UpdatedAt, &p.Version, &membership)
+		session.ActivePrincipalWhereSQL, digest), &a.ID, &a.Status, &a.AuthenticationMethod, &a.CreatedAt, &membership)
 	if err := accountReadError(err); err != nil {
 		return Me{}, err
 	}
@@ -137,8 +138,10 @@ func (s *Service) Me(ctx context.Context, token string) (Me, error) {
 	return result, nil
 }
 
-func (p *Profile) scan(row pgx.Row) error {
-	return row.Scan(&p.DisplayName, &p.Bio, &p.AvatarStyle, &p.College, &p.Major, &p.ClassName, &p.Email, &p.UpdatedAt, &p.Version)
+func (p *Profile) scan(row pgx.Row, extra ...any) error {
+	fields := make([]any, 0, 10+len(extra))
+	fields = append(fields, &p.LoginName, &p.RealName, &p.Bio, &p.AvatarStyle, &p.College, &p.Major, &p.ClassName, &p.Email, &p.UpdatedAt, &p.Version)
+	return row.Scan(append(fields, extra...)...)
 }
 
 func (s *Service) Profile(ctx context.Context, token string) (Profile, error) {

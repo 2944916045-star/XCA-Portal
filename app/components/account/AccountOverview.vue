@@ -2,6 +2,7 @@
 import { UiBadge, UiCard, UiTag } from "@neoverse-ui/vue";
 import { onMounted, watch } from "vue";
 import AccountPermissions from "~/components/account/AccountPermissions.vue";
+import AccountReveal from "~/components/account/AccountReveal.vue";
 import SiteIcon from "~/components/site/SiteIcon.vue";
 import { usePasskeyInventory } from "~/composables/usePasskeyInventory";
 import type { AccountOverview } from "~/features/account/client";
@@ -45,7 +46,7 @@ function format(value: string) {
       <dl class="account-facts">
         <div>
           <dt>{{ t("accountCenter.accountName") }}</dt>
-          <dd>{{ info.account.login_name }}</dd>
+          <dd>{{ info.profile.login_name }}</dd>
         </div>
         <div>
           <dt>{{ t("accountCenter.authenticationMethod") }}</dt>
@@ -107,17 +108,25 @@ function format(value: string) {
       <dl class="account-facts">
         <div>
           <dt>{{ t("accountCenter.passkeyInventory") }}</dt>
-          <dd role="status" data-testid="account-passkey-status" :data-state="state">
-            <template v-if="state === 'ready' && credentials">
-              {{ t("accountCenter.passkeyCount", { count: credentials.length }) }}
-            </template>
-            <template v-else-if="checkingCapabilities || state === 'loading'">
-              {{ t("accountCenter.checkingPasskeys") }}
-            </template>
-            <template v-else-if="management === false">
-              {{ t("accountCenter.passkeyManagementOff") }}
-            </template>
-            <template v-else>{{ t("accountCenter.passkeysUnavailable") }}</template>
+          <dd data-testid="account-passkey-status" :data-state="state">
+            <AccountReveal
+              role="status"
+              variant="line"
+              :label="t('accountCenter.checkingPasskeys')"
+              :loading="
+                checkingCapabilities ||
+                state === 'loading' ||
+                (management === true && state === 'idle')
+              "
+            >
+              <template v-if="state === 'ready' && credentials">
+                {{ t("accountCenter.passkeyCount", { count: credentials.length }) }}
+              </template>
+              <template v-else-if="management === false">
+                {{ t("accountCenter.passkeyManagementOff") }}
+              </template>
+              <template v-else>{{ t("accountCenter.passkeysUnavailable") }}</template>
+            </AccountReveal>
           </dd>
         </div>
         <AccountPermissions :controller="permissions" />

@@ -92,6 +92,24 @@
 .workspace-rail[data-collapsed] {
   --neoverse-sidebar-padding-inline: var(--neoverse-space-2);
 }
+.workspace-placeholder {
+  display: grid;
+  inline-size: var(--neoverse-sidebar-inline-size);
+  padding: var(--neoverse-sidebar-padding-block) var(--neoverse-sidebar-padding-inline);
+  gap: var(--neoverse-sidebar-gap);
+  overflow: clip;
+}
+.workspace-placeholder[data-collapsed] {
+  inline-size: var(--neoverse-sidebar-collapsed-inline-size);
+  justify-items: center;
+}
+.workspace-placeholder__item {
+  display: flex;
+  align-items: center;
+  gap: var(--neoverse-navigation-item-gap);
+  padding-inline: var(--neoverse-sidebar-padding-inline);
+  block-size: var(--neoverse-navigation-item-height-md);
+}
 /* Only the name and handle need ellipsis; leave room for the avatar shadow.
    只截断名称和账号名，保留头像四周的投影。 */
 .workspace-rail .ui-sidebar__brand {
@@ -107,6 +125,9 @@
   min-inline-size: 0;
   padding: var(--neoverse-space-1);
   font-size: var(--neoverse-font-size-sm);
+}
+.workspace-placeholder .workspace-user {
+  margin-block-end: var(--neoverse-space-10);
 }
 .workspace-user > div {
   display: grid;
@@ -158,6 +179,9 @@
   }
   .workspace-sidebar {
     display: none;
+  }
+  .workspace-main > .workspace-heading {
+    min-block-size: var(--neoverse-button-height-md);
   }
   .workspace-main {
     gap: var(--workspace-inset);

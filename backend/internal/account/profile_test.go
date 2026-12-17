@@ -8,7 +8,7 @@ import (
 )
 
 func TestAcademicProfileValidation(t *testing.T) {
-	valid := ProfileUpdate{Version: 1, DisplayName: "A", AvatarStyle: "default", ClassName: "2015级1班"}
+	valid := ProfileUpdate{Version: 1, LoginName: "reader", AvatarStyle: "default", ClassName: "2015级1班"}
 	for college, majors := range majorsByCollege {
 		for _, major := range majors {
 			input := valid
@@ -41,12 +41,12 @@ func TestAcademicProfileValidation(t *testing.T) {
 func TestProfileClassYearAndNumber(t *testing.T) {
 	open := time.Date(2026, time.September, 30, 16, 0, 0, 0, time.UTC)
 	before := open.Add(-time.Nanosecond)
-	for _, value := range []string{"", "2015级1班", "2015级2班", "2015级3班", "2015级4班", "2025级4班"} {
+	for _, value := range []string{"2015级1班", "2015级2班", "2015级3班", "2015级4班", "2025级4班"} {
 		if !validClassName(value, before) {
 			t.Errorf("rejected allowed class %q", value)
 		}
 	}
-	for _, value := range []string{"2014级1班", "2027级1班", "2015级0班", "2015级5班", "2015级01班", "2015级", "1班", "甲班", " 2015级1班 "} {
+	for _, value := range []string{"", "2014级1班", "2027级1班", "2015级0班", "2015级5班", "2015级01班", "2015级", "1班", "甲班", " 2015级1班 "} {
 		if validClassName(value, open) {
 			t.Errorf("accepted invalid class %q", value)
 		}
@@ -62,29 +62,37 @@ func TestProfileClassYearAndNumber(t *testing.T) {
 }
 
 func TestProfileValidation(t *testing.T) {
-	good := ProfileUpdate{Version: 1, DisplayName: " " + strings.Repeat("學", 64) + " ", Bio: strings.Repeat("網", 280), AvatarStyle: "ocean"}
+	good := ProfileUpdate{Version: 1, LoginName: " Reader-01_A ", RealName: " " + strings.Repeat("𠮷", 64) + " ", Bio: strings.Repeat("網", 280), AvatarStyle: "ocean"}
 	accepted, err := cleanProfile(good)
-	if err != nil || accepted.DisplayName != strings.TrimSpace(good.DisplayName) || accepted.Bio != good.Bio {
-		t.Fatalf("exact Unicode limits rejected: %v", err)
+	if err != nil || accepted.LoginName != "reader-01_a" || accepted.RealName != strings.TrimSpace(good.RealName) || accepted.Bio != good.Bio {
+		t.Fatalf("normalization or exact Unicode limits rejected: %v", err)
+	}
+	for _, login := range []string{"", "  ", " GUEST ", "root", "_reader", "a.b", "two names", strings.Repeat("a", 129)} {
+		invalid := good
+		invalid.LoginName = login
+		if _, err := cleanProfile(invalid); !errors.Is(err, ErrInvalidProfile) {
+			t.Errorf("accepted invalid login %q", login)
+		}
 	}
 	for _, invalid := range []ProfileUpdate{
-		{Version: 1, DisplayName: "  ", AvatarStyle: "default"},
-		{Version: 1, DisplayName: strings.Repeat("字", 65), AvatarStyle: "default"},
-		{Version: 1, DisplayName: "A", Bio: strings.Repeat("字", 281), AvatarStyle: "default"},
-		{Version: 1, DisplayName: "A\nB", AvatarStyle: "default"},
-		{Version: 1, DisplayName: "A", Bio: "X\x00Y", AvatarStyle: "default"},
-		{Version: 1, DisplayName: "A", Bio: "\xff", AvatarStyle: "default"},
-		{Version: 1, DisplayName: "A", AvatarStyle: "remote.png"},
-		{Version: 0, DisplayName: "A", AvatarStyle: "default"},
-		{Version: MaxProfileVersion + 1, DisplayName: "A", AvatarStyle: "default"},
+		{Version: 1, LoginName: "a", RealName: strings.Repeat("字", 65), AvatarStyle: "default"},
+		{Version: 1, LoginName: "a", RealName: "A\nB", AvatarStyle: "default"},
+		{Version: 1, LoginName: "a", RealName: "A\t", AvatarStyle: "default"},
+		{Version: 1, LoginName: "a", RealName: "\xff", AvatarStyle: "default"},
+		{Version: 1, LoginName: "a", Bio: strings.Repeat("字", 281), AvatarStyle: "default"},
+		{Version: 1, LoginName: "a", Bio: "X\x00Y", AvatarStyle: "default"},
+		{Version: 1, LoginName: "a", Bio: "\xff", AvatarStyle: "default"},
+		{Version: 1, LoginName: "a", AvatarStyle: "remote.png"},
+		{Version: 0, LoginName: "a", AvatarStyle: "default"},
+		{Version: MaxProfileVersion + 1, LoginName: "a", AvatarStyle: "default"},
 	} {
 		if _, err := cleanProfile(invalid); !errors.Is(err, ErrInvalidProfile) {
 			t.Fatalf("invalid profile accepted: %v", err)
 		}
 	}
 	for _, style := range []string{"default", "ocean", "forest", "amber", "slate"} {
-		if _, err := cleanProfile(ProfileUpdate{Version: 1, DisplayName: "A", AvatarStyle: style}); err != nil {
-			t.Fatalf("style %q rejected: %v", style, err)
+		if saved, err := cleanProfile(ProfileUpdate{Version: 1, LoginName: "a", RealName: "  ", AvatarStyle: style}); err != nil || saved.RealName != "" {
+			t.Fatalf("style %q with blank real name rejected: %v", style, err)
 		}
 	}
 }

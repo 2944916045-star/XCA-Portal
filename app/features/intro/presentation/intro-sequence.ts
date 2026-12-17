@@ -193,7 +193,7 @@ export function onMotionChange(context: IntroContext): void {
   context.expansion.onMotionPreferenceChange();
 }
 
-export function registerLifecycle(context: IntroContext): void {
+export function registerLifecycle(context: IntroContext, bypassEntry: () => boolean): void {
   const onMotion = () => onMotionChange(context);
   const onResize = () => onViewportChange(context);
   const onKeydown = (event: KeyboardEvent) => onGlobalKeydown(context, event);
@@ -204,7 +204,9 @@ export function registerLifecycle(context: IntroContext): void {
     window.addEventListener("keydown", onKeydown);
     window.addEventListener("resize", onResize);
     document.addEventListener("visibilitychange", context.playback.onVisibilityChange);
-    if (claimHomeIntro()) void startIntro(context);
+    const full = claimHomeIntro();
+    if (bypassEntry()) finishIntro(context);
+    else if (full) void startIntro(context);
     else void enterHome(context, true);
   });
   onBeforeUnmount(() => {

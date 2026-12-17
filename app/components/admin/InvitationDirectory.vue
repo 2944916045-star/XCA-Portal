@@ -34,7 +34,7 @@ function page(next: boolean) {
 </script>
 
 <template>
-  <UiCard as="section" class="admin-panel admin-stack" :aria-busy="state === 'loading'">
+  <UiCard as="section" class="admin-panel admin-stack">
     <InvitationFilters :applied="selection.filters" @apply="apply" />
     <div class="admin-actions invitation-records">
       <h2>{{ t("adminInvitations.results") }}</h2>
@@ -52,56 +52,57 @@ function page(next: boolean) {
         }}</UiButton
       >
     </div>
-    <InvitationReadState :state="state" @refresh="refresh" />
-    <template v-if="data">
-      <UiTable
-        v-if="data.invitations.length"
-        class="admin-table"
-        :aria-label="t('adminInvitations.results')"
-      >
-        <thead>
-          <tr>
-            <th scope="col">{{ t("adminInvitations.recipient") }}</th>
-            <th scope="col">{{ t("adminInvitations.status") }}</th>
-            <th scope="col">{{ t("adminInvitations.creator") }}</th>
-            <th scope="col">{{ t("adminInvitations.createdAt") }}</th>
-            <th scope="col">{{ t("adminInvitations.expiresAt") }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in data.invitations" :key="row.id" data-testid="invitation-row">
-            <td :data-label="t('adminInvitations.recipient')">
-              <NuxtLink
-                :to="{ path: '/admin/invitations', query: { id: row.id } }"
-                no-prefetch
-                data-testid="invitation-detail"
-                >{{
-                  row.login_name
-                }}</NuxtLink
-              >
-              <div class="invitation-secondary">{{ row.masked_email }}</div>
-              <div class="invitation-secondary">{{ describePreset(t, row) }}</div>
-            </td>
-            <td :data-label="t('adminInvitations.status')">
-              <UiBadge :variant="tones[row.status]" size="sm">{{
-                t(`adminInvitations.status.${row.status}`)
-              }}</UiBadge>
-            </td>
-            <td :data-label="t('adminInvitations.creator')" class="invitation-secondary">
-              <span v-if="row.creator_id" :title="row.creator_id">{{
-                row.creator_id === admin.actor.value
-                  ? t("adminInvitations.me")
-                  : `${row.creator_id.slice(0, 8)}…${row.creator_id.slice(-4)}`
-              }}</span>
-              <template v-else>{{ row.operator ?? unknown() }}</template>
-            </td>
-            <td :data-label="t('adminInvitations.createdAt')">{{ time(row.created_at) }}</td>
-            <td :data-label="t('adminInvitations.expiresAt')">{{ time(row.expires_at) }}</td>
-          </tr>
-        </tbody>
-      </UiTable>
-      <UiEmptyState v-else role="status" variant="compact" :title="t('adminInvitations.empty')" />
-    </template>
+    <InvitationReadState :state="state" variant="table" @refresh="refresh">
+      <template v-if="data">
+        <UiTable
+          v-if="data.invitations.length"
+          class="admin-table"
+          :aria-label="t('adminInvitations.results')"
+        >
+          <thead>
+            <tr>
+              <th scope="col">{{ t("adminInvitations.recipient") }}</th>
+              <th scope="col">{{ t("adminInvitations.status") }}</th>
+              <th scope="col">{{ t("adminInvitations.creator") }}</th>
+              <th scope="col">{{ t("adminInvitations.createdAt") }}</th>
+              <th scope="col">{{ t("adminInvitations.expiresAt") }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in data.invitations" :key="row.id" data-testid="invitation-row">
+              <td :data-label="t('adminInvitations.recipient')">
+                <NuxtLink
+                  :to="{ path: '/admin/invitations', query: { id: row.id } }"
+                  no-prefetch
+                  data-testid="invitation-detail"
+                  >{{
+                    row.login_name
+                  }}</NuxtLink
+                >
+                <div class="invitation-secondary">{{ row.masked_email }}</div>
+                <div class="invitation-secondary">{{ describePreset(t, row) }}</div>
+              </td>
+              <td :data-label="t('adminInvitations.status')">
+                <UiBadge :variant="tones[row.status]" size="sm">{{
+                  t(`adminInvitations.status.${row.status}`)
+                }}</UiBadge>
+              </td>
+              <td :data-label="t('adminInvitations.creator')" class="invitation-secondary">
+                <span v-if="row.creator_id" :title="row.creator_id">{{
+                  row.creator_id === admin.actor.value
+                    ? t("adminInvitations.me")
+                    : `${row.creator_id.slice(0, 8)}…${row.creator_id.slice(-4)}`
+                }}</span>
+                <template v-else>{{ row.operator ?? unknown() }}</template>
+              </td>
+              <td :data-label="t('adminInvitations.createdAt')">{{ time(row.created_at) }}</td>
+              <td :data-label="t('adminInvitations.expiresAt')">{{ time(row.expires_at) }}</td>
+            </tr>
+          </tbody>
+        </UiTable>
+        <UiEmptyState v-else role="status" variant="compact" :title="t('adminInvitations.empty')" />
+      </template>
+    </InvitationReadState>
     <nav
       v-if="selection.cursors.length || data?.next_cursor"
       class="admin-actions invitation-pagination"

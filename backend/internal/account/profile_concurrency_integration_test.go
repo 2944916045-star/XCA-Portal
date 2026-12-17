@@ -14,16 +14,20 @@ func TestProfileRevisionSerializesConcurrentReplacement(t *testing.T) {
 	id := f.user(t, "profile-race")
 	tokens := []string{f.issueSession(t, id, "email_otp"), f.issueSession(t, id, "passkey")}
 	for _, version := range []int64{1, 2} {
-		a := ProfileUpdate{Version: version, DisplayName: "First editor", Bio: "First bio", AvatarStyle: "ocean"}
-		b := ProfileUpdate{Version: version, DisplayName: "Second editor", Bio: "Second bio", AvatarStyle: "forest"}
+		a := ProfileUpdate{Version: version, LoginName: "first-editor", RealName: "First editor", Bio: "First bio", AvatarStyle: "ocean",
+			College: "信息学院", Major: "软件工程", ClassName: "2015级1班"}
+		b := ProfileUpdate{Version: version, LoginName: "second-editor", RealName: "Second editor", Bio: "Second bio", AvatarStyle: "forest",
+			College: "法学院", Major: "法学", ClassName: "2015级2班"}
 		winner := raceProfileEditors(t, f, tokens, []ProfileUpdate{a, b})
 		latest, err := f.svc.Profile(t.Context(), tokens[0])
 		checkErr(t, err, nil)
-		if latest.Version != version+1 || latest.DisplayName != winner.DisplayName ||
-			latest.Bio != winner.Bio || latest.AvatarStyle != winner.AvatarStyle {
+		if latest.Version != version+1 || latest.LoginName != winner.LoginName || latest.RealName != winner.RealName ||
+			latest.Bio != winner.Bio || latest.AvatarStyle != winner.AvatarStyle || latest.ClassName != winner.ClassName ||
+			latest.College != winner.College || latest.Major != winner.Major {
 			t.Fatalf("losing transaction changed profile; stored=%+v, winner=%+v", latest, winner)
 		}
-		stale := ProfileUpdate{Version: version, DisplayName: "Stale name", Bio: "Stale bio", AvatarStyle: "amber"}
+		stale := ProfileUpdate{Version: version, LoginName: "stale-editor", RealName: "Stale name", Bio: "Stale bio", AvatarStyle: "amber",
+			College: "信息学院", Major: "网络工程", ClassName: "2015级3班"}
 		_, err = f.svc.UpdateProfile(t.Context(), tokens[0], stale)
 		checkErr(t, err, ErrProfileVersionConflict)
 		after, err := f.svc.Profile(t.Context(), tokens[1])

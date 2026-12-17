@@ -3,6 +3,7 @@ export const TERMINAL_LOGIN_LINK = `/#${TERMINAL_ANCHOR}`;
 // The account route stays out of SITE.routes so the terminal's page list keeps its public pages.
 // 个人中心路由不进入 SITE.routes，使终端的页面清单保持只含公开页面。
 export const ACCOUNT_ROUTE = "/account";
+export const PROFILE_SETUP_ROUTE = `${ACCOUNT_ROUTE}/setup`;
 
 const vibeRoute = "/showcase";
 

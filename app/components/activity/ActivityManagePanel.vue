@@ -4,12 +4,11 @@ import {
   UiBadge,
   UiButton,
   UiCard,
-  UiCheckbox,
+  UiDialog,
   UiField,
   UiInput,
   UiNotice,
   UiSegmentedControl,
-  UiSelect,
 } from "@neoverse-ui/vue";
 import { computed, ref } from "vue";
 import { NuxtLink } from "#components";
@@ -19,27 +18,33 @@ import {
   cancelAdminActivity,
   completeAdminActivity,
   createActivityCheckpoint,
+  deleteActivityCheckpoint,
   publishAdminActivity,
   revokeActivityOrganizer,
+  updateActivityCheckpoint,
 } from "~/features/activity/api";
+import { useActivityCategories } from "~/features/activity/categories";
 import {
+  type ActivityCheckpoint,
   type ActivityDetail,
   activityErrorKey,
-  type CheckpointKind,
+  type CheckpointSettings,
   type ConflictAction,
+  checkpointHasHistory,
   formatDateRange,
   statusBadgeVariant,
 } from "~/features/activity/types";
 import { useAdmin } from "~/features/admin/context";
 import type { MessageKey } from "~/i18n";
+import ActivityCheckpointForm from "./ActivityCheckpointForm.vue";
 import ActivityRecords from "./ActivityRecords.vue";
 import ActivityStepUpDialog from "./ActivityStepUpDialog.vue";
-import PulseRotationField from "./PulseRotationField.vue";
 import PulseRotationSetting from "./PulseRotationSetting.vue";
 
 const props = defineProps<{ detail: ActivityDetail; actorId: string; refreshing: boolean }>();
 const emit = defineEmits<{ refresh: []; edit: [] }>();
 const { locale, t } = useSiteLocale();
+const { categoryNames } = useActivityCategories();
 const admin = useAdmin();
 const panel = ref("registrations");
 const error = ref<MessageKey>();
@@ -50,11 +55,11 @@ const editableCheckpoints = computed(
   () => props.detail.status !== "cancelled" && props.detail.status !== "archived",
 );
 const newOrgUserId = ref("");
-const cpTitle = ref("");
-const cpKind = ref<CheckpointKind>("checkpoint");
-const cpPasskey = ref(false);
-const cpRequired = ref(true);
-const cpRotation = ref<number | null>(30);
+const checkpointDialog = ref<{ id: string; deleting: boolean }>();
+const target = computed(() => {
+  const id = checkpointDialog.value?.id;
+  if (id) return props.detail.checkpoints.find((cp) => cp.id === id);
+});
 const stepUp = ref<
   | { kind: "cancel" }
   | { kind: "archive" }
@@ -67,12 +72,6 @@ const panels = computed(() => [
   { value: "organizers", label: t("activity.admin.manageOrganizers") },
   { value: "audit", label: t("activity.admin.audit") },
 ]);
-const kinds = computed(() =>
-  (["check_in", "checkpoint", "check_out"] as const).map((value) => ({
-    value,
-    label: t(`activity.checkpoint.${value}`),
-  })),
-);
 
 async function run(action: ConflictAction, fn: () => Promise<{ ok: boolean; code?: string }>) {
   if (pending.value) return false;
@@ -82,35 +81,76 @@ async function run(action: ConflictAction, fn: () => Promise<{ ok: boolean; code
   busy.value = false;
   if (!res.ok) {
     error.value = activityErrorKey(res.code, action);
-    if (res.code === "activity_conflict" || res.code === "version_conflict") emit("refresh");
+    if (
+      res.code === "activity_conflict" ||
+      res.code === "version_conflict" ||
+      res.code === "checkpoint_has_history" ||
+      res.code === "checkpoint_session_active" ||
+      res.code === "last_checkpoint" ||
+      (action === "checkpoint" && res.code === "activity_not_found")
+    ) {
+      emit("refresh");
+    }
     return false;
   }
   emit("refresh");
   return true;
 }
 
-async function addCheckpoint() {
-  const rotation = cpRotation.value;
-  if (!cpTitle.value.trim() || rotation === null) return;
-  const saved = await run("checkpoint", () =>
+function addCheckpoint(settings: CheckpointSettings) {
+  const last = props.detail.checkpoints.at(-1);
+  return run("checkpoint", () =>
     createActivityCheckpoint(
       props.detail.id,
       {
-        kind: cpKind.value,
-        title: cpTitle.value.trim(),
-        sort_order: props.detail.checkpoints.length,
-        required_for_completion: cpRequired.value,
+        ...settings,
+        sort_order: last ? Math.min(1000, last.sort_order + 1) : 0,
         allow_qr: true,
         allow_code: true,
-        require_passkey: cpPasskey.value,
         require_registration: true,
-        rotation_seconds: rotation,
         grace_seconds: 15,
       },
       props.actorId,
     ),
   );
-  if (saved) cpTitle.value = "";
+}
+
+function openCheckpoint(id: string, deleting: boolean) {
+  error.value = undefined;
+  checkpointDialog.value = { id, deleting };
+}
+
+function closeCheckpoint() {
+  if (busy.value) return;
+  checkpointDialog.value = undefined;
+  error.value = undefined;
+}
+
+async function editCheckpoint(settings: CheckpointSettings) {
+  const cp = target.value;
+  if (!cp || !editableCheckpoints.value) return false;
+  const changes = checkpointHasHistory(cp)
+    ? { rotation_seconds: settings.rotation_seconds }
+    : settings;
+  const saved = await run("checkpoint", () => updateActivityCheckpoint(cp, changes, props.actorId));
+  if (saved) closeCheckpoint();
+  return saved;
+}
+
+function deleteBlocker(cp: ActivityCheckpoint): MessageKey | undefined {
+  if (!editableCheckpoints.value) return "activity.conflict.checkpoint";
+  if (cp.session_status === "open" || cp.session_status === "paused")
+    return "activity.error.checkpoint_session_active";
+  if (props.detail.checkpoints.length === 1) return "activity.error.last_checkpoint";
+}
+
+async function removeCheckpoint() {
+  const cp = target.value;
+  if (!cp || deleteBlocker(cp)) return;
+  const saved = await run("checkpoint", () =>
+    deleteActivityCheckpoint(props.detail.id, cp.id, props.actorId),
+  );
+  if (saved) closeCheckpoint();
 }
 
 function addOrganizer() {
@@ -158,6 +198,7 @@ async function onVerified({ reason, stepUpId }: { reason: string; stepUpId: stri
             }}</UiBadge>
           </div>
           <div class="activity-meta">
+            <span>{{ categoryNames(detail.categories) }}</span>
             <span>{{ formatDateRange(detail.starts_at, detail.ends_at, locale) }}</span>
             <span>{{ t(`activity.format.${detail.format}`) }}</span>
             <span v-if="detail.format !== 'online' && detail.location">{{ detail.location }}</span>
@@ -213,11 +254,12 @@ async function onVerified({ reason, stepUpId }: { reason: string; stepUpId: stri
           }}</UiButton
         >
       </div>
-      <UiNotice v-if="error" variant="warning" role="alert">{{ t(error) }}</UiNotice>
+      <UiNotice v-if="error && !target" variant="warning" role="alert">{{ t(error) }}</UiNotice>
     </UiCard>
     <div class="activity-tabs">
       <UiSegmentedControl
         v-model="panel"
+        class="site-segmented-control"
         :disabled="pending"
         :options="panels"
         :aria-label="t('activity.admin.heading')"
@@ -231,72 +273,99 @@ async function onVerified({ reason, stepUpId }: { reason: string; stepUpId: stri
       :audit="panel === 'audit'"
       @refresh="emit('refresh')"
     />
-    <UiCard v-else-if="panel === 'checkpoints'" class="activity-panel" surface="auto">
-      <form v-if="editableCheckpoints" class="activity-section" @submit.prevent="addCheckpoint">
-        <div class="activity-form-grid checkpoint-fields">
-          <UiField
-            v-slot="{ controlAttrs }"
-            control-id="cp-title"
-            :label="t('activity.admin.checkpointTitle')"
-            required
-          >
-            <UiInput v-bind="controlAttrs" v-model="cpTitle" maxlength="120" />
-          </UiField>
-          <UiField
-            v-slot="{ controlAttrs }"
-            control-id="cp-kind"
-            :label="t('activity.admin.checkpointKind')"
-            required
-          >
-            <UiSelect
-              v-bind="controlAttrs"
-              v-model="cpKind"
-              :options="kinds"
-              :aria-label="t('activity.admin.checkpointKind')"
-            />
-          </UiField>
-          <PulseRotationField v-model="cpRotation" :disabled="pending" />
-        </div>
-        <div class="activity-toolbar">
-          <div class="activity-inline-actions">
-            <UiCheckbox v-model="cpPasskey">{{ t("activity.checkpoint.passkey") }}</UiCheckbox>
-            <UiCheckbox v-model="cpRequired">{{ t("activity.checkpoint.required") }}</UiCheckbox>
-          </div>
-          <UiButton
-            type="submit"
-            variant="secondary"
-            :disabled="pending || !cpTitle.trim() || cpRotation === null"
-            >{{
-              t("activity.admin.addCheckpoint")
-            }}</UiButton
-          >
-        </div>
-      </form>
-      <p v-else class="activity-muted">{{ t("activity.conflict.checkpoint") }}</p>
-      <div v-for="cp in detail.checkpoints" :key="cp.id" class="activity-section">
-        <strong>{{ cp.title }}</strong>
-        <div class="activity-meta">
-          <span>{{ t(`activity.checkpoint.${cp.kind}`) }}</span>
-          <span>{{
-            t(
-              cp.required_for_completion
-                ? "activity.checkpoint.required"
-                : "activity.checkpoint.optional",
-            )
-          }}</span>
-          <span v-if="cp.require_passkey">{{ t("activity.checkpoint.passkey") }}</span>
-          <span>{{ t(`activity.console.session.${cp.session_status ?? "closed"}`) }}</span>
-        </div>
-        <PulseRotationSetting
+    <KeepAlive>
+      <UiCard v-if="panel === 'checkpoints'" class="activity-panel" surface="auto">
+        <ActivityCheckpointForm
           v-if="editableCheckpoints"
-          :checkpoint="cp"
-          :actor-id="actorId"
           :disabled="pending"
-          @refresh="emit('refresh')"
+          :save="addCheckpoint"
         />
-      </div>
-    </UiCard>
-    <UiCard v-else class="activity-panel" surface="auto">
+        <p v-else class="activity-muted">{{ t("activity.conflict.checkpoint") }}</p>
+        <div v-for="cp in detail.checkpoints" :key="cp.id" class="activity-section">
+          <div class="activity-toolbar">
+            <strong>{{ cp.title }}</strong>
+            <div v-if="editableCheckpoints" class="activity-inline-actions">
+              <UiButton
+                size="sm"
+                variant="secondary"
+                :disabled="pending"
+                @click="openCheckpoint(cp.id, false)"
+              >
+                {{ t("activity.admin.editCheckpoint") }}
+              </UiButton>
+              <UiButton
+                size="sm"
+                variant="danger"
+                :disabled="pending || !!deleteBlocker(cp)"
+                @click="openCheckpoint(cp.id, true)"
+              >
+                {{ t("activity.admin.deleteCheckpoint") }}
+              </UiButton>
+            </div>
+          </div>
+          <div class="activity-meta">
+            <span>{{ t(`activity.checkpoint.${cp.kind}`) }}</span>
+            <span>{{
+              t(
+                cp.required_for_completion
+                  ? "activity.checkpoint.required"
+                  : "activity.checkpoint.optional",
+              )
+            }}</span>
+            <span v-if="cp.require_passkey">{{ t("activity.checkpoint.passkey") }}</span>
+            <span>{{ t(`activity.console.session.${cp.session_status ?? "closed"}`) }}</span>
+          </div>
+          <template v-if="editableCheckpoints">
+            <p v-if="deleteBlocker(cp) || checkpointHasHistory(cp)" class="activity-muted">
+              {{ t(deleteBlocker(cp) ?? "activity.error.checkpoint_has_history") }}
+            </p>
+            <PulseRotationSetting
+              :checkpoint="cp"
+              :actor-id="actorId"
+              :disabled="pending"
+              @refresh="emit('refresh')"
+            />
+          </template>
+        </div>
+        <UiDialog
+          v-if="checkpointDialog && target"
+          open
+          :title="
+            t(
+              checkpointDialog.deleting
+                ? 'activity.admin.deleteCheckpoint'
+                : 'activity.admin.editCheckpoint',
+            )
+          "
+          :description="target.title"
+          @update:open="!$event && closeCheckpoint()"
+        >
+          <p v-if="checkpointDialog.deleting">{{ t("activity.admin.deleteCheckpointHint") }}</p>
+          <ActivityCheckpointForm
+            v-else
+            :checkpoint="target"
+            :disabled="pending || !editableCheckpoints"
+            :save="editCheckpoint"
+            @cancel="closeCheckpoint"
+          />
+          <UiNotice v-if="error" variant="warning" role="alert">{{ t(error) }}</UiNotice>
+          <template v-if="checkpointDialog.deleting" #footer>
+            <UiButton variant="secondary" :disabled="busy" @click="closeCheckpoint">
+              {{ t("activity.admin.cancelBtn") }}
+            </UiButton>
+            <UiButton
+              variant="danger"
+              :loading="busy"
+              :disabled="pending || !!deleteBlocker(target)"
+              @click="removeCheckpoint"
+            >
+              {{ t("activity.admin.confirmDeleteCheckpoint") }}
+            </UiButton>
+          </template>
+        </UiDialog>
+      </UiCard>
+    </KeepAlive>
+    <UiCard v-if="panel === 'organizers'" class="activity-panel" surface="auto">
       <form
         v-if="admin.can('activity.manage')"
         class="activity-control-row"

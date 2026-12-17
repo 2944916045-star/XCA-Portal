@@ -1,6 +1,6 @@
 import { getPasskeyWorkflow } from "../auth/passkey/workflow";
 import { type AuthClient, getAuthClient } from "../auth/session/client";
-import type { AcceptedCode, AuthIdentity, AuthResult } from "../auth/session/http";
+import { type AcceptedCode, type AuthIdentity, type AuthResult, send } from "../auth/session/http";
 import type { InvitationLink } from "../auth/session/invitation-link";
 import { TERMINAL } from "./config";
 import type { AuthGateway, CommandContext } from "./core/types";
@@ -23,7 +23,15 @@ export function createTerminalAuth(
       const discard = () => link.clear();
       signal.addEventListener("abort", discard, { once: true });
       try {
-        return await login(client, ctx, signal, link);
+        const result = await login(client, ctx, signal, link);
+        if (!result.ok) {
+          const key =
+            result.code === "already_authenticated"
+              ? "auth.invitationSignedIn"
+              : "auth.invitationRestart";
+          ctx.write({ type: "line", text: ctx.t(key), tone: "muted" });
+        }
+        return result;
       } finally {
         signal.removeEventListener("abort", discard);
         discard();
@@ -33,21 +41,15 @@ export function createTerminalAuth(
 }
 
 async function passkeyEnabled(signal: AbortSignal): Promise<boolean> {
-  return fetch("/api/v1/auth/passkeys/capabilities", {
-    cache: "no-store",
-    signal: AbortSignal.any([signal, AbortSignal.timeout(3_000)]),
-  })
-    .then(async (response) => {
-      if (!response.ok) return false;
-      const capabilities: unknown = await response.json();
-      return (
-        typeof capabilities === "object" &&
-        capabilities !== null &&
-        "authentication" in capabilities &&
-        capabilities.authentication === true
-      );
-    })
-    .catch(() => false);
+  const result = await send(fetch, "/api/v1/auth/passkeys/capabilities", undefined, signal, 3_000);
+  if (!result?.response.ok) return false;
+  const capabilities = result.body;
+  return (
+    typeof capabilities === "object" &&
+    capabilities !== null &&
+    "authentication" in capabilities &&
+    capabilities.authentication === true
+  );
 }
 
 async function login(
@@ -59,6 +61,7 @@ async function login(
   const session = await client.getSession(signal);
   if (!session.ok) return session;
   if (session.value) {
+    if (link) return { ok: false, code: "already_authenticated" };
     ctx.write(
       {
         type: "line",
@@ -73,17 +76,16 @@ async function login(
     return { ok: false, code: "write_coordination_unavailable" };
   }
   signal.throwIfAborted();
+  if (link) return activateInvitation(client, ctx, signal, link);
   const passkeys = typeof window === "undefined" ? undefined : getPasskeyWorkflow();
   const passkeyAvailable = passkeys?.supported() && (await passkeyEnabled(signal));
   signal.throwIfAborted();
-  const linked = link?.pending;
   const method = await ctx.choose(ctx.t("auth.method"), [
     ...(passkeyAvailable ? [{ id: "passkey", label: ctx.t("passkeyQa.login") }] : []),
     { id: "existing", label: ctx.t("account.emailMethod") },
-    { id: "invitation", label: ctx.t(linked ? "auth.invitationLink" : "auth.invitation") },
+    { id: "invitation", label: ctx.t("auth.invitation") },
   ]);
   signal.throwIfAborted();
-  if (method !== "invitation") link?.clear();
   if (method === "passkey" && passkeys) {
     const result = await passkeys.login(signal);
     if (result.ok) return result;
@@ -96,7 +98,7 @@ async function login(
     return { ok: false, code: "invalid_request" };
   }
   const activate = method === "invitation";
-  const requested = await requestCode(client, ctx, signal, activate, linked ? link : undefined);
+  const requested = await requestCode(client, ctx, signal, activate);
   if (!requested.ok) return requested;
   signal.throwIfAborted();
   ctx.write({ type: "line", text: ctx.t("auth.codeSent"), tone: "muted" });
@@ -121,18 +123,67 @@ async function requestCode(
   ctx: LoginContext,
   signal: AbortSignal,
   activate: boolean,
-  link?: InvitationLink,
 ): Promise<AuthResult<AcceptedCode>> {
-  const email = await ctx.ask({
-    label: ctx.t(activate && link ? "auth.invitedEmail" : "auth.email"),
-    kind: "text",
-  });
+  const email = await ctx.ask({ label: ctx.t("auth.email"), kind: "text" });
   signal.throwIfAborted();
   if (!activate) return client.requestCode({ email }, signal);
-  const invitation = link
-    ? link.take()
-    : await ctx.ask({ label: ctx.t("auth.invitationCode"), kind: "secret" });
+  const invitation = await ctx.ask({ label: ctx.t("auth.invitationCode"), kind: "secret" });
   signal.throwIfAborted();
-  if (invitation === undefined) return { ok: false, code: "invalid_request" };
   return client.requestCode({ email, invitation }, signal);
+}
+
+async function requestInvitationCode(
+  client: AuthClient,
+  ctx: LoginContext,
+  signal: AbortSignal,
+  link: InvitationLink,
+): Promise<AuthResult<AcceptedCode>> {
+  const email = await ctx.ask({
+    kind: "email",
+    label: ctx.t("auth.invitationLink"),
+    description: ctx.t("auth.invitedEmail"),
+    submitLabel: ctx.t("auth.sendCode"),
+  });
+  signal.throwIfAborted();
+  const invitation = link.take();
+  if (!invitation) return { ok: false, code: "invalid_request" };
+  return client.requestCode({ email: email.trim(), invitation }, signal);
+}
+
+async function activateInvitation(
+  client: AuthClient,
+  ctx: LoginContext,
+  signal: AbortSignal,
+  link: InvitationLink,
+): Promise<AuthResult<AuthIdentity>> {
+  if (!link.pending) return { ok: false, code: "invalid_request" };
+  const requested = await requestInvitationCode(client, ctx, signal, link);
+  if (!requested.ok) return requested;
+  let error: string | undefined;
+  for (;;) {
+    signal.throwIfAborted();
+    const code = await ctx.ask({
+      kind: "otp",
+      label: ctx.t("auth.activationCode"),
+      description: ctx.t("auth.activationMail"),
+      submitLabel: ctx.t("auth.activate"),
+      timeoutMs: TERMINAL.limits.otpInputTimeout,
+      error,
+    });
+    signal.throwIfAborted();
+    const result = await client.verifyCode({ flow_id: requested.value.flow_id, code }, signal);
+    if (result.ok) {
+      ctx.write(
+        { type: "line", text: ctx.t("auth.activated"), tone: "success" },
+        { type: "links", items: [{ label: ctx.t("account.personal"), route: "/account" }] },
+      );
+      return result;
+    }
+    if (
+      result.code !== "invalid_or_expired_code" ||
+      Date.parse(requested.value.expires_at) <= Date.now()
+    )
+      return result;
+    error = ctx.t("auth.invalidCode");
+  }
 }

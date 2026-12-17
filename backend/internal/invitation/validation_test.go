@@ -49,7 +49,7 @@ func TestNormalizeLogin(t *testing.T) {
 		{"member\x1b[31m", "", false},
 		{strings.Repeat("a", 129), "", false},
 	} {
-		got, err := invitation.NormalizeLogin(tc.input)
+		got, err := account.NormalizeLogin(tc.input)
 		if (err == nil) != tc.valid || got != tc.want {
 			t.Errorf("NormalizeLogin(%q) = %q, %v", tc.input, got, err)
 		}
@@ -75,7 +75,7 @@ func TestNormalizeCreateUsesExplicitMicrosecondLifetime(t *testing.T) {
 
 func TestCreateRejectsInvalidDisplayNameBeforeDatabaseAccess(t *testing.T) {
 	store := invitation.NewStore(nil)
-	for _, display := range []string{"", "  ", "line\nbreak", "escape\x1b[31m", "hidden\u202ename", strings.Repeat("a", 129)} {
+	for _, display := range []string{"line\nbreak", "escape\x1b[31m", "hidden\u202ename", strings.Repeat("a", 129)} {
 		_, _, err := store.Create(context.Background(), invitation.CreateInput{
 			Email: "member@example.org", LoginName: "member", DisplayName: display,
 		})

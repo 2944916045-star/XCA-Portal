@@ -153,6 +153,35 @@ func (f passkeyLoginFixture) loginState(t *testing.T, credential loginCredential
 	return state
 }
 
+func TestPasskeyAuthenticationChecksCurrentProfileSetup(t *testing.T) {
+	f := setupPasskeyLogin(t)
+	user, otp := f.account(t)
+	credential := f.registerLogin(t, otp, testpasskey.Options{})
+	source := loginSource(1)
+	f.exec(t, `INSERT INTO memberships(user_id,status,joined_at) VALUES($1,'active',now())`, user)
+	for n, tc := range []struct {
+		change   string
+		required bool
+	}{
+		{``, false},
+		{`UPDATE users SET profile_setup_pending=true WHERE id=$1`, true},
+		{`UPDATE memberships SET status='suspended' WHERE user_id=$1`, false},
+		{`UPDATE memberships SET status='active' WHERE user_id=$1`, true},
+		{`UPDATE users SET profile_setup_pending=false WHERE id=$1`, false},
+	} {
+		options := f.loginOptions(t, source)
+		if tc.change != "" {
+			f.exec(t, tc.change, user)
+		}
+		response := credential.assertion(t, options, testpasskey.AssertionOptions{SignCount: uint32(n + 1)})
+		result := f.submit(t, source, options.FlowID, response)
+		f.requireSession(t, result, user)
+		if result.identity.ProfileSetupRequired != tc.required {
+			t.Fatalf("login %d: expected setup requirement %v", n, tc.required)
+		}
+	}
+}
+
 func TestPasskeyAuthenticationIssuesAnOrdinarySessionWithoutOTP(t *testing.T) {
 	f := setupPasskeyLogin(t)
 	source := loginSource(1)

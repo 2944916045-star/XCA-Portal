@@ -15,6 +15,7 @@ import (
 	"io"
 	"math/big"
 	"net"
+	stdmail "net/mail"
 	"strings"
 	"testing"
 	"time"
@@ -227,12 +228,18 @@ func TestSMTPDeliversBilingualCode(t *testing.T) {
 	if err := s.Send(context.Background(), testMessage()); err != nil {
 		t.Fatal(err)
 	}
-	content := <-data
-	parts := strings.SplitN(content, "\r\n\r\n", 2)
-	if len(parts) != 2 {
-		t.Fatal("missing mail body")
+	message, err := stdmail.ReadMessage(strings.NewReader(<-data))
+	if err != nil {
+		t.Fatal(err)
 	}
-	body, err := io.ReadAll(base64.NewDecoder(base64.StdEncoding, strings.NewReader(parts[1])))
+	if _, err := message.Header.Date(); err != nil {
+		t.Fatal("missing or invalid origination date")
+	}
+	id := message.Header.Get("Message-ID")
+	if !strings.HasPrefix(id, "<") || !strings.HasSuffix(id, "@example.com>") {
+		t.Fatal("missing message identifier in the sending domain")
+	}
+	body, err := io.ReadAll(base64.NewDecoder(base64.StdEncoding, message.Body))
 	if err != nil {
 		t.Fatal(err)
 	}

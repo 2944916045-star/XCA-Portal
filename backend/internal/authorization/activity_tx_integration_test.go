@@ -90,7 +90,7 @@ func TestActivityRestrictedHandleLifetimeScopeAndStickyFailure(t *testing.T) {
 
 	now := time.Now().UTC().Truncate(time.Second)
 	draft := domain.ActivityInput{
-		Slug: "lease-act-1", Title: "Lease Activity 1", Category: domain.CategoryTechTalk,
+		Slug: "lease-act-1", Title: "Lease Activity 1", Categories: []string{domain.CategoryTechTalk},
 		Format: domain.FormatOffline, Visibility: domain.VisibilityPublic, Eligibility: domain.EligibilityActiveMember,
 		OnlineAccessPolicy: domain.OnlineAccessRegistered, StartsAt: now.Add(time.Hour), EndsAt: now.Add(2 * time.Hour),
 	}
@@ -141,6 +141,16 @@ func TestActivityRestrictedHandleLifetimeScopeAndStickyFailure(t *testing.T) {
 		t.Fatalf("expected sticky ErrForbidden rollback when callback swallows error, got %v", err)
 	}
 
+	err = authz.RunActivityWrite(ctx, adminTok, authorization.ActivityWriteSpec{
+		Permission: authorization.ActivityManage, ActivityID: act1.ID,
+	}, func(tx authorization.ActivityAdminWriteTx) error {
+		_, err := tx.SaveCategory("workshop", domain.ActivityCategoryInput{NameZH: "实训", NameEN: "Lab"})
+		return err
+	})
+	if !errors.Is(err, authorization.ErrForbidden) {
+		t.Fatalf("activity-scoped handle changed a global category: %v", err)
+	}
+
 	// Undeclared target user mutation MUST be rejected with ErrForbidden.
 	// 未在 TargetUsers 声明的目标账户变更必须被句柄拒绝。
 	err = authz.RunActivityWrite(ctx, adminTok, authorization.ActivityWriteSpec{
@@ -162,7 +172,7 @@ func TestActivityBidirectionalRevocationRaces(t *testing.T) {
 
 	now := time.Now().UTC().Truncate(time.Second)
 	draft := domain.ActivityInput{
-		Slug: "race-lock-act", Title: "Race Lock Act", Category: domain.CategoryWorkshop,
+		Slug: "race-lock-act", Title: "Race Lock Act", Categories: []string{domain.CategoryWorkshop},
 		Format: domain.FormatOffline, Visibility: domain.VisibilityPublic, Eligibility: domain.EligibilityActiveMember,
 		OnlineAccessPolicy: domain.OnlineAccessRegistered, StartsAt: now.Add(time.Hour), EndsAt: now.Add(2 * time.Hour),
 	}
@@ -290,7 +300,7 @@ func TestActivityHighRiskHandlesRequireBoundStepUp(t *testing.T) {
 
 	now := time.Now().UTC().Truncate(time.Second)
 	draft := domain.ActivityInput{
-		Slug: "stepup-handle-act", Title: "StepUp Handle Activity", Category: domain.CategoryTechTalk,
+		Slug: "stepup-handle-act", Title: "StepUp Handle Activity", Categories: []string{domain.CategoryTechTalk},
 		Format: domain.FormatOffline, Visibility: domain.VisibilityPublic, Eligibility: domain.EligibilityActiveMember,
 		OnlineAccessPolicy: domain.OnlineAccessRegistered, StartsAt: now.Add(time.Hour), EndsAt: now.Add(2 * time.Hour),
 	}

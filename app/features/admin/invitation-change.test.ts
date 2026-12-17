@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { PasskeyAssertionCredential, PasskeyBrowser } from "../auth/passkey/browser";
 import { createAuthClient } from "../auth/session/client";
 import type { Fetcher } from "../auth/session/http";
+import { PermissionController } from "../authorization/controller";
 import { InvitationChange } from "./invitation-change";
 import { captureBatch, captureCreation, captureRevocation } from "./invitation-intent";
 import type { InvitationPreset } from "./invitation-preset";
@@ -104,6 +105,78 @@ test("Passkey binds the reviewed target through verification and a single creati
   ]);
 });
 
+for (const order of ["focus first", "submission first"] as const) {
+  test(`Passkey return keeps the invitation visible and submits once: ${order}`, async () => {
+    const scope = { type: "global" } as const;
+    const release = Promise.withResolvers<void>();
+    const checking = Promise.withResolvers<void>();
+    let returning = false;
+    let reads = 0;
+    let foreground: Promise<void> | undefined;
+    const auth = createAuthClient({
+      fetch: async () => {
+        if (returning) {
+          if (++reads === (order === "focus first" ? 2 : 1)) checking.resolve();
+          await release.promise;
+        }
+        return Response.json({ identity: { user_id: actor, user: "operator", label: "Operator" } });
+      },
+    });
+    await auth.getSession();
+    const permissions = new PermissionController(
+      auth,
+      () => actor,
+      async () => ({
+        status: "ready",
+        value: {
+          user_id: actor,
+          roles: [{ role: "membership_admin", scope }],
+          permissions: ["invitation.read", "invitation.create"],
+        },
+      }),
+    );
+    permissions.start();
+    await permissions.refresh();
+    const current = () => permissions.can("invitation.create", scope);
+    const calls: string[] = [];
+    const op = new InvitationChange(
+      createIntent(),
+      async (path) => {
+        calls.push(path);
+        if (path.endsWith("/options")) return Response.json({ flow_id: proof, publicKey });
+        if (path.endsWith("/verify")) return new Response(null, { status: 204 });
+        return Response.json({ invitation, token }, { status: 201 });
+      },
+      current,
+      auth,
+      {
+        ...browser,
+        get: async () => {
+          if (order === "focus first") foreground = permissions.foreground();
+          returning = true;
+          return { ok: true, value: assertion };
+        },
+      },
+    );
+    try {
+      const result = op.submit();
+      await checking.promise;
+      if (order === "submission first") foreground = permissions.foreground();
+      release.resolve();
+      await foreground;
+      expect(await result).toEqual({ invitation, token });
+      expect(current()).toBe(true);
+      expect(calls).toEqual([
+        `${invitationsPath}/step-up/options`,
+        `${invitationsPath}/step-up/verify`,
+        invitationsPath,
+      ]);
+    } finally {
+      permissions.dispose();
+    }
+  });
+}
+
 function batchIntent(role_preset: InvitationPreset["role_preset"] = "none") {
   const intent = captureBatch(
     actor,
@@ -119,7 +192,7 @@ function batchIntent(role_preset: InvitationPreset["role_preset"] = "none") {
     role_preset === "none"
       ? "ab@example.invalid,candidate,First\n\nabc@example.invalid,second,Second"
       : [
-          { email: "ab@example.invalid", login: "candidate", display: "First" },
+          { email: "ab@example.invalid", login: "", display: "" },
           {
             email: "abc@example.invalid",
             login: "second",
@@ -183,11 +256,16 @@ test("single and mixed Passkey invitations release links only for the exact appr
         ...full,
         roles: exact ? full.roles : ["activity_admin", "membership_admin"],
       };
+      const first = intent.kind === "batch" ? intent.target.recipients[0] : intent.target;
+      if (!first) throw new Error("Expected a reviewed recipient");
       const data =
         intent.kind === "create"
           ? { invitation: approved, token }
           : [
-              { invitation, token },
+              {
+                invitation: { ...invitation, login_name: first.login_name },
+                token,
+              },
               {
                 invitation: { ...approved, id: actor, login_name: "second" },
                 token: "E".repeat(43),
@@ -350,6 +428,7 @@ for (const cause of [
   "lost",
   "wrongActor",
   "wrongAddress",
+  "wrongLogin",
   "wrongType",
   "wrongDepartments",
   "wrongRoles",
@@ -370,6 +449,7 @@ for (const cause of [
         const item = { ...invitation };
         if (cause === "wrongActor") item.creator_id = id;
         if (cause === "wrongAddress") item.masked_email = "b…@example.invalid";
+        if (cause === "wrongLogin") item.login_name = "other";
         if (cause === "wrongType") {
           item.account_type = "portal";
           item.department_slugs = [];

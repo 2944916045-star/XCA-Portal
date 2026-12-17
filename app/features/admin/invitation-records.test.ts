@@ -52,6 +52,26 @@ test("review binds normalized identifiers, Unicode display name, exact lifetime 
   }
 });
 
+test("a single review fills only missing names and never writes generated names into the draft", () => {
+  const input = { ...draft, login: "", display: "  " };
+  const first = captureCreation(actor, input);
+  const second = captureCreation(actor, input);
+  if (!first || !second) throw new Error("Expected two email-only reviews");
+  expect(first.target.login_name).toMatch(/^user-[a-f0-9]{16}$/);
+  expect(first.target.display_name).toBe(first.target.login_name);
+  expect(Object.isFrozen(first.target)).toBe(true);
+  expect(second.target.login_name).not.toBe(first.target.login_name);
+  expect(input.login).toBe("");
+  expect(input.display).toBe("  ");
+  expect(captureCreation(actor, { ...draft, display: "" })?.target.display_name).toBe(
+    "invited_member-1",
+  );
+  expect(captureCreation(actor, { ...draft, login: " \t " })?.target).toMatchObject({
+    login_name: expect.stringMatching(/^user-[a-f0-9]{16}$/),
+    display_name: "New member",
+  });
+});
+
 test("membership approval is normalized, immutable and bound to a fresh single review", () => {
   const preset: InvitationPreset = {
     account_type: "member",
@@ -161,7 +181,7 @@ test("a pasted batch with a privileged default reviews only the resolved rows", 
 test("structured validation identifies every bad field on its current row and never truncates", () => {
   const rows = [
     { email: "a@b.c", login: "person", display: "First" },
-    { email: " A@B.C ", login: "PERSON", display: "" },
+    { email: " A@B.C ", login: "PERSON", display: "Bad\u200Bname" },
   ];
   expect(parseRecipients(rows).issues).toEqual([
     { line: 2, problem: "duplicateEmail" },
@@ -178,6 +198,36 @@ test("structured validation identifies every bad field on its current row and ne
   expect(captureBatch(actor, draft, [])).toBeUndefined();
   expect(captureBatch(actor, draft, people)).toBeUndefined();
   expect(captureBatch(actor, draft, people.slice(1))?.target.recipients).toHaveLength(20);
+});
+
+test("pasted and editable batches resolve optional names independently on each review", () => {
+  const text = "a@b.c\n\nb@b.c，Bee\nc@b.c\t\t Cloud \nd@b.c, , ";
+  const parsed = parseRecipients(text);
+  expect(parsed.count).toBe(4);
+  expect(parsed.issues).toEqual([]);
+  expect(parsed.inputs[0]).toEqual({ email: "a@b.c", login: "", display: "" });
+  const pasted = captureBatch(actor, draft, text);
+  const editable = captureBatch(actor, draft, parsed.inputs);
+  if (!pasted || !editable) throw new Error("Expected valid batches");
+  expect(pasted.lines).toEqual([1, 3, 4, 5]);
+  for (const { target } of [pasted, editable]) {
+    const [first, second, third, fourth] = target.recipients;
+    if (!first || !third || !fourth) throw new Error("Missing recipient");
+    for (const item of [first, third, fourth]) {
+      expect(item.login_name).toMatch(/^user-[a-f0-9]{16}$/);
+      expect(item.display_name).toBe(item === third ? "Cloud" : item.login_name);
+    }
+    expect(second).toMatchObject({ login_name: "bee", display_name: "bee" });
+    expect(new Set(target.recipients.map((r) => r.login_name)).size).toBe(4);
+  }
+  expect(editable.target.recipients[0]?.login_name).not.toBe(
+    pasted.target.recipients[0]?.login_name,
+  );
+  expect(parseRecipients("A@b.c\na@b.c\nb@b.c,Guest\nc@b.c,,\u200B").issues).toEqual([
+    { line: 2, problem: "duplicateEmail" },
+    { line: 3, problem: "login" },
+    { line: 4, problem: "display" },
+  ]);
 });
 
 test("pasted spreadsheet and comma-separated rows keep original lines and share the reviewed settings", () => {
@@ -208,7 +258,7 @@ test("pasted spreadsheet and comma-separated rows keep original lines and share 
 
 test("a batch rejects malformed, reserved, duplicated and excessive rows without silently dropping recipients", () => {
   const text =
-    "a@b.c,abc,A\n\nA@B.C,def,B\nd@b.c,ABC,D\ne@b.c,guest,E\nf@b.c,f,\ninvalid,g,G\nextra,g,h,i";
+    "a@b.c,abc,A\n\nA@B.C,def,B\nd@b.c,ABC,D\ne@b.c,guest,E\nf@b.c,f,\u200B\ninvalid,g,G\nextra,g,h,i";
   expect(parseRecipients(text).issues).toEqual([
     { line: 3, problem: "duplicateEmail" },
     { line: 4, problem: "duplicateLogin" },
@@ -235,7 +285,7 @@ test("an invalid D1 field or a sensitive reason cannot be reviewed", () => {
     { login: "a".repeat(129) },
     { display: "\u200B" },
     { display: "a\nb" },
-    { display: " ".repeat(128) },
+    { display: "a".repeat(129) },
     { reason: "a@example.invalid" },
     { reason: "code 123456" },
     { reason: "token: test" },

@@ -175,7 +175,7 @@ func TestActivityRotationMigration(t *testing.T) {
 
 	const checkpoint = `UPDATE activity_checkpoints SET rotation_seconds=$1`
 	const session = `UPDATE activity_checkin_sessions SET rotation_seconds=$1`
-	if err := migrations.Down(dsn); err != nil {
+	if err := migrations.MigrateTo(dsn, 12); err != nil {
 		t.Fatal(err)
 	}
 	assertMigrationVersion(t, c, 12)
@@ -230,6 +230,9 @@ func TestOldV10RejectionControlledRecoveryAndRuntimeAuditRole(t *testing.T) {
 			AND has_table_privilege('activity_audit_events', 'SELECT')
 			AND NOT has_table_privilege('activity_audit_events', 'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
 			AND NOT has_function_privilege('activity_audit_record_change()', 'EXECUTE')
+			AND NOT has_function_privilege('activity_audit_checkpoint_delete()', 'EXECUTE')
+			AND NOT has_function_privilege('activity_categories_audit_change()', 'EXECUTE')
+			AND has_table_privilege('activity_checkpoints', 'DELETE')
 			FROM pg_roles, pg_class c WHERE rolname = current_user AND c.oid = 'activity_audit_events'::regclass`,
 			runtime.Config().User).Scan(&restricted)
 		if err != nil || !restricted {

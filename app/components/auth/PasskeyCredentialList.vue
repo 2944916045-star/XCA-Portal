@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { UiButton, UiTag } from "@neoverse-ui/vue";
+import AccountReveal from "~/components/account/AccountReveal.vue";
 import type { PasskeySummary } from "~/features/auth/passkey/workflow";
 
 defineProps<{
@@ -17,6 +18,11 @@ function format(value: string | null): string {
     ? new Intl.DateTimeFormat(locale.value).format(new Date(value))
     : t("passkeyQa.never");
 }
+
+function backupLabel(credential: PasskeySummary): string {
+  if (credential.backup_state) return t("passkeyQa.backedUp");
+  return credential.backup_eligible ? t("passkeyQa.notBackedUp") : t("passkeyQa.backupUnsupported");
+}
 </script>
 
 <template>
@@ -29,66 +35,53 @@ function format(value: string | null): string {
         data-testid="qa-refresh"
         variant="ghost"
         size="sm"
-        :disabled="running"
-        :loading="state === 'loading'"
+        :disabled="running || state === 'loading'"
         @click="emit('refresh')"
       >
         {{ t("passkeyQa.refresh") }}
       </UiButton>
     </div>
-    <p v-if="!credentials" class="passkey-qa__hint" role="status">
-      {{
-        t(
-          state === "unavailable"
-            ? "accountCenter.passkeysUnavailable"
-            : "accountCenter.checkingPasskeys",
-        )
-      }}
-    </p>
-    <p v-else-if="credentials.length === 0" class="passkey-qa__hint" data-testid="qa-empty">
-      {{ t(embedded ? "accountCenter.passkeyEmpty" : "passkeyQa.empty") }}
-    </p>
-    <ul v-else class="passkey-qa__credentials">
-      <li
-        v-for="credential in credentials"
-        :key="credential.id"
-        class="passkey-qa__credential"
-        data-testid="qa-credential"
-      >
-        <div>
-          <code class="passkey-qa__id">{{ credential.id }}</code>
-          <p class="passkey-qa__meta">
-            {{ t("passkeyQa.created") }} {{ format(credential.created_at) }}
-          </p>
-          <p class="passkey-qa__meta">
-            {{ t("passkeyQa.lastUsed") }} {{ format(credential.last_used_at) }}
-          </p>
-          <p class="passkey-qa__meta passkey-qa__tags">
-            <span>{{ t("passkeyQa.backup") }}</span>
-            <UiTag :variant="credential.backup_eligible ? 'info' : 'neutral'" size="sm">
-              {{
-                credential.backup_eligible
-                  ? t("passkeyQa.backupEligible")
-                  : t("passkeyQa.backupLocal")
-              }}
-            </UiTag>
-            <UiTag :variant="credential.backup_state ? 'success' : 'neutral'" size="sm">
-              {{ credential.backup_state ? t("passkeyQa.backedUp") : t("passkeyQa.notBackedUp") }}
-            </UiTag>
-          </p>
-        </div>
-        <UiButton
-          data-testid="qa-revoke"
-          :data-credential="credential.id"
-          variant="secondary"
-          size="sm"
-          :disabled="running || readOnly"
-          @click="emit('revoke', credential.id)"
+    <AccountReveal
+      :loading="state === 'idle' || state === 'loading'"
+      :label="t('accountCenter.checkingPasskeys')"
+      variant="details"
+    >
+      <p v-if="!credentials" class="passkey-qa__hint" role="status">
+        {{ t("accountCenter.passkeysUnavailable") }}
+      </p>
+      <p v-else-if="credentials.length === 0" class="passkey-qa__hint" data-testid="qa-empty">
+        {{ t(embedded ? "accountCenter.passkeyEmpty" : "passkeyQa.empty") }}
+      </p>
+      <ul v-else class="passkey-qa__credentials">
+        <li
+          v-for="credential in credentials"
+          :key="credential.id"
+          class="passkey-qa__credential"
+          data-testid="qa-credential"
         >
-          {{ t("passkeyQa.revoke") }}
-        </UiButton>
-      </li>
-    </ul>
+          <div>
+            <code class="passkey-qa__id">{{ credential.id }}</code>
+            <p class="passkey-qa__meta">
+              <span>{{ t("passkeyQa.created") }} {{ format(credential.created_at) }}</span>
+              <span>{{ t("passkeyQa.lastUsed") }} {{ format(credential.last_used_at) }}</span>
+              <UiTag :variant="credential.backup_state ? 'success' : 'neutral'" size="sm">
+                {{ backupLabel(credential) }}
+              </UiTag>
+            </p>
+          </div>
+          <UiButton
+            data-testid="qa-revoke"
+            :data-credential="credential.id"
+            variant="secondary"
+            size="sm"
+            :disabled="running || readOnly"
+            @click="emit('revoke', credential.id)"
+          >
+            {{ t("passkeyQa.revoke") }}
+          </UiButton>
+        </li>
+      </ul>
+    </AccountReveal>
   </section>
 </template>
 
@@ -98,11 +91,11 @@ function format(value: string | null): string {
   color: var(--neoverse-color-text-muted);
   font-size: var(--neoverse-font-size-sm);
 }
-.passkey-qa__tags {
+.passkey-qa__meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--neoverse-space-2);
+  gap: var(--neoverse-space-1) var(--neoverse-space-3);
 }
 .passkey-qa__credentials {
   display: grid;

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth"
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/session"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/authorization"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/invitation"
 	"github.com/jackc/pgx/v5"
@@ -85,13 +86,16 @@ func (s *Service) verify(ctx context.Context, flow, code string, request []byte,
 	if err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE email_challenges SET used_at = statement_timestamp()
-		WHERE flow_id = $1 AND expires_at > statement_timestamp()`, flow)
+	// Read membership after the account lock wait or invitation provisioning, in the consumption statement.
+	// 消费验证码时读取成员资格，此时账户加锁或邀请预设写入已经完成。
+	err = tx.QueryRow(ctx, `UPDATE email_challenges AS c SET used_at = statement_timestamp()
+		FROM users AS u WHERE c.flow_id = $1 AND c.expires_at > statement_timestamp() AND u.id = $2
+		RETURNING `+session.ProfileSetupRequiredSQL, flow, identity.UserID).Scan(&identity.ProfileSetupRequired)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrInvalidCode
+	}
 	if err != nil {
 		return auth.ErrUnavailable
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrInvalidCode
 	}
 	if err := finish(ctx, tx, identity); err != nil {
 		if request != nil || errors.Is(err, auth.ErrOperationAbandoned) {
@@ -151,8 +155,9 @@ func activate(ctx context.Context, tx pgx.Tx, invitationID, email string) (auth.
 		return auth.Identity{}, auth.ErrUnavailable
 	}
 	var identity auth.Identity
-	err = tx.QueryRow(ctx, `INSERT INTO users (email, login_name, display_name, status) VALUES ($1, $2, $3, 'active')
-		RETURNING id::text, login_name, display_name`, email, activation.LoginName, activation.DisplayName).
+	err = tx.QueryRow(ctx, `INSERT INTO users (email, login_name, display_name, status, profile_setup_pending)
+		VALUES ($1, $2, $3, 'active', $4) RETURNING id::text, login_name, display_name`,
+		email, activation.LoginName, activation.DisplayName, activation.CreatesMember).
 		Scan(&identity.UserID, &identity.LoginName, &identity.DisplayName)
 	if err != nil {
 		var pgErr *pgconn.PgError

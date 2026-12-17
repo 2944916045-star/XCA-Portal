@@ -13,14 +13,13 @@ import {
   sendCode,
   sessionFrom,
 } from "./http";
+import { type SessionRead, SessionReads } from "./session-reads";
 import { startTabSync, type TabSync } from "./tab-sync";
 import type { AuthClient, AuthClientOptions, AuthSnapshot } from "./types";
 import { pendingOperation, WriteCoordinator } from "./write-coordination";
 
 export type { AuthIdentity, AuthResult, PasskeyAuthResult } from "./http";
 export type { AuthClient, AuthClientOptions, AuthSnapshot } from "./types";
-
-type SessionRead = Promise<AuthResult<AuthIdentity | null>>;
 
 class BrowserAuthClient implements AuthClient {
   private snapshot: AuthSnapshot = {
@@ -29,7 +28,7 @@ class BrowserAuthClient implements AuthClient {
     needsReconciliation: false,
   };
   private readonly listeners = new Set<(snapshot: AuthSnapshot) => void>();
-  private version = 0;
+  private readonly reads = new SessionReads((version, signal) => this.readSession(version, signal));
   private readonly displaySession = new DisplaySession();
   private profileRevision = 0;
   private pendingWrite = false;
@@ -44,7 +43,6 @@ class BrowserAuthClient implements AuthClient {
   private users = 0;
   private lifecycle: AbortController | undefined;
   private suspended = false;
-  private sharedRead: { version: number; task: SessionRead } | undefined;
   private tabSync: TabSync | undefined;
   private readonly fetcher: Fetcher;
   private readonly timeoutMs: number;
@@ -97,12 +95,7 @@ class BrowserAuthClient implements AuthClient {
     });
   };
   revalidateSession(): SessionRead {
-    if (this.sharedRead?.version === this.version) return this.sharedRead.task;
-    const task = this.getSession(this.lifecycle?.signal).finally(() => {
-      if (this.sharedRead?.task === task) this.sharedRead = undefined;
-    });
-    this.sharedRead = { version: this.version, task };
-    return task;
+    return this.reads.start(this.lifecycle?.signal, true);
   }
   private checkForeground = (): void => this.refresh(true);
 
@@ -140,7 +133,7 @@ class BrowserAuthClient implements AuthClient {
       this.users -= 1;
       if (this.users === 0) {
         this.suspended = true;
-        this.version += 1;
+        this.reads.invalidate();
         this.lifecycle?.abort();
         this.lifecycle = undefined;
         this.browserWindow?.removeEventListener("focus", this.checkForeground);
@@ -152,14 +145,17 @@ class BrowserAuthClient implements AuthClient {
   }
 
   async getSessionForDisplay(signal?: AbortSignal): Promise<AuthResult<AuthIdentity | null>> {
-    return this.displaySession.read(this.version, this.getSnapshot(), signal, () =>
+    return this.displaySession.read(this.reads.version, this.getSnapshot(), signal, () =>
       this.getSession(signal),
     );
   }
 
-  async getSession(signal?: AbortSignal): Promise<AuthResult<AuthIdentity | null>> {
-    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    const version = ++this.version;
+  getSession(signal?: AbortSignal): SessionRead {
+    if (signal?.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
+    return this.reads.start(signal);
+  }
+
+  private async readSession(version: number, signal?: AbortSignal): SessionRead {
     const previousStatus = this.snapshot.status;
     if (
       previousStatus === "unknown" ||
@@ -177,11 +173,13 @@ class BrowserAuthClient implements AuthClient {
         this.timeoutMs,
       );
     } catch (error) {
-      if (version === this.version)
+      this.reads.received(version);
+      if (version === this.reads.version)
         this.update({ status: previousStatus === "checking" ? "unknown" : previousStatus });
       throw error;
     }
-    if (version !== this.version || this.pendingWrite)
+    this.reads.received(version);
+    if (version !== this.reads.version || this.pendingWrite)
       return { ok: false, code: "service_unavailable" };
     const identity = sessionFrom(response);
     if (identity !== undefined) {
@@ -306,14 +304,14 @@ class BrowserAuthClient implements AuthClient {
     const operation = crypto.randomUUID();
     if (!this.persistOperation(operation)) return undefined;
     this.pendingWrite = true;
-    this.version += 1;
+    this.reads.invalidate();
     this.update();
     return operation;
   }
 
   private finishWrite(uncertain: boolean, operation: string, value?: AuthIdentity | null): void {
     this.pendingWrite = false;
-    this.version += 1;
+    this.reads.invalidate();
     if (uncertain) {
       this.uncertainWrite = true;
       this.uncertainOperationId = operation;

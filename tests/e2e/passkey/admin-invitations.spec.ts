@@ -43,13 +43,15 @@ async function directory(page: Page, narrow = false, global = false) {
   await expect(page.getByTestId("admin-invitations")).toBeVisible();
 }
 
-async function reviewCreation(page: Page) {
+async function reviewCreation(page: Page, emailOnly = false) {
   const login = `invite-${randomUUID().slice(0, 12)}`;
   const email = `${login}@example.invalid`;
   await page.getByTestId("invitation-create").press("Enter");
   await page.getByTestId("invitation-email").fill(email);
-  await page.getByTestId("invitation-login").fill(login);
-  await page.getByTestId("invitation-display").fill("Portal Candidate");
+  if (!emailOnly) {
+    await page.getByTestId("invitation-login").fill(login);
+    await page.getByTestId("invitation-display").fill("Portal Candidate");
+  }
   await page.getByTestId("invitation-ttl").fill("48");
   await page.getByTestId("invitation-reason").fill(reason);
   await page.getByTestId("invitation-review").press("Enter");
@@ -77,7 +79,7 @@ async function create(
   const full = preset === "full_admin";
   const member = preset !== "portal";
   await directory(page, false, full);
-  const { login, email } = await reviewCreation(page);
+  const { login, email } = await reviewCreation(page, preset === "member");
   const preview = page.getByTestId("invitation-preview-preset");
   await expect(preview).toHaveText("Portal account");
   if (member) {
@@ -119,7 +121,10 @@ async function create(
   expect(invitation.roles).toEqual(
     full ? ["access_admin", "activity_admin", "membership_admin"] : [],
   );
-  expect(invitation.login_name).toBe(login);
+  if (preset === "member") {
+    expect(invitation.login_name).toMatch(/^user-[a-f0-9]{16}$/);
+    expect(created.request().postDataJSON().display_name).toBe(invitation.login_name);
+  } else expect(invitation.login_name).toBe(login);
   expect(invitation.masked_email).toBe("i…@example.invalid");
   expect(invitation.status).toBe("active");
   expect(invitation.reason).toBe(reason);
@@ -141,7 +146,7 @@ async function create(
       token,
     ),
   ).toBe(false);
-  return { id: invitation.id, login, email, token };
+  return { id: invitation.id, login: invitation.login_name, email, token };
 }
 
 async function expectMasked(response: Response, { email, token }: Delivery) {
@@ -592,7 +597,7 @@ test("@live-passkey a mixed editable batch binds each override and delivers all 
     await defaults.getByRole("radio", { name: "正式学社成员" }).press("Space");
     await defaults.getByRole("checkbox", { name: "硬件组" }).press("Space");
     const names = [randomUUID(), randomUUID(), randomUUID()] as const;
-    const text = names.map((name) => `${name}@example.invalid\t${name}\tCandidate`).join("\n");
+    const text = names.map((name) => `${name}@example.invalid`).join("\n");
     await page.getByTestId("invitation-list").fill(text);
     await page.getByTestId("invitation-convert").click();
     const rows = page.getByTestId("invitation-editable-row");
@@ -637,9 +642,10 @@ test("@live-passkey a mixed editable batch binds each override and delivers all 
       result.map(({ invitation: row }) => [row.login_name, row.account_type, row.department_slugs]),
     ).toEqual([
       [names[0], "member", ["ai", "hardware"]],
-      [names[1], "portal", []],
-      [names[2], "member", []],
+      [expect.stringMatching(/^user-[a-f0-9]{16}$/), "portal", []],
+      [expect.stringMatching(/^user-[a-f0-9]{16}$/), "member", []],
     ]);
+    expect(new Set(result.map((row) => row.invitation.login_name)).size).toBe(3);
     await expect(page.getByTestId("invitation-delivery")).toHaveCount(3);
     await page.getByTestId("invitation-dismiss").click();
     await expect(page.getByTestId("invitation-refresh")).toBeVisible();

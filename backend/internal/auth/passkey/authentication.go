@@ -204,10 +204,12 @@ func (p *Passkeys) lockLoginCredential(ctx context.Context, tx pgx.Tx, id, handl
 	credential := &user.credentials[0]
 	var counter int64
 	var backupEligible, backupState, uvInitialized bool
-	err = tx.QueryRow(ctx, `SELECT id::text, credential_id, public_key, sign_count, backup_eligible, backup_state, uv_initialized
-		FROM passkey_credentials WHERE rp_id = $1 AND credential_id = $2 AND user_id = $3 AND revoked_at IS NULL FOR UPDATE`,
+	err = tx.QueryRow(ctx, `SELECT c.id::text, c.credential_id, c.public_key, c.sign_count, c.backup_eligible,
+		c.backup_state, c.uv_initialized, `+session.ProfileSetupRequiredSQL+`
+		FROM passkey_credentials AS c JOIN users AS u ON u.id = c.user_id
+		WHERE c.rp_id = $1 AND c.credential_id = $2 AND c.user_id = $3 AND c.revoked_at IS NULL FOR UPDATE OF c`,
 		p.rpID, id, user.identity.UserID).Scan(&user.recordID, &credential.ID, &credential.PublicKey, &counter,
-		&backupEligible, &backupState, &uvInitialized)
+		&backupEligible, &backupState, &uvInitialized, &user.identity.ProfileSetupRequired)
 	if err != nil {
 		return nil, loginLookupError(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/account"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/auth/session"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/config"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/httpapi/accounthttp"
+	"github.com/XAUFE-CA/XCA-Portal/backend/internal/invitation"
 	"github.com/XAUFE-CA/XCA-Portal/backend/internal/testdb"
 	"github.com/XAUFE-CA/XCA-Portal/backend/migrations"
 	"github.com/getkin/kin-openapi/openapi3"
@@ -129,6 +132,14 @@ func TestAccountHTTPPrivacyAndOwnership(t *testing.T) {
 		request(http.MethodGet, path, "", "", nil, http.StatusUnauthorized)
 	}
 	me := request(http.MethodGet, accounthttp.MePath, "", "", alice, http.StatusOK)
+	var summary struct {
+		Account map[string]json.RawMessage `json:"account"`
+		Profile map[string]json.RawMessage `json:"profile"`
+	}
+	if json.Unmarshal(me, &summary) != nil || summary.Account["login_name"] != nil || summary.Account["real_name"] != nil ||
+		string(summary.Profile["login_name"]) != `"alice"` || string(summary.Profile["real_name"]) != `""` || bytes.Contains(me, []byte(`"display_name"`)) {
+		t.Fatalf("unexpected self profile identity: %s", me)
+	}
 	if !bytes.Contains(me, []byte(fmt.Sprintf(`"id":"%s"`, aliceID))) ||
 		!bytes.Contains(me, []byte(`"authentication_method":"email_otp"`)) ||
 		!bytes.Contains(me, []byte(`"membership":null`)) || !bytes.Contains(me, []byte(`"email":"alice@example.invalid"`)) ||
@@ -141,22 +152,32 @@ func TestAccountHTTPPrivacyAndOwnership(t *testing.T) {
 		t.Fatalf("unexpected directory: %s", directory)
 	}
 
-	profile := `{"display_name":"Alice Portal","bio":"Hello","avatar_style":"forest","version":1,"college":"","major":"","class_name":""}`
+	profile := `{"login_name":"alice","real_name":"Alice Portal","bio":"Hello","avatar_style":"forest","version":1,"college":"法学院","major":"法学","class_name":"2015级1班"}`
+	request(http.MethodPut, accounthttp.ProfilePath, strings.Replace(profile, `"法学院"`, `""`, 1), cfg.PublicOrigin, alice, http.StatusBadRequest)
+	request(http.MethodPut, accounthttp.ProfilePath, strings.Replace(profile, `"法学"`, `""`, 1), cfg.PublicOrigin, alice, http.StatusBadRequest)
+	request(http.MethodPut, accounthttp.ProfilePath, strings.Replace(profile, "2015级1班", "", 1), cfg.PublicOrigin, alice, http.StatusBadRequest)
 	request(http.MethodPut, accounthttp.ProfilePath, profile, "", alice, http.StatusForbidden)
 	request(http.MethodPut, accounthttp.ProfilePath, profile, cfg.PublicOrigin, nil, http.StatusUnauthorized)
 	request(http.MethodPut, accounthttp.ProfilePath, strings.TrimSuffix(profile, "}")+`,"membership":"active"}`, cfg.PublicOrigin, alice, http.StatusBadRequest)
 	request(http.MethodPut, accounthttp.ProfilePath, strings.Replace(profile, "forest", "external", 1), cfg.PublicOrigin, alice, http.StatusBadRequest)
 	request(http.MethodGet, accounthttp.MePath, "", "https://other.example.invalid", alice, http.StatusForbidden)
-	first := request(http.MethodPut, accounthttp.ProfilePath, profile, cfg.PublicOrigin, alice, http.StatusOK)
-	if !bytes.Contains(first, []byte(`"version":2`)) {
-		t.Fatalf("profile must advance revision: %s", first)
+	taken := strings.Replace(profile, `"alice"`, `" BOB "`, 1)
+	conflict := request(http.MethodPut, accounthttp.ProfilePath, taken, cfg.PublicOrigin, alice, http.StatusConflict)
+	if !bytes.Contains(conflict, []byte(`"code":"login_name_unavailable"`)) {
+		t.Fatalf("unexpected login conflict response: %s", conflict)
 	}
-	conflict := request(http.MethodPut, accounthttp.ProfilePath, profile, cfg.PublicOrigin, alice, http.StatusConflict)
+	first := request(http.MethodPut, accounthttp.ProfilePath, profile, cfg.PublicOrigin, alice, http.StatusOK)
+	if !bytes.Contains(first, []byte(`"version":2`)) || !bytes.Contains(first, []byte(`"real_name":"Alice Portal"`)) ||
+		!bytes.Contains(first, []byte(`"login_name":"alice"`)) || bytes.Contains(first, []byte(`"display_name"`)) {
+		t.Fatalf("unexpected saved profile: %s", first)
+	}
+	conflict = request(http.MethodPut, accounthttp.ProfilePath, taken, cfg.PublicOrigin, alice, http.StatusConflict)
 	if !bytes.Contains(conflict, []byte(`"code":"profile_version_conflict"`)) {
 		t.Fatalf("unexpected conflict response: %s", conflict)
 	}
 	actual := request(http.MethodGet, accounthttp.ProfilePath, "", "", bob, http.StatusOK)
-	if !bytes.Contains(actual, []byte(`"version":1`)) || !bytes.Contains(actual, []byte(`"display_name":"bob"`)) || bytes.Contains(actual, []byte("Alice Portal")) {
+	if !bytes.Contains(actual, []byte(`"version":1`)) || !bytes.Contains(actual, []byte(`"login_name":"bob"`)) ||
+		!bytes.Contains(actual, []byte(`"real_name":""`)) || bytes.Contains(actual, []byte(`"display_name"`)) || bytes.Contains(actual, []byte("Alice Portal")) {
 		t.Fatalf("other account changed: %s", actual)
 	}
 	actual = request(http.MethodGet, accounthttp.MePath, "", "", alice, http.StatusOK)
@@ -168,4 +189,68 @@ func TestAccountHTTPPrivacyAndOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	request(http.MethodPut, accounthttp.ProfilePath, profile, cfg.PublicOrigin, alice, http.StatusUnauthorized)
+}
+
+func TestProfileLoginWaitsForInvitationReservation(t *testing.T) {
+	dsn := testdb.New(t)
+	if err := migrations.Up(dsn); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.New(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	cookie, _ := accountFixture(t, pool, "owner")
+	svc := account.New(pool)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(t.Context())
+	invite, _, err := invitation.CreateInTx(ctx, tx, invitation.CreateInput{
+		Email: "invited@example.invalid", LoginName: "reserved", DisplayName: "Invitation", TTL: time.Hour,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := account.ProfileUpdate{Version: 1, LoginName: " RESERVED ", AvatarStyle: "default", College: "法学院", Major: "法学", ClassName: "2015级1班"}
+	done := make(chan error, 1)
+	go func() {
+		_, err := svc.UpdateProfile(ctx, cookie.Value, change)
+		done <- err
+	}()
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		var waiting bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted
+			AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("profile rename bypassed the uncommitted reservation: %v", err)
+		case <-tick.C:
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, account.ErrLoginNameUnavailable) {
+		t.Fatalf("profile rename ignored the winning invitation: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE invitations SET created_at = now() - interval '2 hours',
+		expires_at = now() - interval '1 hour' WHERE id = $1`, invite.ID); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := svc.UpdateProfile(ctx, cookie.Value, change)
+	if err != nil || saved.LoginName != "reserved" || saved.Version != 2 {
+		t.Fatalf("expired invitation prevented a rename: %+v, %v", saved, err)
+	}
 }

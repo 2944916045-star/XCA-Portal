@@ -1,11 +1,11 @@
 import { bindShortcut, createIntroContext } from "./intro-runtime";
 import { registerLifecycle, skipIntro, startIntro, toggleExpanded } from "./intro-sequence";
 
-export function useIntroPresentation(getCommandCount: () => number) {
+export function useIntroPresentation(getCommandCount: () => number, bypassEntry: () => boolean) {
   const context = createIntroContext(getCommandCount);
   context.state.skip = () => skipIntro(context);
   bindShortcut(context);
-  registerLifecycle(context);
+  registerLifecycle(context, bypassEntry);
   return {
     phase: context.phase,
     fullEntry: context.fullEntry,

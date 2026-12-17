@@ -9,7 +9,7 @@ export function usePermissions(accountId: () => string) {
   let stopAuth: (() => void) | undefined;
   const invalidate = () => void controller.refresh(true);
   function foreground() {
-    if (document.visibilityState === "visible") invalidate();
+    if (document.visibilityState === "visible") void controller.foreground();
   }
   const stop = watch(accountId, () => controller.reconcile(), { flush: "sync" });
   onMounted(() => {

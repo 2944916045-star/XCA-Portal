@@ -330,7 +330,7 @@ test("permissions follow the HttpOnly cookie when it changes without an owner no
     const { account: subject, profile } = await account();
     await route.fulfill({
       json: {
-        identity: { user_id: subject.id, user: subject.login_name, label: profile.display_name },
+        identity: { user_id: subject.id, user: profile.login_name, label: profile.login_name },
       },
     });
   });
@@ -362,11 +362,11 @@ test("permissions follow the HttpOnly cookie when it changes without an owner no
   }
   const panel = page.getByTestId("account-permissions");
   const subjectName = page.getByTestId("account-identity").getByRole("heading");
-  await expect(subjectName).toHaveText(member.profile.display_name);
+  await expect(subjectName).toHaveText(member.profile.real_name);
   await expect(panel.getByRole("status")).toHaveAttribute("data-state", "unavailable");
   await expect(panel).not.toContainText(/内容管理员|Content administrator/);
   await panel.getByRole("button", { name: /重试|Try again/ }).click();
-  await expect(subjectName).toHaveText(alternate.profile.display_name);
+  await expect(subjectName).toHaveText(alternate.profile.real_name);
   await expect(panel).toContainText("Content administrator");
 
   const checking = Promise.withResolvers<void>();
@@ -384,7 +384,16 @@ test("permissions follow the HttpOnly cookie when it changes without an owner no
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await checking.promise;
-    await expect(panel.getByRole("status")).toHaveAttribute("aria-busy", "true");
+    const status = panel.getByRole("status");
+    await expect(status).toHaveAttribute("aria-busy", "false");
+    await expect(status).toContainText("Content administrator");
+    await page.evaluate(() => {
+      const channel = new BroadcastChannel("xca-auth");
+      channel.postMessage({ type: "permissions-invalidated" });
+      channel.close();
+    });
+    await expect(status).toHaveAttribute("aria-busy", "true");
+    await expect(status.locator(".account-reveal__skeleton")).toBeVisible();
     await expect(panel).not.toContainText("Content administrator");
   } finally {
     resume.resolve();

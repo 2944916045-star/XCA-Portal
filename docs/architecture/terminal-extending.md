@@ -102,7 +102,7 @@ session.setAppearance({ background: "custom-image" });
 
 ## 多步交互与登录
 
-`ctx.choose(title, items)` 返回菜单选择；`ctx.ask({ label, kind })` 返回单次输入，kind 为 `text`、`secret` 或 `otp`。回答直接交给等待中的命令，不进入历史、普通输入草稿或 Transcript。Esc、Ctrl+C 和取消按钮释放等待状态。
+`ctx.choose(title, items)` 返回菜单选择；`ctx.ask({ label, kind })` 返回单次输入，kind 为 `text`、`email`、`secret` 或 `otp`。回答直接交给等待中的命令，不进入历史、普通输入草稿或 Transcript。Esc、Ctrl+C 和取消按钮释放等待状态。
 
 `TerminalServices.auth` 注入终端交互适配器。应用级客户端位于 `app/features/auth/session/client.ts`，不依赖终端或门户组件，普通页面可直接使用。`whoami` 只在内存复用五秒内刚确认的身份结果；会话变更或跨标签页失效通知会使结果立即失效。收到 `429` 后遵守 `Retry-After`，不自动重试。登录、安全操作与访问授权仍使用各自的服务端校验。客户端按服务端会话维护 `unknown`、`checking`、`guest`、`authenticated` 与 `error` 状态。网络故障不是游客。首页挂载后订阅身份并恢复会话，卸载时释放订阅和请求，不重建客户端。门户不设公开的独立登录页。导航与个人中心的访客入口指向 `/#xca-terminal`，只在空命令行预填 `login`，由用户确认执行及选择认证方式。
 
@@ -117,7 +117,7 @@ interface AuthGateway {
 }
 ```
 
-`AuthResult` 用判别联合区分成功和公开错误。`login` 选择已有账户或邀请激活，经敏感输入提交邀请及 OTP，仅验证成功时更新身份。`logout` 在服务端确认后清除身份；`whoami` 仅在成功查询得到空身份时显示游客。验证或注销响应不确定时标记待核对，通过新的会话查询恢复，不自动重试 OTP 或重放欢迎消息。
+`AuthResult` 用判别联合区分成功和公开错误。手动执行 `login` 时选择已有账户或邀请激活。[邀请链接](admin.md#创建交付与激活) 直接进入受邀邮箱输入，不执行命令行草稿，不自动发送验证码。仅验证成功时更新身份。`logout` 在服务端确认后清除身份；`whoami` 仅在成功查询得到空身份时显示游客。验证或注销响应不确定时标记待核对，通过新的会话查询恢复，不自动重试 OTP 或重放欢迎消息。
 
 命令可用 `timeoutMs` 声明总期限；普通命令仍为 30 秒，登录为 12 分钟。OTP 输入等待最多 8 分钟，各次网络请求最多 15 秒。取消、超时和卸载中止本地等待与请求，但不承诺服务端事务回滚。邀请、OTP 和会话凭证不进入历史、输出、补全或日志。
 

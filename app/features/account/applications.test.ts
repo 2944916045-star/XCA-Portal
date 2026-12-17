@@ -156,6 +156,20 @@ test("an interrupted revocation reconciles without claiming success or replaying
   h.controller.stop();
 });
 
+test("a foreground refresh keeps an open confirmation only for the same grant", async () => {
+  const h = await fixture();
+  await h.controller.start(member);
+  h.controller.select(h.first());
+  await h.controller.foreground();
+  expect(h.controller.target.value).toBe(h.first());
+  h.replyWith(() => list([{ ...app, granted_at: "2026-06-01T00:00:00Z" }]));
+  await h.controller.foreground();
+  expect(h.controller.target.value).toBeUndefined();
+  await h.controller.confirm();
+  expect(h.requests.map((request) => request.method)).toEqual(["GET", "GET", "GET"]);
+  h.controller.stop();
+});
+
 test("a cookie switch before confirmation cannot send the old account's choice", async () => {
   const h = await fixture();
   await h.controller.start(member);

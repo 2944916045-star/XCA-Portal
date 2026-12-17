@@ -162,8 +162,10 @@ func TestAuthenticationHTTPLifecycle(t *testing.T) {
 	response = do("POST", "/api/v1/auth/email/verify", string(payload), nil)
 	type sessionResponse struct {
 		Identity struct {
-			UserID string `json:"user_id"`
-			User   string `json:"user"`
+			UserID               string `json:"user_id"`
+			User                 string `json:"user"`
+			Label                string `json:"label"`
+			ProfileSetupRequired *bool  `json:"profile_setup_required"`
 		} `json:"identity"`
 	}
 	var result sessionResponse
@@ -175,8 +177,8 @@ func TestAuthenticationHTTPLifecycle(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT id::text FROM users WHERE login_name = 'http-member'`).Scan(&memberID); err != nil {
 		t.Fatal(err)
 	}
-	if result.Identity.UserID != memberID {
-		t.Fatal("verified identity does not identify the activated account")
+	if result.Identity.UserID != memberID || result.Identity.Label != "HTTP Member" || result.Identity.ProfileSetupRequired != nil {
+		t.Fatal("ordinary activation did not return the original public identity without a setup flag")
 	}
 	sessionCookie := func(response *http.Response) *http.Cookie {
 		t.Helper()
@@ -213,6 +215,32 @@ func TestAuthenticationHTTPLifecycle(t *testing.T) {
 	response.Body.Close()
 	if response.StatusCode != 200 || err != nil || permissions.UserID != current.Identity.UserID {
 		t.Fatal("permissions do not identify the current session's account")
+	}
+	if _, err := pool.Exec(ctx, `UPDATE users SET profile_setup_pending=true;
+		INSERT INTO memberships(user_id,status,joined_at) SELECT id,'active',now() FROM users;
+		INSERT INTO account_profiles(user_id,bio,avatar_style,real_name) SELECT id,'','default','Private' FROM users`); err != nil {
+		t.Fatal(err)
+	}
+	response = do("GET", "/api/v1/auth/session", "", cookie)
+	var pending sessionResponse
+	err = json.NewDecoder(response.Body).Decode(&pending)
+	response.Body.Close()
+	if response.StatusCode != 200 || err != nil || pending.Identity.ProfileSetupRequired == nil || !*pending.Identity.ProfileSetupRequired {
+		t.Fatal("session did not request setup for an active pending member")
+	}
+	pending.Identity.ProfileSetupRequired = nil
+	if pending != result {
+		t.Fatal("the private profile changed the public session identity")
+	}
+	if _, err := pool.Exec(ctx, `UPDATE memberships SET status='suspended'`); err != nil {
+		t.Fatal(err)
+	}
+	response = do("GET", "/api/v1/auth/session", "", cookie)
+	var suspended sessionResponse
+	err = json.NewDecoder(response.Body).Decode(&suspended)
+	response.Body.Close()
+	if response.StatusCode != 200 || err != nil || suspended != result {
+		t.Fatal("suspension did not hide the setup flag while preserving the session")
 	}
 	response = do("POST", "/api/v1/auth/logout", "{}", cookie)
 	response.Body.Close()

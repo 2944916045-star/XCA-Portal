@@ -46,12 +46,7 @@ async function openAccount(page: Page) {
   await expect(page.getByTestId("account-overview")).toBeVisible();
 }
 
-async function editProfileAndVerifyPeer(
-  page: Page,
-  context: BrowserContext,
-  marker: string,
-  email: string,
-) {
+async function editProfileAndVerifyPeer(page: Page, context: BrowserContext, marker: string) {
   await openAccount(page);
   const peer = await context.newPage();
   try {
@@ -60,9 +55,19 @@ async function editProfileAndVerifyPeer(
     await expect(peerName).not.toHaveText(marker);
     await expect(peer.getByTestId("account-admin-entry")).toHaveCount(0);
     await profileLink(page).click();
-    await expect(page.getByTestId("profile-email")).toHaveValue(email);
-    await page.getByTestId("profile-display-name").fill(marker);
+    await expect(page.getByTestId("profile-email")).toHaveCount(0);
+    await page.getByTestId("profile-college").click();
+    await page.getByRole("option", { name: "信息学院", exact: true }).click();
+    await page.getByTestId("profile-major").click();
+    await page.getByRole("option", { name: "软件工程", exact: true }).click();
+    await page.getByTestId("profile-real-name").fill(marker);
     await page.getByTestId("profile-bio").fill("Saved against the isolated Go service.");
+    await expect(page.getByTestId("profile-save")).toBeDisabled();
+    await page.getByTestId("profile-class-year").click();
+    await page.getByRole("option", { name: /^2015( 级)?$/ }).click();
+    await expect(page.getByTestId("profile-save")).toBeDisabled();
+    await page.getByTestId("profile-class-number").click();
+    await page.getByRole("option", { name: /^(1 班|Class 1)$/ }).click();
     await expect(page.getByTestId("profile-current-send")).toHaveCount(0);
     const saved = page.waitForResponse(
       (response) =>
@@ -85,7 +90,10 @@ async function verifyProfilePrivacy(page: Page, request: APIRequestContext, mark
   expect(await ssr.text()).not.toContain(marker);
   await page.reload();
   await expect(page.getByTestId("account-center")).toHaveAttribute("data-status", "ready");
-  await expect(page.getByTestId("profile-display-name")).toHaveValue(marker);
+  await expect(page.getByTestId("profile-real-name")).toHaveValue(marker);
+  await expect(page.getByTestId("profile-major")).toContainText("软件工程");
+  await expect(page.getByTestId("profile-class-year")).toContainText("2015");
+  await expect(page.getByTestId("profile-class-number")).toContainText(/1 班|Class 1/);
   await organizationLink(page).click();
   await expect(page.getByTestId("account-membership")).toBeVisible();
 }
@@ -109,12 +117,12 @@ test("@live-passkey account center edits a real profile and reuses Passkey enrol
   await terminalInvitationLogin(page, request, target);
 
   const before = await getAccount(context.request);
-  expect(before.account.login_name).toBe(target.login);
+  expect(before.profile.login_name).toBe(target.login);
   expect(before.account.authentication_method).toBe("email_otp");
   expect(before.membership).toBeNull();
 
   try {
-    await editProfileAndVerifyPeer(page, context, marker, target.email);
+    await editProfileAndVerifyPeer(page, context, marker);
     await verifyProfilePrivacy(page, context.request, marker);
     expect(
       dbScalar(`SELECT count(*) FROM memberships WHERE user_id = '${before.account.id}'`),
@@ -122,6 +130,7 @@ test("@live-passkey account center edits a real profile and reuses Passkey enrol
 
     await securityLink(page).click();
     await expect(page.getByTestId("account-security")).toBeVisible();
+    await expect(page.getByTestId("account-current-email")).toHaveText(target.email);
     await registerPasskey(page);
     await page.getByTestId("qa-logout").click();
     await expect(page.getByTestId("account-center")).toHaveAttribute("data-status", "guest");
@@ -130,20 +139,6 @@ test("@live-passkey account center edits a real profile and reuses Passkey enrol
     expect((await getAccount(context.request)).account.authentication_method).toBe("passkey");
   } finally {
     try {
-      const current = await getAccount(context.request);
-      const restored = await context.request.put("/api/v1/account/profile", {
-        headers: { Origin: new URL(page.url()).origin },
-        data: {
-          display_name: before.profile.display_name,
-          bio: before.profile.bio,
-          avatar_style: before.profile.avatar_style,
-          college: before.profile.college,
-          major: before.profile.major,
-          class_name: before.profile.class_name,
-          version: current.profile.version,
-        },
-      });
-      expect(restored.ok()).toBe(true);
       dbExec(`DELETE FROM account_profiles WHERE user_id = '${before.account.id}'`);
     } finally {
       resetPasskeyState();

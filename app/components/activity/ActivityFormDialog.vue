@@ -9,11 +9,11 @@ import {
   UiSelect,
   UiTextarea,
 } from "@neoverse-ui/vue";
-import { computed, ref } from "vue";
+import { computed, reactive, ref, toRefs } from "vue";
+import AuditRange from "~/components/admin/AuditRange.vue";
 import { createAdminActivity, updateAdminActivity } from "~/features/activity/api";
 import { activityDraft, activityPayload } from "~/features/activity/editor";
 import {
-  ACTIVITY_CATEGORIES,
   ACTIVITY_ELIGIBILITIES,
   ACTIVITY_FORMATS,
   ACTIVITY_ONLINE_POLICIES,
@@ -22,16 +22,22 @@ import {
   activityErrorKey,
 } from "~/features/activity/types";
 import type { MessageKey } from "~/i18n";
+import ActivityCategoryField from "./ActivityCategoryField.vue";
 
 const props = defineProps<{ editing?: ActivityDetail; actorId: string }>();
 const emit = defineEmits<{ close: []; saved: [detail: ActivityDetail] }>();
 const { t } = useSiteLocale();
-const form = ref(activityDraft(props.editing));
-const busy = ref(false);
-const error = ref<MessageKey>();
-const categories = computed(() =>
-  ACTIVITY_CATEGORIES.map((value) => ({ value, label: t(`activity.category.${value}`) })),
-);
+const creation = useActivityCreation();
+const editor =
+  !props.editing && creation.value?.owner === props.actorId
+    ? creation.value
+    : reactive({
+        form: activityDraft(props.editing),
+        busy: false,
+        error: undefined as MessageKey | undefined,
+      });
+const { form, busy, error } = toRefs(editor);
+const invalidClock = ref(false);
 const formats = computed(() =>
   ACTIVITY_FORMATS.map((value) => ({ value, label: t(`activity.format.${value}`) })),
 );
@@ -48,6 +54,10 @@ const policies = computed(() =>
 async function save() {
   if (busy.value) return;
   const edit = props.editing;
+  if (invalidClock.value) {
+    error.value = "adminAudit.invalidClock";
+    return;
+  }
   const payload = activityPayload(form.value, edit);
   if ("error" in payload) {
     error.value = payload.error;
@@ -59,8 +69,11 @@ async function save() {
     ? await updateAdminActivity(edit.id, { ...payload.input, version: edit.version }, props.actorId)
     : await createAdminActivity(payload.input, props.actorId);
   busy.value = false;
-  if (res.ok) emit("saved", res.data);
-  else
+  if (res.ok) {
+    if (!edit && creation.value !== editor) return;
+    if (!edit) creation.value = undefined;
+    emit("saved", res.data);
+  } else
     error.value = activityErrorKey(
       res.code,
       !edit || form.value.slug.trim() !== edit.slug ? "create" : "edit",
@@ -115,19 +128,13 @@ async function save() {
         <p v-if="editing && editing.status !== 'draft'" class="activity-muted">
           {{ t("activity.editor.fixedSlug") }}
         </p>
+        <ActivityCategoryField
+          v-model="form.categories"
+          :actor-id="actorId"
+          :disabled="busy"
+          @update:model-value="error = undefined"
+        />
         <div class="activity-form-grid">
-          <UiField
-            v-slot="{ controlAttrs }"
-            control-id="act-cat"
-            :label="t('activity.admin.category')"
-          >
-            <UiSelect
-              v-bind="controlAttrs"
-              v-model="form.category"
-              :options="categories"
-              :aria-label="t('activity.admin.category')"
-            />
-          </UiField>
           <UiField
             v-slot="{ controlAttrs }"
             control-id="act-organizer"
@@ -135,37 +142,28 @@ async function save() {
           >
             <UiInput v-bind="controlAttrs" v-model="form.organizer_label" maxlength="120" />
           </UiField>
+          <UiField
+            v-slot="{ controlAttrs }"
+            control-id="act-summary"
+            :label="t('activity.admin.summary')"
+          >
+            <UiInput v-bind="controlAttrs" v-model="form.summary" maxlength="400" />
+          </UiField>
         </div>
-        <UiField
-          v-slot="{ controlAttrs }"
-          control-id="act-summary"
-          :label="t('activity.admin.summary')"
-        >
-          <UiInput v-bind="controlAttrs" v-model="form.summary" maxlength="400" />
-        </UiField>
         <UiCheckbox v-model="form.featured">{{ t("activity.admin.featured") }}</UiCheckbox>
       </section>
 
       <section class="activity-section">
         <h3>{{ t("activity.editor.schedule") }}</h3>
-        <div class="activity-form-grid">
-          <UiField
-            v-slot="{ controlAttrs }"
-            control-id="act-start"
-            :label="t('activity.admin.startsAt')"
-            required
-          >
-            <UiInput v-bind="controlAttrs" v-model="form.starts_at" type="datetime-local" />
-          </UiField>
-          <UiField
-            v-slot="{ controlAttrs }"
-            control-id="act-end"
-            :label="t('activity.admin.endsAt')"
-            required
-          >
-            <UiInput v-bind="controlAttrs" v-model="form.ends_at" type="datetime-local" />
-          </UiField>
-        </div>
+        <AuditRange
+          v-model:from="form.starts_at"
+          v-model:to="form.ends_at"
+          :labels="{ from: t('activity.admin.startsAt'), to: t('activity.admin.endsAt') }"
+          required
+          @update:invalid="invalidClock = $event"
+          @update:from="error = undefined"
+          @update:to="error = undefined"
+        />
         <div class="activity-form-grid">
           <UiField
             v-slot="{ controlAttrs }"

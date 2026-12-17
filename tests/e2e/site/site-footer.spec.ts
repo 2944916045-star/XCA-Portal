@@ -18,7 +18,7 @@ test("the about footer carries the copyright, licenses, credits and the build co
   page,
 }) => {
   await page.goto("/about", { waitUntil: "domcontentloaded" });
-  const footer = page.getByRole("contentinfo");
+  const footer = page.locator(".site-shell").getByRole("contentinfo");
   await expect(footer).toHaveCount(1);
   await expect(footer).toBeVisible();
   await expect(footer.locator(".site-footer__tagline")).toHaveText(TAGLINE_EN);
@@ -339,7 +339,9 @@ test("the home footer stays below the fold on desktop and mobile", async ({ page
   ]) {
     await page.setViewportSize({ width, height });
     await page.goto("/", { waitUntil: "domcontentloaded" });
-    const footer = page.getByRole("contentinfo");
+    // The preview dialog can mount its own footer between the count and the measurement.
+    // 预览弹窗可能在计数和测量之间挂载自己的页脚。
+    const footer = page.locator(".site-shell").getByRole("contentinfo");
     await expect(footer).toHaveCount(1);
     const top = await footer.evaluate((node) => node.getBoundingClientRect().top);
     expect(top, `footer above the fold at ${width}px`).toBeGreaterThanOrEqual(height - 1);

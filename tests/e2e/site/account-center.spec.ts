@@ -270,7 +270,7 @@ for (const field of ["bio", "avatar"] as const) {
     }
     expect(fixture.writes).toHaveLength(1);
     expect(fixture.writes[0]?.version).toBe(1);
-    expect(fixture.account?.profile.display_name).toBe(member.profile.display_name);
+    expect(fixture.account?.profile.real_name).toBe(member.profile.real_name);
   });
 }
 
@@ -281,23 +281,23 @@ test("tabs editing different fields cannot silently overwrite either draft", asy
   const fixture = await installAccountFixture(context);
   const peer = await openTwoEditors(context, page);
   await bio(page).fill("Shared server update");
-  await name(peer).fill("Different local display name");
+  await name(peer).fill("Lin Chen");
   await save(page).click();
   await expect(page.getByTestId("profile-notice")).toHaveAttribute("data-code", "saved");
   await expect(peer.getByTestId("profile-conflict")).toBeVisible();
-  await expect(name(peer)).toHaveValue("Different local display name");
+  await expect(name(peer)).toHaveValue("Lin Chen");
   await expect(save(peer)).toBeDisabled();
   expect(fixture.writes).toHaveLength(1);
   expect(fixture.account?.profile.bio).toBe("Shared server update");
 
   await peer.getByTestId("profile-conflict-keep").click();
-  await expect(name(peer)).toHaveValue("Different local display name");
+  await expect(name(peer)).toHaveValue("Lin Chen");
   await expect(bio(peer)).toHaveValue("Shared server update");
   await expect(peer.getByTestId("profile-conflict")).toHaveCount(0);
   expect(fixture.writes).toHaveLength(1);
   await save(peer).click();
   await expect(peer.getByTestId("profile-notice")).toHaveAttribute("data-code", "saved");
-  expect(fixture.account?.profile.display_name).toBe("Different local display name");
+  expect(fixture.account?.profile.real_name).toBe("Lin Chen");
   expect(fixture.account?.profile.bio).toBe("Shared server update");
 });
 

@@ -124,7 +124,7 @@ func sampleDraft(slug string, capacity *int, waitlist bool) activity.ActivityInp
 		Title:              "XCA Systems Talk " + slug,
 		Summary:            "Deep dive into concurrent PostgreSQL patterns.",
 		DescriptionMD:      "## Agenda\n\nHands-on systems engineering session.",
-		Category:           activity.CategoryTechTalk,
+		Categories:         []string{activity.CategoryTechTalk},
 		OrganizerLabel:     "XCA Tech Group",
 		Format:             activity.FormatHybrid,
 		Location:           "Room 302",

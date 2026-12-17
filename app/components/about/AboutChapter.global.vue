@@ -57,7 +57,13 @@ const stepFlow = ref<HTMLElement>();
 watch(
   stepFlow,
   (element, _, onCleanup) => {
-    if (!element || !window.matchMedia("(prefers-reduced-motion: no-preference)").matches) return;
+    if (!element) return;
+    // UiStepFlow owns these nested surfaces; their rims must scroll with the enclosing card too.
+    // 嵌套表面由 UiStepFlow 生成，其玻璃边缘也必须随外层卡片一起滚动。
+    for (const surface of element.querySelectorAll("[data-surface]")) {
+      surface.setAttribute("data-neoverse-glass-edge-pass", "css");
+    }
+    if (!window.matchMedia("(prefers-reduced-motion: no-preference)").matches) return;
     // Reveal the example once as it enters view, without replaying on scroll or locale changes.
     // 示例首次进入视口时播放一次，滚动或切换语言时不重播。
     const observer = new IntersectionObserver(
@@ -74,8 +80,8 @@ watch(
   { flush: "post" },
 );
 
-// Compose four Plan D + Plan F chapters on theme-aligned Aurora Glass surfaces.
-// 使用跟随全站明暗主题的极光玻璃原语组合融合方案 D 与 F 的四个章节。
+// Keep Aurora Glass rims on their own scroll planes so they move and stack with their surfaces.
+// 极光玻璃边缘留在各自的滚动层，随卡片一起移动并参与正常层叠。
 defineProps<{
   variant: "hero" | "values" | "topics" | "participate";
 }>();
@@ -90,7 +96,13 @@ defineProps<{
   >
     <div class="about-hero-grid">
       <AboutChapterNumeral class="about-chapter__numeral--hero" :digit="1" />
-      <UiCard as="div" surface="auto" class="about-hero__carrier" data-about-depth="stage">
+      <UiCard
+        as="div"
+        surface="auto"
+        class="about-hero__carrier"
+        data-neoverse-glass-edge-pass="css"
+        data-about-depth="stage"
+      >
         <UiProse as="div" measure="none" class="about-hero__content about-intro">
           <slot />
           <ul class="about-chip-row" :aria-label="t('about.hero.pillarsLabel')">
@@ -111,7 +123,13 @@ defineProps<{
   >
     <div class="about-values-grid">
       <AboutChapterNumeral class="about-chapter__numeral--values" :digit="2" />
-      <UiCard as="div" surface="auto" class="about-values__carrier" data-about-depth="stage">
+      <UiCard
+        as="div"
+        surface="auto"
+        class="about-values__carrier"
+        data-neoverse-glass-edge-pass="css"
+        data-about-depth="stage"
+      >
         <UiProse as="div" measure="none" class="about-values__head">
           <slot />
         </UiProse>
@@ -133,6 +151,7 @@ defineProps<{
         as="div"
         surface="auto"
         class="about-values__breakout about-values"
+        data-neoverse-glass-edge-pass="css"
         data-about-depth="foreground"
       >
         <span class="about-values__breakout-quote" aria-hidden="true">
@@ -150,6 +169,7 @@ defineProps<{
       <UiSurface
         surface="auto"
         class="about-values__mark"
+        data-neoverse-glass-edge-pass="css"
         data-about-depth="object"
         aria-hidden="true"
       >
@@ -170,6 +190,7 @@ defineProps<{
         as="section"
         surface="auto"
         class="about-topic about-topic--primary"
+        data-neoverse-glass-edge-pass="css"
         data-about-depth="stage"
       >
         <UiProse as="div" measure="none" class="about-topic__prose">
@@ -185,6 +206,7 @@ defineProps<{
         as="section"
         surface="auto"
         class="about-topic about-topic--secondary"
+        data-neoverse-glass-edge-pass="css"
         data-about-depth="foreground"
       >
         <UiProse as="div" measure="none" class="about-topic__prose">
@@ -207,7 +229,13 @@ defineProps<{
   >
     <div class="about-participate-grid">
       <AboutChapterNumeral class="about-chapter__numeral--participate" :digit="4" />
-      <UiCard as="div" surface="auto" class="about-participate__carrier" data-about-depth="stage">
+      <UiCard
+        as="div"
+        surface="auto"
+        class="about-participate__carrier"
+        data-neoverse-glass-edge-pass="css"
+        data-about-depth="stage"
+      >
         <div class="about-participate__body about-participate" data-neoverse-size-motion>
           <UiProse as="div" measure="none" class="about-participate__prose">
             <slot />
@@ -221,6 +249,7 @@ defineProps<{
         as="div"
         surface="auto"
         class="about-actions about-participate__dock"
+        data-neoverse-glass-edge-pass="css"
         data-about-depth="foreground"
       >
         <slot name="actions" />

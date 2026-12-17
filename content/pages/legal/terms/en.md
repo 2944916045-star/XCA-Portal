@@ -3,7 +3,7 @@ document: terms
 locale: en
 title: Terms of Service
 description: Terms for accessing and using XCA Portal, including accounts, authentication, the account center, membership and permissions, unified identity authorization, acceptable use, intellectual property, and liability.
-updated: "2026-12-14"
+updated: "2026-12-16"
 status: effective
 ---
 
@@ -73,7 +73,7 @@ XCA may suspend an account, revoke sessions and application authorizations, or r
 
 ### 3.4 Profile corrections and deletion
 
-The display name, bio, and avatar preset can be changed in the account center. An administrator specifies the email address and login name when creating an invitation; to correct them, contact XCA under Section 11.
+After activating a membership invitation, enter your real name and academic details, then confirm or choose your username. Your username is displayed on the site and must not be taken by another account or reserved by an active invitation. You can change your username, real name, academic details, bio and avatar in the account center. Select your college, major, entry year and class to save profile changes. Changing only your sign-in email requires verification of both the current and new addresses, but does not require academic details.
 
 Self-service account deletion is not currently available. You may request account deletion under Section 11.
 
@@ -111,7 +111,7 @@ You submit email addresses, invitation codes, and verification codes through the
 
 ### 5.2 Profile
 
-The display name, bio, and avatar preset in your profile must comply with applicable law and must not impersonate others, infringe the rights of others, or publish unlawful information. The bio is limited to 280 characters, and avatars are limited to site presets.
+Your username, real name, bio and avatar must comply with applicable law and must not impersonate others, infringe the rights of others, or publish unlawful information. The bio is limited to 280 characters, and avatars are limited to site presets.
 
 ### 5.3 Terminal input
 

@@ -475,7 +475,7 @@ export interface paths {
     get: operations["getCurrentProfile"];
     /**
      * Replace all editable fields of the signed-in user’s profile
-     * @description The existing session determines the user. Requires the exact browser Origin and a single JSON object with all profile fields and the last read version. Changing college, major, class or login email requires flow_id and code for the current address. Changing login email additionally requires new_email, new_flow_id and new_code. Both codes must be requested for the same new address, session and profile version. A stale version is rejected without changes.
+     * @description The existing session determines the user. Requires the exact browser Origin and a single JSON object with all profile fields and the last read version. Profile updates require a username, college, major, entry year and class but no email code. While profile_setup_required is true, members must also supply their real name to complete setup. A username cannot be reserved by another account or an active invitation. The real name is private to the account and does not become a session or OIDC label. To change the login email, keep those fields unchanged and supply new_email, flow_id and code for the current address, and new_flow_id and new_code for the new address. Both codes must be requested for the same new address, session and profile version. A stale version is rejected without changes.
      */
     put: operations["replaceCurrentProfile"];
     post?: never;
@@ -495,8 +495,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Request a code for a signed-in user's profile changes
-     * @description Use target current for the current login address. To change email, include the same new_email in both requests, one for target current and one for target new. These codes cannot establish sessions or authorize other types of operation. Ineligible new addresses receive the same response without delivery.
+     * Request a code to change the signed-in user's login email
+     * @description Include the same new_email in both requests, one for target current and one for target new. The new address must differ from the current address. These codes cannot establish sessions or authorize other types of operation. Ineligible new addresses receive the same response without delivery.
      */
     post: operations["requestAccountProfileCode"];
     delete?: never;
@@ -856,6 +856,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/activity-categories": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List bilingual activity category presets in display order */
+    get: operations["listActivityCategories"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activity-categories": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Create a global category preset with a stable code (activity.manage) */
+    post: operations["createActivityCategory"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/admin/activity-categories/{code}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Rename a global category without changing its code (activity.manage) */
+    put: operations["updateActivityCategory"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/activities": {
     parameters: {
       query?: never;
@@ -1207,10 +1258,17 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    /** Update a Pulse checkpoint configuration */
+    /**
+     * Update a Pulse checkpoint configuration
+     * @description Once any check-in session or attendance exists, only rotation_seconds can change.
+     */
     put: operations["updateActivityCheckpoint"];
     post?: never;
-    delete?: never;
+    /**
+     * Delete a checkpoint while keeping at least one checkpoint
+     * @description Activity administrators and organizers must close open or paused sessions first. Cancelled and archived activities cannot be changed. Deletion is audited and retains past sessions and attendance outside current results.
+     */
+    delete: operations["deleteActivityCheckpoint"];
     options?: never;
     head?: never;
     patch?: never;
@@ -1520,11 +1578,15 @@ export interface components {
     };
     /** @description Trimmed reason without control characters, email addresses, codes or credentials. */
     InvitationReason: string;
+    /** @description Optional initial username. A random username is assigned when omitted or blank. */
+    InvitationUsername: string;
+    /** @description Optional public label, not a real name. Defaults to the initial username. */
+    InvitationDisplayName: string;
     InvitationCreateTarget: {
       /** Format: email */
       email: string;
-      login_name: string;
-      display_name: string;
+      login_name?: components["schemas"]["InvitationUsername"];
+      display_name?: components["schemas"]["InvitationDisplayName"];
       account_type?: components["schemas"]["InvitationAccountType"];
       department_slugs?: components["schemas"]["InvitationDepartments"];
       role_preset?: components["schemas"]["InvitationRolePreset"];
@@ -1536,8 +1598,8 @@ export interface components {
     InvitationCreateRequest: {
       /** Format: email */
       email: string;
-      login_name: string;
-      display_name: string;
+      login_name?: components["schemas"]["InvitationUsername"];
+      display_name?: components["schemas"]["InvitationDisplayName"];
       account_type?: components["schemas"]["InvitationAccountType"];
       department_slugs?: components["schemas"]["InvitationDepartments"];
       role_preset?: components["schemas"]["InvitationRolePreset"];
@@ -1550,8 +1612,8 @@ export interface components {
     InvitationRecipient: {
       /** Format: email */
       email: string;
-      login_name: string;
-      display_name: string;
+      login_name?: components["schemas"]["InvitationUsername"];
+      display_name?: components["schemas"]["InvitationDisplayName"];
       account_type?: components["schemas"]["InvitationAccountType"];
       department_slugs?: components["schemas"]["InvitationDepartments"];
       role_preset?: components["schemas"]["InvitationRolePreset"];
@@ -1980,7 +2042,6 @@ export interface components {
     CurrentAccount: {
       /** Format: uuid */
       id: string;
-      login_name: string;
       status: components["schemas"]["AccountStatus"];
       /** @enum {string} */
       authentication_method: "email_otp" | "passkey" | "unknown";
@@ -1991,19 +2052,20 @@ export interface components {
       version: components["schemas"]["AccountProfileVersion"];
       /** @enum {string} */
       target: "current" | "new";
-      new_email?: components["schemas"]["AccountEmail"];
+      new_email: components["schemas"]["AccountEmail"];
     };
     /** Format: email */
     AccountEmail: string;
     AccountProfileInput: {
-      display_name: string;
+      login_name: string;
+      real_name: string;
       bio: string;
       avatar_style: components["schemas"]["AccountAvatarStyle"];
-      /** @description Exact college name from the academic directory, or empty together with major. */
+      /** @description Required college from the academic directory. Email-only changes keep the stored value. */
       college: string;
-      /** @description Exact program name offered by the selected college, or empty together with college. */
+      /** @description Required program offered by the selected college. Email-only changes keep the stored value. */
       major: string;
-      /** @description Empty or YYYY级N班 with entry year from 2015 and class number 1 to 4. Each year opens on October 1 at 00:00 UTC+08:00. Legacy text can only be kept unchanged. */
+      /** @description Required as YYYY级N班 with entry year from 2015 and class number 1 to 4. Each year opens on October 1 at 00:00 UTC+08:00. An email-only change keeps the stored value unchanged, including an empty or legacy value. */
       class_name: string;
       version: components["schemas"]["AccountProfileVersion"];
       flow_id?: components["schemas"]["FlowId"];
@@ -2017,7 +2079,8 @@ export interface components {
     /** @enum {string} */
     AccountAvatarStyle: "default" | "ocean" | "forest" | "amber" | "slate";
     AccountProfile: {
-      display_name: string;
+      login_name: string;
+      real_name: string;
       bio: string;
       avatar_style: components["schemas"]["AccountAvatarStyle"];
       college: string;
@@ -2263,8 +2326,10 @@ export interface components {
       user_id: string;
       /** @description Unique login name for display; not an immutable subject identifier. */
       user: string;
-      /** @description Display name. */
+      /** @description Public account label, not the private real name. */
       label: string;
+      /** @description True only for a newly activated member with an unfinished profile and active membership. */
+      profile_setup_required?: boolean;
     };
     Session: {
       identity: components["schemas"]["Identity"] | null;
@@ -2347,14 +2412,20 @@ export interface components {
         code: "service_unavailable";
       };
     };
-    /** @enum {string} */
-    ActivityCategory:
-      | "tech_talk"
-      | "workshop"
-      | "competition"
-      | "club_meeting"
-      | "joint_event"
-      | "other";
+    /** @description Stable code from the public activity category directory. */
+    ActivityCategory: string;
+    /** @description Category codes in the order selected for this activity. */
+    ActivityCategories: components["schemas"]["ActivityCategory"][];
+    /** @description Both names are trimmed and must be unique within their language, ignoring case. */
+    ActivityCategoryInput: {
+      name_zh: string;
+      name_en: string;
+    };
+    ActivityCategoryPreset: {
+      code: components["schemas"]["ActivityCategory"];
+      name_zh: string;
+      name_en: string;
+    };
     /** @enum {string} */
     ActivityFormat: "offline" | "online" | "hybrid";
     /** @enum {string} */
@@ -2422,6 +2493,8 @@ export interface components {
       late_after: string | null;
       /** @enum {string|null} */
       session_status: "open" | "paused" | "closed" | null;
+      /** @description Present when an admin detail includes a checkpoint with any session or attendance history. */
+      has_history?: boolean;
     };
     ActivityCheckpointInput: {
       kind: components["schemas"]["CheckpointKind"];
@@ -2484,14 +2557,15 @@ export interface components {
       status: components["schemas"]["RegistrationStatus"];
       reason: string;
     };
-    ActivitySummary: {
+    ActivitySummary: components["schemas"]["ActivitySummaryFields"];
+    ActivitySummaryFields: {
       /** Format: uuid */
       id: string;
       slug: string;
       title: string;
       summary: string;
       cover_url: string | null;
-      category: components["schemas"]["ActivityCategory"];
+      categories: components["schemas"]["ActivityCategories"];
       department_slug: string | null;
       organizer_label: string;
       format: components["schemas"]["ActivityFormat"];
@@ -2523,7 +2597,7 @@ export interface components {
     ActivitySummaryList: {
       activities: components["schemas"]["ActivitySummary"][];
     };
-    ActivityDetail: components["schemas"]["ActivitySummary"] & {
+    ActivityDetail: components["schemas"]["ActivitySummaryFields"] & {
       description_md: string;
       speakers: components["schemas"]["ActivitySpeaker"][];
       online_url: string | null;
@@ -2555,13 +2629,14 @@ export interface components {
       my_registration: components["schemas"]["ActivityRegistration"] | null;
       my_checkpoints: components["schemas"]["CheckpointMark"][];
     };
-    ActivityInput: {
+    ActivityInput: components["schemas"]["ActivityInputFields"];
+    ActivityInputFields: {
       slug: string;
       title: string;
       summary?: string;
       description_md?: string;
       cover_url?: string | null;
-      category: components["schemas"]["ActivityCategory"];
+      categories: components["schemas"]["ActivityCategories"];
       department_slug?: string | null;
       organizer_label?: string;
       speakers?: components["schemas"]["ActivitySpeaker"][];
@@ -2586,7 +2661,7 @@ export interface components {
       resources?: components["schemas"]["ActivityResourceLink"][];
       recap_md?: string;
     };
-    ActivityUpdateInput: components["schemas"]["ActivityInput"] & {
+    ActivityUpdateInput: components["schemas"]["ActivityInputFields"] & {
       version: number;
     };
     ActivityVersionRequest: {
@@ -2705,7 +2780,7 @@ export interface components {
       activity_slug: string;
       activity_title: string;
       activity_status: components["schemas"]["ActivityStatus"];
-      category: components["schemas"]["ActivityCategory"];
+      categories: components["schemas"]["ActivityCategories"];
       location: string;
       /** Format: date-time */
       starts_at: string;
@@ -2739,7 +2814,7 @@ export interface components {
       activity_slug: string;
       activity_title: string;
       activity_status: components["schemas"]["ActivityStatus"];
-      category: components["schemas"]["ActivityCategory"];
+      categories: components["schemas"]["ActivityCategories"];
       location: string;
       /** Format: date-time */
       starts_at: string;
@@ -2820,7 +2895,7 @@ export interface components {
       activity_id: string;
       activity_slug: string;
       activity_title: string;
-      category: components["schemas"]["ActivityCategory"];
+      categories: components["schemas"]["ActivityCategories"];
       location: string;
       /** Format: date-time */
       starts_at: string;
@@ -2844,7 +2919,7 @@ export interface components {
       activity_id: string;
       activity_slug: string;
       activity_title: string;
-      category: components["schemas"]["ActivityCategory"];
+      categories: components["schemas"]["ActivityCategories"];
       location: string;
       format: components["schemas"]["ActivityFormat"];
       /** Format: date-time */
@@ -2883,7 +2958,7 @@ export interface components {
       /** Format: uuid */
       actor_id: string | null;
       /** Format: uuid */
-      activity_id: string;
+      activity_id: string | null;
       target_type: string;
       /** Format: uuid */
       target_id: string | null;
@@ -2910,6 +2985,9 @@ export interface components {
           | "activity_full"
           | "registration_closed"
           | "already_checked_in"
+          | "checkpoint_has_history"
+          | "checkpoint_session_active"
+          | "last_checkpoint"
           | "activity_conflict"
           | "invalid_or_expired_challenge"
           | "passkey_required"
@@ -3120,8 +3198,8 @@ export interface components {
         };
       };
     };
-    /** @description The submitted version is stale; retrieve the current profile before deciding whether to try again. */
-    AccountProfileVersionConflict: {
+    /** @description The profile version is stale or the requested username is unavailable. */
+    AccountProfileConflict: {
       headers: {
         "Cache-Control": components["headers"]["NoStore"];
         [name: string]: unknown;
@@ -3130,7 +3208,7 @@ export interface components {
         "application/json": {
           error: {
             /** @enum {string} */
-            code: "profile_version_conflict";
+            code: "profile_version_conflict" | "login_name_unavailable";
           };
         };
       };
@@ -4301,7 +4379,7 @@ export interface operations {
       };
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["InvalidOrigin"];
-      409: components["responses"]["AccountProfileVersionConflict"];
+      409: components["responses"]["AccountProfileConflict"];
       413: components["responses"]["TooLarge"];
       415: components["responses"]["PasskeyUnsupportedMedia"];
       503: components["responses"]["Unavailable"];
@@ -4338,7 +4416,7 @@ export interface operations {
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["InvalidOrigin"];
       405: components["responses"]["PasskeyMethodNotAllowed"];
-      409: components["responses"]["AccountProfileVersionConflict"];
+      409: components["responses"]["AccountProfileConflict"];
       413: components["responses"]["TooLarge"];
       415: components["responses"]["PasskeyUnsupportedMedia"];
       429: components["responses"]["RateLimited"];
@@ -5012,10 +5090,120 @@ export interface operations {
       503: components["responses"]["Unavailable"];
     };
   };
+  listActivityCategories: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description If supplied, must occur once and exactly match PUBLIC_ORIGIN. */
+        Origin?: components["parameters"]["OptionalOrigin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Public activity category directory. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            categories: components["schemas"]["ActivityCategoryPreset"][];
+          };
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      403: components["responses"]["InvalidOrigin"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  createActivityCategory: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityCategoryInput"];
+      };
+    };
+    responses: {
+      /** @description Created category preset. */
+      201: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityCategoryPreset"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      409: components["responses"]["ActivityError"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["InvalidRequest"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  updateActivityCategory: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+        /** @description Browser write requests must supply an Origin exactly matching PUBLIC_ORIGIN; missing or mismatched origins are rejected. Together with JSON-only requests this protects the write endpoints against cross-site requests. The browser supplies this header; application JavaScript must not set it. */
+        Origin: components["parameters"]["Origin"];
+      };
+      path: {
+        code: components["schemas"]["ActivityCategory"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ActivityCategoryInput"];
+      };
+    };
+    responses: {
+      /** @description Updated category preset. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ActivityCategoryPreset"];
+        };
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["ActivityNotFound"];
+      409: components["responses"]["ActivityError"];
+      413: components["responses"]["TooLarge"];
+      415: components["responses"]["InvalidRequest"];
+      429: components["responses"]["RateLimited"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
   listPublicActivities: {
     parameters: {
       query?: {
         scope?: "upcoming" | "ongoing" | "past" | "all";
+        /** @description Match activities that include this category code at any position. */
         category?: components["schemas"]["ActivityCategory"];
         q?: string;
         featured?: boolean;
@@ -5341,6 +5529,7 @@ export interface operations {
     parameters: {
       query?: {
         status?: components["schemas"]["ActivityStatus"];
+        /** @description Match activities that include this category code at any position. */
         category?: components["schemas"]["ActivityCategory"];
         q?: string;
         limit?: number;
@@ -5737,6 +5926,8 @@ export interface operations {
       400: components["responses"]["InvalidRequest"];
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["ActivityNotFound"];
+      409: components["responses"]["ActivityError"];
       503: components["responses"]["Unavailable"];
     };
   };
@@ -5773,6 +5964,38 @@ export interface operations {
       401: components["responses"]["AccountAuthenticationRequired"];
       403: components["responses"]["AdminForbidden"];
       404: components["responses"]["ActivityNotFound"];
+      409: components["responses"]["ActivityError"];
+      503: components["responses"]["Unavailable"];
+    };
+  };
+  deleteActivityCheckpoint: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional precondition on the authenticated session, never a source of identity. Supply once; a mismatch returns 401 and a malformed or repeated value returns 400. */
+        "X-XCA-Expected-User"?: components["parameters"]["ExpectedUser"];
+      };
+      path: {
+        id: string;
+        checkpointId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Checkpoint deleted. */
+      204: {
+        headers: {
+          "Cache-Control": components["headers"]["NoStore"];
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["InvalidRequest"];
+      401: components["responses"]["AccountAuthenticationRequired"];
+      403: components["responses"]["AdminForbidden"];
+      404: components["responses"]["ActivityNotFound"];
+      409: components["responses"]["ActivityError"];
       503: components["responses"]["Unavailable"];
     };
   };

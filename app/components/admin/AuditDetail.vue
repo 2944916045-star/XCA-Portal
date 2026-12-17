@@ -2,6 +2,7 @@
 import { UiButton, UiCard, UiNotice } from "@neoverse-ui/vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { NuxtLink } from "#components";
+import AccountReveal from "~/components/account/AccountReveal.vue";
 import { type AuditDomain, type AuditEvent, auditDetailLink } from "~/features/admin/audit";
 import { useAuditDisplay } from "~/features/admin/audit-display";
 import { useAdmin } from "~/features/admin/context";
@@ -68,59 +69,64 @@ watch(
   >
     <h2 id="audit-detail-title" ref="title" tabindex="-1">{{ t("adminAudit.detail") }}</h2>
     <NuxtLink to="/admin/audit" :prefetch="false">{{ t("adminAudit.back") }}</NuxtLink>
-    <template v-if="event">
-      <dl class="admin-facts">
-        <div v-for="[ label, value ] in facts" :key="label">
-          <dt>{{ label }}</dt>
-          <dd>{{ value }}</dd>
-        </div>
-        <div>
-          <dt>{{ t("adminAudit.upstream") }}</dt>
-          <dd>
+    <AccountReveal
+      :loading="state === 'loading'"
+      :label="t('adminAudit.loading')"
+      variant="details"
+    >
+      <template v-if="event">
+        <dl class="admin-facts">
+          <div v-for="[ label, value ] in facts" :key="label">
+            <dt>{{ label }}</dt>
+            <dd>{{ value }}</dd>
+          </div>
+          <div>
+            <dt>{{ t("adminAudit.upstream") }}</dt>
+            <dd>
+              <NuxtLink
+                v-if="isUUID(event.upstream_event_id)"
+                :to="auditDetailLink(event.upstream_event_id)"
+                :prefetch="false"
+                >{{
+                  event.upstream_event_id
+                }}</NuxtLink
+              >
+              <template v-else>{{ t("adminAudit.noUpstream") }}</template>
+            </dd>
+          </div>
+        </dl>
+        <div v-if="isUUID(event.correlation_id)" class="admin-actions">
+          <template v-if="event.target_type === 'invitation' && isUUID(event.invitation_id)">
             <NuxtLink
-              v-if="isUUID(event.upstream_event_id)"
-              :to="auditDetailLink(event.upstream_event_id)"
+              :to="{ path: '/admin/audit', query: { invitation_id: event.invitation_id } }"
               :prefetch="false"
               >{{
-                event.upstream_event_id
+                t("adminAudit.history")
               }}</NuxtLink
             >
-            <template v-else>{{ t("adminAudit.noUpstream") }}</template>
-          </dd>
+            <NuxtLink
+              v-if="can('invitation.read')"
+              :to="{ path: '/admin/invitations', query: { id: event.invitation_id } }"
+              :prefetch="false"
+              >{{
+                t("adminAudit.viewInvitation")
+              }}</NuxtLink
+            >
+          </template>
+          <UiButton variant="secondary" @click="emit('group', event.correlation_id)">{{
+            t("adminAudit.group")
+          }}</UiButton>
         </div>
-      </dl>
-      <div v-if="isUUID(event.correlation_id)" class="admin-actions">
-        <template v-if="event.target_type === 'invitation' && isUUID(event.invitation_id)">
-          <NuxtLink
-            :to="{ path: '/admin/audit', query: { invitation_id: event.invitation_id } }"
-            :prefetch="false"
-            >{{
-              t("adminAudit.history")
-            }}</NuxtLink
-          >
-          <NuxtLink
-            v-if="can('invitation.read')"
-            :to="{ path: '/admin/invitations', query: { id: event.invitation_id } }"
-            :prefetch="false"
-            >{{
-              t("adminAudit.viewInvitation")
-            }}</NuxtLink
-          >
-        </template>
-        <UiButton variant="secondary" @click="emit('group', event.correlation_id)">{{
-          t("adminAudit.group")
-        }}</UiButton>
-      </div>
-    </template>
-    <p v-else-if="state === 'loading'" role="status">{{ t("adminAudit.loading") }}</p>
-    <template v-else>
-      <UiNotice variant="warning" role="status">{{
-        t(state === "denied" ? "admin.denied" : "adminAudit.detailError")
-      }}</UiNotice>
-      <div v-if="state === 'error'" class="admin-actions">
-        <UiButton variant="secondary" @click="refresh()">{{ t("accountCenter.retry") }}</UiButton>
-      </div>
-    </template>
+      </template>
+      <template v-else>
+        <UiNotice variant="warning" role="status">{{
+          t(state === "denied" ? "admin.denied" : "adminAudit.detailError")
+        }}</UiNotice>
+        <div v-if="state === 'error'" class="admin-actions">
+          <UiButton variant="secondary" @click="refresh()">{{ t("accountCenter.retry") }}</UiButton>
+        </div>
+      </template>
+    </AccountReveal>
   </UiCard>
 </template>
 

@@ -111,6 +111,12 @@ func writeErr(w http.ResponseWriter, err error) {
 		transport.WriteError(w, http.StatusConflict, "registration_closed")
 	case errors.Is(err, activity.ErrAlreadyCheckedIn):
 		transport.WriteError(w, http.StatusConflict, "already_checked_in")
+	case errors.Is(err, activity.ErrCheckpointHistory):
+		transport.WriteError(w, http.StatusConflict, "checkpoint_has_history")
+	case errors.Is(err, activity.ErrCheckpointActive):
+		transport.WriteError(w, http.StatusConflict, "checkpoint_session_active")
+	case errors.Is(err, activity.ErrLastCheckpoint):
+		transport.WriteError(w, http.StatusConflict, "last_checkpoint")
 	case errors.Is(err, activity.ErrConflict):
 		transport.WriteError(w, http.StatusConflict, "activity_conflict")
 	case errors.Is(err, activity.ErrChallengeInvalid):

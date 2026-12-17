@@ -32,14 +32,18 @@ func CreateBatchInTx(ctx context.Context, tx pgx.Tx, entries []BatchEntry) ([]Ba
 		return nil, ErrInvalidInput
 	}
 	emails, logins, requests := make([]string, len(entries)), make([]string, len(entries)), make([]string, len(entries))
-	var presets [MaxBatchSize]Preset
+	var inputs [MaxBatchSize]CreateInput
 	for i, entry := range entries {
 		input, err := NormalizeCreate(entry.Input)
-		if err != nil || input.Email != entry.Input.Email || input.LoginName != entry.Input.LoginName ||
-			input.DisplayName != entry.Input.DisplayName || entry.RequestID == "" {
+		if err != nil || input.Email != entry.Input.Email || entry.RequestID == "" ||
+			input.LoginName != "" && input.LoginName != entry.Input.LoginName ||
+			input.DisplayName != "" && input.DisplayName != entry.Input.DisplayName {
 			return nil, ErrInvalidInput
 		}
-		presets[i] = input.Preset
+		if err := input.resolveNames(); err != nil {
+			return nil, err
+		}
+		inputs[i] = input
 		emails[i], logins[i], requests[i] = input.Email, input.LoginName, entry.RequestID
 	}
 	if err := account.LockIdentities(ctx, tx, emails, logins, requests); err != nil {
@@ -50,8 +54,7 @@ func CreateBatchInTx(ctx context.Context, tx pgx.Tx, entries []BatchEntry) ([]Ba
 	}
 	results := make([]BatchResult, len(entries))
 	for i, entry := range entries {
-		entry.Input.Preset = presets[i]
-		created, token, err := insertLocked(ctx, tx, entry.Input, &entry.RequestID)
+		created, token, err := insertLocked(ctx, tx, inputs[i], &entry.RequestID)
 		if err == ErrConflict {
 			return nil, BatchConflict{Position: i + 1}
 		}

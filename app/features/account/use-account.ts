@@ -10,7 +10,6 @@ import {
   requestProfileCode,
   updateProfile,
 } from "./client";
-import { normalizedEmail, validateProfile } from "./profile";
 import { ProfileCodes } from "./profile-codes";
 import { ProfileDraft, type SaveAttempt } from "./profile-draft";
 
@@ -20,6 +19,7 @@ export type ProfileNotice =
   | "invalidCode"
   | "rateLimited"
   | "badProfile"
+  | "loginUnavailable"
   | "saveFailed"
   | "saveUncertain"
   | "writeCoordinationUnavailable";
@@ -29,6 +29,7 @@ type SavedReply = AccountReply<AccountProfile>;
 
 export class AccountController {
   readonly status = ref<AccountState>("checking");
+  readonly setupRequired = ref(false);
   readonly info = shallowRef<AccountOverview>();
   private readonly editor = new ProfileDraft();
   readonly draft = this.editor.value;
@@ -37,7 +38,8 @@ export class AccountController {
   readonly refreshing = ref(false);
   readonly notice = ref<ProfileNotice>();
   readonly codes = new ProfileCodes();
-  readonly verification = this.editor.verification;
+  readonly newEmail = this.editor.newEmail;
+  readonly emailTarget = this.editor.emailTarget;
   readonly validationShown = this.editor.validationShown;
   readonly dirty = this.editor.dirty;
   readonly conflict = computed(() => this.editor.conflictsWith(this.info.value?.profile));
@@ -50,13 +52,7 @@ export class AccountController {
   );
 
   private readonly stopCodes = watch(
-    [
-      this.dirty,
-      this.verification,
-      this.conflict,
-      () => this.draft.value?.email,
-      () => this.info.value?.profile.version,
-    ],
+    [this.dirty, this.newEmail, this.conflict, () => this.info.value?.profile.version],
     () => {
       this.codes.reset();
       if (
@@ -131,6 +127,7 @@ export class AccountController {
     this.owner?.life.abort();
     this.owner = undefined;
     this.info.value = undefined;
+    this.setupRequired.value = false;
     this.editor.clear();
     this.notice.value = undefined;
     this.saving.value = false;
@@ -150,7 +147,9 @@ export class AccountController {
   }
 
   private async performRead(owner: Owner, cancellation: AbortController) {
-    const signal = AbortSignal.any([owner.life.signal, cancellation.signal]);
+    // clear() cancels the current read before releasing its owner.
+    // clear() 先取消当前读取，再释放所属账号。
+    const { signal } = cancellation;
     if (signal.aborted) return;
     let result: AccountReply<AccountOverview>;
     try {
@@ -210,6 +209,7 @@ export class AccountController {
       this.clear();
       this.owner = { id: next.identity.user_id, life: new AbortController() };
     }
+    this.setupRequired.value = next.identity.profile_setup_required === true;
     const revision = next.profileRevision ?? 0;
     const profileChanged = revision !== this.profileRevision;
     this.profileRevision = revision;
@@ -261,30 +261,22 @@ export class AccountController {
   requestCode = async (target: CodeTarget) => {
     const owner = this.owner;
     const profile = this.info.value?.profile;
-    const draft = this.draft.value;
-    const verification = this.verification.value;
+    const newEmail = this.emailTarget.value;
     if (
       !owner ||
       !profile ||
-      !draft ||
-      !verification ||
+      !newEmail ||
       this.status.value !== "ready" ||
       !this.writesReady.value ||
       this.saving.value ||
-      this.conflict.value ||
-      (target === "new" && verification !== "both")
+      this.conflict.value
     )
       return;
-    const issues = validateProfile(draft, profile.class_name);
-    if (issues.email || issues.program || issues.className) return;
     const signal = this.codes.begin(target);
     if (!signal) return;
     this.notice.value = undefined;
     const version = profile.version;
-    const input =
-      verification === "both"
-        ? { target, version, new_email: normalizedEmail(draft.email) }
-        : { target, version };
+    const input = { target, version, new_email: newEmail };
     let reply: CodeReply | undefined;
     try {
       reply = await this.coordinate(owner, signal, () => this.postCode(input, signal));
@@ -311,8 +303,8 @@ export class AccountController {
     const { code } = reply;
     if (code === "unauthenticated") {
       this.guest();
-    } else if (code === "invalid") {
-      this.notice.value = "badProfile";
+    } else if (code === "invalid" || code === "loginUnavailable") {
+      this.notice.value = code === "invalid" ? "badProfile" : code;
     } else if (code === "invalidCode") {
       this.codes.fields.current.code = "";
       this.codes.fields.new.code = "";
@@ -348,11 +340,10 @@ export class AccountController {
 
   private async write(owner: Owner, attempt: SaveAttempt) {
     const signal = owner.life.signal;
-    const verification = this.verification.value;
     let sent = false;
     try {
       const reply = await this.coordinate(owner, signal, async () => {
-        const input = this.codes.input(attempt, verification);
+        const input = this.codes.input(attempt);
         if (!input || this.conflict.value) return;
         sent = true;
         return this.putProfile(input, signal);
@@ -378,8 +369,8 @@ export class AccountController {
       !this.writesReady.value || this.saving.value || !this.dirty.value || this.conflict.value;
     if (!owner || blocked || this.status.value !== "ready") return;
     this.notice.value = undefined;
-    const attempt = this.editor.prepare();
-    if (!attempt || !this.codes.ready(this.verification.value)) return;
+    const attempt = this.editor.prepare(this.setupRequired.value);
+    if (!attempt || (attempt.newEmail && !this.codes.ready())) return;
     this.saving.value = true;
     await this.write(owner, attempt);
   };

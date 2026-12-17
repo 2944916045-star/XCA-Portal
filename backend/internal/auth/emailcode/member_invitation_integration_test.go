@@ -21,7 +21,7 @@ const approvalReason = "Approve new cohort"
 
 type memberActivation struct {
 	activationFixture
-	creator, grant string
+	creator, grant, messageID string
 }
 
 // Start from a real portal activation, with neither a seeded member nor an out-of-band grant.
@@ -77,9 +77,10 @@ func prepareMemberActivation(t *testing.T, role az.InvitationRolePreset) memberA
 		t.Fatalf("stored approval differs from confirmed preset: %v", err)
 	}
 	f.flowID = request(t, f.svc, draft.Email, created.Token, "192.0.2.89").FlowID
-	_, f.code = mailpitMessage(t, draft.Email, "")
+	messageID, code := mailpitMessage(t, draft.Email, "")
+	f.code = code
 	waitDelivered(t, f.pool, f.flowID)
-	return memberActivation{f, admin.userID, grant}
+	return memberActivation{f, admin.userID, grant, messageID}
 }
 
 func (f memberActivation) activate(ctx context.Context, operation string) activationResult {
@@ -134,8 +135,8 @@ func TestFirstAdministratorApprovesMemberAndActivationIsAtomic(t *testing.T) {
 		t.Fatalf("concurrent activations: %v, %v", good.err, bad.err)
 	}
 	identity, err := f.sessions.Get(ctx, good.cookie)
-	if err != nil || identity == nil || identity.UserID != good.userID {
-		t.Fatalf("wrong member session: %v", err)
+	if err != nil || identity == nil || identity.UserID != good.userID || !identity.ProfileSetupRequired {
+		t.Fatalf("wrong member session or missing setup requirement: %v", err)
 	}
 	var complete bool
 	err = f.pool.QueryRow(ctx, `SELECT m.status='active' AND m.version=4 AND m.joined_at IS NOT NULL
@@ -153,6 +154,53 @@ func TestFirstAdministratorApprovesMemberAndActivationIsAtomic(t *testing.T) {
 		WHERE i.id=$1 AND m.user_id=$2 AND c.flow_id=$3`, f.item.ID, good.userID, f.flowID, f.grant, f.creator, approvalReason).Scan(&complete)
 	if err != nil || !complete {
 		t.Fatalf("incomplete membership history, grant, session or audit correlation: %v", err)
+	}
+}
+
+func TestMemberProfileSetupTracksMembershipAcrossSessions(t *testing.T) {
+	f := prepareMemberActivation(t, "none")
+	ctx := t.Context()
+	token, member, err := f.sessions.VerifyWithOperation(ctx, f.svc, f.flowID, f.code, memberOperation)
+	if err != nil || !member.ProfileSetupRequired || member.DisplayName != f.item.DisplayName || member.LoginName != f.item.LoginName {
+		t.Fatalf("activation did not return the member's public identity and setup requirement: %v", err)
+	}
+	check := func(token string, required bool) {
+		t.Helper()
+		for _, read := range []func(context.Context, string) (*auth.Identity, error){f.sessions.ReadBrowser, f.sessions.Get} {
+			id, err := read(ctx, token)
+			if err != nil || id == nil || id.UserID != member.UserID || id.ProfileSetupRequired != required || id.DisplayName != member.DisplayName {
+				t.Fatalf("session did not reflect the current setup requirement %v: %v", required, err)
+			}
+		}
+	}
+	check(token, true)
+	login := func(required bool) string {
+		t.Helper()
+		expireCooldown(t, f.integrationEnv)
+		flow := request(t, f.svc, f.item.Email, "", "192.0.2.90")
+		waitDelivered(t, f.pool, flow.FlowID)
+		next, code := mailpitMessage(t, f.item.Email, f.messageID)
+		f.messageID = next
+		session, id, err := f.sessions.Verify(ctx, f.svc, flow.FlowID, code)
+		if err != nil || id.UserID != member.UserID || id.ProfileSetupRequired != required {
+			t.Fatalf("email login returned the wrong setup requirement, want %v: %v", required, err)
+		}
+		return session
+	}
+	second := login(true)
+	accounts := account.New(f.pool)
+	for _, transition := range []struct {
+		status   string
+		required bool
+	}{{"suspended", false}, {"active", true}, {"left", false}, {"pending", false}, {"active", true}} {
+		if err := accounts.SetMembershipStatus(ctx, member.UserID, transition.status); err != nil {
+			t.Fatal(err)
+		}
+		check(token, transition.required)
+		check(second, transition.required)
+		if transition.status == "suspended" {
+			check(login(false), false)
+		}
 	}
 }
 
