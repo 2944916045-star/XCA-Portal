@@ -58,7 +58,7 @@ func TestCheckpointHistoryMigration(t *testing.T) {
 		INSERT INTO activity_checkin_sessions(activity_id,checkpoint_id,status,epoch_salt,rotation_seconds,grace_seconds,opened_by,closed_at,closed_by)
 			SELECT a.id,c.id,'closed',decode(repeat('01',32),'hex'),30,15,a.created_by,clock_timestamp()+interval '1 second',a.created_by
 			FROM activities a JOIN activity_checkpoints c ON c.activity_id=a.id WHERE c.kind='check_out'`)
-	if err := migrations.Up(dsn); err != nil {
+	if err := migrations.MigrateTo(dsn, 17); err != nil {
 		t.Fatal(err)
 	}
 	requirePreset(t, c, "upgrading hid an existing checkpoint", `SELECT count(*)=2 FROM activity_current_checkpoints`)

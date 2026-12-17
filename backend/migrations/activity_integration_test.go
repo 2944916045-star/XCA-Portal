@@ -163,10 +163,10 @@ func TestActivityRotationMigration(t *testing.T) {
 		}
 	}
 	for range 2 {
-		if err := migrations.MigrateTo(dsn, 13); err != nil {
+		if err := migrations.Up(dsn); err != nil {
 			t.Fatal(err)
 		}
-		assertMigrationVersion(t, c, 13)
+		assertMigrationVersion(t, c, latestMigration)
 		assertIntervals(30, 15, "open")
 	}
 	if err := migrations.CheckActivitySchema(ctx, pool); err != nil {
